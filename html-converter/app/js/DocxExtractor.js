@@ -1348,6 +1348,12 @@ class DocxExtractor {
 
 		// A tag the writer typed in BLACK at the head of a paragraph is re-marked red (see PromoteBlackLeadTags).
 		result = this.PromoteBlackLeadTags(result, normaliser, run);
+		// a button the writer asked for in black words, with its address (see ReadBlackButtonRequests).
+		result = this.ReadBlackButtonRequests(result, run);
+		// a plain «Knowledge» / «Practices» line in the overview heads its menu tab (see HeadOverviewTabs).
+		result = this.HeadOverviewTabs(result, run);
+		// the writer's «[bold] words [end bold]» pair bolds its words (see BoldTagPairs).
+		result = this.BoldTagPairs(result, run);
 		// An UNBRACKETED red supervisor label at a paragraph head is the [Supervisor note] tag (PromoteRedLabelTags).
 		result = this.PromoteRedLabelTags(result, run);
 		// The letters a red tag run caught from the word after it return to the word (ReturnTagLetterSpill).
@@ -1458,11 +1464,79 @@ class DocxExtractor {
 		return blocks;
 	};
 
+	/** A black line that only asks for a button and gives its address («[Please include button to link to this doc] URL»)
+	 *  is the writer's [Button]: the button is built unwired (a draft address is never made live) and a red note keeps the
+	 *  request and the address. Data red_runs.black_button_request; env BLACKBTNASK_OFF. */
+	/** «[bold] words [end bold]», typed as two red tags around black words, is bold formatting: the words are bolded
+	 *  where they stand, in their own line. Any other tag in the opener's red run stays. Data red_runs.inline_bold_tags;
+	 *  env INLINEBOLDTAG_OFF. */
+	static BoldTagPairs(blocks, run = null) {
+		const c = DataService?.Data?.InputDocRules?.red_runs?.inline_bold_tags;
+		if (!c || c.enabled === false || !c.pattern || (typeof process !== "undefined" && process.env && process.env[c.env ?? "INLINEBOLDTAG_OFF"])) return blocks;
+		const re = new RegExp(c.pattern, "giu");
+		let n = 0;
+		const fix = (s) => (typeof s !== "string" ? s : s.replace(re, (w, head, words, tail) => {
+			const t = words.replace(/\*\*|__/g, "").trim();
+			if (!t) return w;
+			n++;
+			const lead = head.trim() ? `\u{1f534}[RED TEXT] ${head.trim()} [/RED TEXT]\u{1f534}` : "";
+			return `${lead}${/^\s/.test(words) ? " " : ""}**${t}**${/^[:;,.!?]/.test(tail) ? "" : (/\s$/.test(words) ? " " : "")}${tail}`;
+		}));
+		for (const b of blocks) {
+			if (!b) continue;
+			if (typeof b.text === "string") b.text = fix(b.text);
+			if (b.kind === "table" && Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(fix) : r));
+		}
+		if (n) run?.AddNote("info", "DocxExtractor", `${n} «[bold] … [end bold]» pair(s) read as bold words (inline_bold_tags).`);
+		return blocks;
+	};
+
+	static HeadOverviewTabs(blocks, run = null) {
+		const c = DataService?.Data?.InputDocRules?.red_runs?.plain_overview_tab_heading;
+		if (!c || c.enabled === false || !c.line_pattern || (typeof process !== "undefined" && process.env && process.env[c.env ?? "PLAINKPTAB_OFF"])) return blocks;
+		const line = new RegExp(c.line_pattern, "i"), open = new RegExp(c.overview_pattern, "iu"), close = new RegExp(c.close_pattern, "iu");
+		// only an overview that types BOTH lines, so a single word in running text is never taken
+		let inside = false; const hits = [];
+		for (const b of blocks) {
+			const t = String(b?.text ?? "");
+			if (open.test(t)) { inside = true; continue; }
+			if (inside && close.test(t)) break;
+			if (inside && b?.kind === "para" && !t.includes("\u{1f534}") && line.test(t.replace(/\*|__/g, "").trim())) hits.push(b);
+		}
+		if (new Set(hits.map((b) => b.text.replace(/\*|__/g, "").trim().toLowerCase())).size < 2) return blocks;
+		for (const b of hits) b.text = `\u{1f534}[RED TEXT] [H3] [/RED TEXT]\u{1f534}${b.text.replace(/\*|__/g, "").trim()}`;
+		run?.AddNote("info", "DocxExtractor", "plain «Knowledge» / «Practices» lines in the overview read as its tab headings (plain_overview_tab_heading).");
+		return blocks;
+	};
+
+	static ReadBlackButtonRequests(blocks, run = null) {
+		const c = DataService?.Data?.InputDocRules?.red_runs?.black_button_request;
+		if (!c || c.enabled === false || !c.pattern || (typeof process !== "undefined" && process.env && process.env[c.env ?? "BLACKBTNASK_OFF"])) return blocks;
+		const re = new RegExp(c.pattern, "iu");
+		let n = 0;
+		for (let i = 0; i < blocks.length; i++) {
+			const b = blocks[i];
+			if (!b || b.kind !== "para" || !b.text || b.text.includes("\u{1f534}")) continue;
+			const m = String(b.text).replace(/\s*\[LINK:[^\]]*\]/g, "").trim().match(re);
+			if (!m) continue;
+			const red = (t) => `\u{1f534}[RED TEXT] ${t} [/RED TEXT]\u{1f534}`;
+			const note = String(c.note).replace("{request}", () => m[1].trim()).replace("{url}", () => m[2]);
+			blocks.splice(i, 1, { ...b, text: red("[Button]") + " " + c.label, links: [] }, { ...b, text: red(note), links: [] });
+			i++; n++;
+		}
+		if (n) run?.AddNote("info", "DocxExtractor", `${n} button request(s) typed in black read as the writer's [Button], left unwired (black_button_request).`);
+		return blocks;
+	};
+
 	static PromoteBlackLeadTags(blocks, normaliser, run = null) {
 		const cfg = DataService?.Data?.InputDocRules?.red_runs?.black_lead_tag;
 		if (!normaliser || !cfg || cfg.enabled === false) return blocks;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "BLACKLEADTAG_OFF"]) return blocks;
 		const allow = new Set((cfg.tags ?? []).map((t) => String(t).toLowerCase()));
+		// a black box tag at a paragraph head (data box_tags; env BLACKBOXTAG_OFF)
+		const bx = cfg.box_tags;
+		const bxOn = !!bx && bx.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[bx.env ?? "BLACKBOXTAG_OFF"]);
+		if (bxOn) for (const t of bx.tags ?? []) allow.add(String(t).toLowerCase());
 		const re = new RegExp(cfg.head_pattern ?? "^(\\s*)(\\*\\*|__)?\\[([^\\[\\]\\u{1f534}]{1,200})\\]", "u");
 		// THE BLACK-TYPED STRUCTURAL MARKER (a black [MODULE INTRODUCTION] / [LESSON N] / [End page] at a paragraph
 		// head, one or two emphasis wrappers allowed) is the writer's tag too; a [TITLE BAR] never is (AR-4's sub-document).
@@ -1474,6 +1548,7 @@ class DocxExtractor {
 		const stRe = stOn ? new RegExp(st.head_pattern ?? "^(\\s*)((?:\\*\\*|__){1,2})?\\[([^\\[\\]\\u{1f534}]{1,200})\\]", "u") : null;
 		const tagOf = (inner) => { try { return normaliser.Parse("[" + inner + "]")?.primary?.tag ?? null; } catch { return null; } };
 		let n = 0, nS = 0;
+		const boxes = [];
 		for (const b of blocks) {
 			if (!b || b.kind !== "para" || !b.text || /^\s*\u{1f534}/u.test(b.text)) continue;
 			let m = b.text.match(re);
@@ -1489,8 +1564,17 @@ class DocxExtractor {
 				nS++;
 				continue;
 			}
-			b.text = m[1] + "\u{1f534}[RED TEXT] [" + m[3] + "] [/RED TEXT]\u{1f534}" + (m[2] ?? "") + b.text.slice(m[0].length);
+			// a box tag may be read as another spelling (box_tags.read_as: a black side alert is a plain alert)
+			const word = bxOn ? bx.read_as?.[String(tag).toLowerCase()] ?? m[3] : m[3];
+			b.text = m[1] + "\u{1f534}[RED TEXT] [" + word + "] [/RED TEXT]\u{1f534}" + (m[2] ?? "") + b.text.slice(m[0].length);
 			n++;
+			if (bxOn && (bx.tags ?? []).includes(String(tag).toLowerCase()) && bx.end_before) boxes.push(b);
+		}
+		// a one-line black box ends before a bare link typed after it (box_tags.end_before)
+		for (const b of boxes) {
+			let k = blocks.indexOf(b) + 1;
+			while (k < blocks.length && blocks[k]?.kind === "para" && !String(blocks[k].text ?? "").trim()) k++;
+			if (blocks[k]?.kind === "para" && new RegExp(bx.end_before, "iu").test(String(blocks[k].text ?? ""))) blocks.splice(k, 0, { ...b, text: `\u{1f534}[RED TEXT] [${bx.end_tag ?? "End alert"}] [/RED TEXT]\u{1f534}` });
 		}
 		if (n) run?.AddNote("info", "DocxExtractor", `${n} tag(s) typed in black at a paragraph head read as the writer's red tag.`);
 		if (nS) run?.AddNote("info", "DocxExtractor", `${nS} structural marker(s) typed in black at a paragraph head read as the writer's red tag (black_lead_tag.structural).`);
@@ -1795,6 +1879,83 @@ class DocxExtractor {
 	 * @param {ConversionRun|null} run - note surfacing
 	 * @returns {Object[]} a new block list
 	 */
+	/**
+	 * A JOURNAL ACTIVITY TYPED AS A ONE-CELL TABLE (the Pathways writers: «[Learning journal] 3E: Showing manaakitanga /
+	 * [Body] Go to your journal … / [Button] Go to your journal») is its own numbered activity box: the table becomes the
+	 * activity's opener, its lines and its close. Only for the listed series. Data tables.journal_activity_table;
+	 * env JOURNALACTTABLE_OFF.
+	 * @returns {Object[]|null} the replacement paragraphs, or null
+	 */
+	static #journalActivityTable(b, segs, run, tm) {
+		const c = DataService?.Data?.InputDocRules?.tables?.journal_activity_table;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "JOURNALACTTABLE_OFF"])) return null;
+		if (!(c.series_prefixes ?? []).some((p) => String(run?.moduleCode ?? "").startsWith(p))) return null;
+		if (b.rows.length !== 1 || b.rows[0].length !== 1) return null;
+		const m = new RegExp(c.opener_pattern, "iu").exec(String(segs[0]).trim());
+		if (!m) return null;
+		const para = (text) => ({ kind: "para", text, links: (b.rowLinks?.[0] ?? []).filter((l) => l && l.text && text.includes(String(l.text))), wtPage: b.wtPage, list: "", listLevel: 0 });
+		const O = "\u{1f534}[RED TEXT] ", X = " [/RED TEXT]\u{1f534}";
+		const out = [para(`${O}[Activity ${m[1]}]${X}${m[2].trim()}`)];
+		for (const s of segs.slice(1)) if (String(s).trim()) out.push(para(String(s).trim()));
+		out.push(para(`${O}[End activity]${X}`));
+		return out;
+	}
+
+	/**
+	 * AN ACTIVITY TYPED INSIDE A LAYOUT CELL, with a picture or tip in the cell beside it («[Activity 4C] / heading / body /
+	 * button / [end activity] ║ [image] …»), is the writer's activity box: its cell's lines become ordinary lines (closed by
+	 * the writer's own end tag, or one added), and the other cells' lines follow it. Only a one-row table holding no
+	 * interactive, no page break. Data tables.cell_activity_table; env CELLACTTABLE_OFF.
+	 * @returns {Object[]|null} the replacement paragraphs, or null
+	 */
+	static #cellActivityTable(b, segs, run, brk, prims, headNext) {
+		const c = DataService?.Data?.InputDocRules?.tables?.cell_activity_table;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "CELLACTTABLE_OFF"])) return null;
+		if ((c.exclude_code_prefixes ?? []).some((p) => String(run?.moduleCode ?? "").startsWith(p))) return null;
+		if (b.rows.length !== 1 || b.rows[0].length < 2 || b.rows[0].length > (c.max_cells ?? 3)) return null;
+		const first = prims(segs[0])[0];
+		if (!first || first.p?.tag !== "activity" || !new RegExp(c.opener_pattern, "iu").test(String(first.raw ?? ""))) return null;
+		const cells = b.rows[0].map((x) => String(x ?? "").split(brk));
+		const all = cells.flat().flatMap((x) => prims(x));
+		if (all.some((x) => x.p && (x.p.directive === "INTERACTIVE" || x.p.directive === "PAGE_BOUNDARY" || x.p.directive === "SECTION_MARKER" || (c.never_tags ?? []).includes(x.p.tag)))) return null;
+		if (cells.slice(1).flat().some((x) => prims(x).some((y) => y.p?.tag === "activity"))) return null;
+		if (!cells[0].slice(1).some((x) => prims(x).some((y) => (c.content_tags ?? []).includes(y.p?.tag)))) return null;
+		const para = (text) => ({ kind: "para", text: text.trim(), links: (b.rowLinks?.[0] ?? []).filter((l) => l && l.text && text.includes(String(l.text))), wtPage: b.wtPage, list: "", listLevel: 0 });
+		const out = cells[0].filter((x) => x.trim()).map(para);
+		// with no closer of the writer's own, one is added only when a heading follows the table; else the box ends by the usual rules
+		if (headNext && !cells[0].some((x) => prims(x).some((y) => y.p?.tag === "end activity"))) out.push(para(c.closer_text));
+		for (const x of cells.slice(1).flat()) if (x.trim()) out.push(para(x));
+		if (b.comments && out[0]) out[0].comments = b.comments;
+		run?.AddNote("info", "DocxExtractor", "an activity typed inside a layout cell read as the writer's activity box (tables.cell_activity_table).");
+		return out;
+	}
+
+	/**
+	 * A LAYOUT TABLE OF LESSON TEXT WITH A HOVER DEFINITION IN IT («[H3] Why data matters / [body] … [hovertrigger: …] ║
+	 * [image]») is lesson text, not a widget: its lines become ordinary lines, the other cells' lines after them. Only a
+	 * one-row table whose first line is a heading and whose only interactive tags are inline hover definitions.
+	 * Data tables.hover_layout_table; env HOVERTABLE_OFF.
+	 */
+	static #hoverLayoutTable(b, brk, prims, run) {
+		const c = DataService?.Data?.InputDocRules?.tables?.hover_layout_table;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "HOVERTABLE_OFF"])) return null;
+		if ((c.exclude_code_prefixes ?? []).some((p) => String(run?.moduleCode ?? "").startsWith(p))) return null;
+		if (b.rows.length !== 1 || b.rows[0].length < 2 || b.rows[0].length > (c.max_cells ?? 3)) return null;
+		const cells = b.rows[0].map((x) => String(x ?? "").split(brk));
+		const first = prims(cells[0][0])[0];
+		if (!first || !new RegExp(c.heading_pattern, "i").test(String(first.p?.tag ?? ""))) return null;
+		const hover = new RegExp(c.hover_pattern, "i");
+		const all = cells.flat().flatMap((x) => prims(x));
+		const inter = all.filter((x) => x.p?.directive === "INTERACTIVE");
+		if (!inter.length || !inter.every((x) => hover.test(String(x.raw ?? "")))) return null;
+		if (all.some((x) => x.p && (x.p.directive === "PAGE_BOUNDARY" || x.p.directive === "SECTION_MARKER" || x.p.tag === "activity"))) return null;
+		const para = (text) => ({ kind: "para", text: text.trim(), links: (b.rowLinks?.[0] ?? []).filter((l) => l && l.text && text.includes(String(l.text))), wtPage: b.wtPage, list: "", listLevel: 0 });
+		const out = cells.flat().filter((x) => x.trim()).map(para);
+		if (b.comments && out[0]) out[0].comments = b.comments;
+		run?.AddNote("info", "DocxExtractor", "a layout table of lesson text holding a hover definition read as lesson text (tables.hover_layout_table).");
+		return out;
+	}
+
 	static PeelActivityLead(blocks, normaliser, run = null) {
 		const cfg = DataService?.Data?.InputDocRules?.tables?.activity_lead_peel;
 		if (!normaliser || !cfg || cfg.enabled === false) return blocks;
@@ -1827,8 +1988,14 @@ class DocxExtractor {
 			if (!b || b.kind !== "table" || !Array.isArray(b.rows) || !Array.isArray(b.rows[0]) || !b.rows[0].length) { out.push(b); continue; }
 			const cell = String(b.rows[0][0] ?? "");
 			const segs = cell.split(brk);
+			const jt = this.#journalActivityTable(b, segs, run, tm);
+			if (jt) { out.push(...jt); continue; }
+			const ct = this.#cellActivityTable(b, segs, run, brk, prims, headAt(bi));
+			if (ct) { out.push(...ct); continue; }
+			const ht = this.#hoverLayoutTable(b, brk, prims, run);
+			if (ht) { out.push(...ht); continue; }
 			const p0 = prims(segs[0]);
-			const opener = p0.length && p0[0].p?.tag === "activity" && p0[0].p?.directive === "CONTAINER_OPEN"
+			const opener =p0.length && p0[0].p?.tag === "activity" && p0[0].p?.directive === "CONTAINER_OPEN"
 				&& /^\s*\[?\s*activity\b/i.test(String(p0[0].raw ?? ""));
 			if (!opener) { out.push(b); continue; }
 			const w = segs.findIndex((s, i) => i > 0 && prims(s).some((x) => x.p?.directive === "INTERACTIVE"));
@@ -1995,6 +2162,18 @@ class DocxExtractor {
 			const fixed = this.#repairLeadingBracket(inner, normaliser, cleanHows, excludeTags);
 			return fixed === null ? whole : "\u{1f534}[RED TEXT]" + fixed + "[/RED TEXT]\u{1f534}";
 		});
+		// A RED LABEL TYPED IN FRONT OF A HEADING TAG IN THE SAME RED RUN («(journal) [H3]») is the writer's own marker, never
+		// the heading's words: it leaves the run as a red span of its own before the tag (red_runs.label_before_heading_tag;
+		// env HEADLABEL_OFF).
+		this.#splitHeadingLabels(blocks, cfg.label_before_heading_tag);
+		// a position word typed after a heading tag («[H5] under image Zeus») is the designer's note, not the heading (red_runs.position_after_heading_tag; env HEADPOSITION_OFF)
+		this.#splitHeadingPositions(blocks, cfg.position_after_heading_tag);
+		this.#splitBoxWords(blocks, cfg.box_words_in_tag);
+		this.#rolloverBeforeTerm(blocks, cfg.rollover_before_term);
+		this.#splitLessonTagNote(blocks, cfg.lesson_tag_note);
+		this.#dropBulletBodyTag(blocks, cfg.cell_bullet_body_tag);
+		this.#alertActivityTag(blocks, cfg.alert_activity_tag);
+		this.#emptyAlertTakesBody(blocks, cfg.empty_alert_takes_body);
 		for (const b of blocks) {
 			if (b.kind === "table" && cellsOn) {
 				if (Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map((c) => (typeof c === "string" && c.indexOf("]") >= 0 ? fix(c) : c)) : r));
@@ -2011,24 +2190,142 @@ class DocxExtractor {
 		return blocks;
 	};
 
+	/** A BARE ALERT TAG LINE OPENS THE BOX THE NEXT LINE FILLS: «[Alert box right hand side]» alone, then «[body] Remember
+	 *  …», is one box (otherwise it shipped empty with its words below it); «[alert box text] …» is the same tag, its «text»
+	 *  word spent. Data red_runs.repair_missing_bracket.empty_alert_takes_body; env EMPTYALERT_OFF. */
+	static #emptyAlertTakesBody(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "EMPTYALERT_OFF"])) return;
+		const O = "\\u{1f534}\\[RED TEXT\\]", X = "\\[\\/RED TEXT\\]\\u{1f534}";
+		const bare = new RegExp("^\\s*" + O + "\\s*(\\[\\s*(?:" + c.tag_pattern + ")\\s*\\])\\s*" + X + "\\s*$", "iu");
+		const body = new RegExp("^\\s*" + O + "\\s*\\[\\s*body(?:\\s+text)?\\s*\\]\\s*" + X + "\\s*(?=\\S)", "iu");
+		const textWord = new RegExp("(" + O + "\\s*\\[\\s*alert\\s+box)\\s+text(\\s*\\])", "giu");
+		for (const b of blocks) {
+			if (b.kind === "para" && typeof b.text === "string") b.text = b.text.replace(textWord, "$1$2");
+		}
+		for (let i = 0; i + 1 < blocks.length; i++) {
+			const a = blocks[i];
+			if (a.kind !== "para" || !bare.test(String(a.text ?? ""))) continue;
+			let k = i + 1;
+			while (k < blocks.length && blocks[k].kind === "para" && !String(blocks[k].text ?? "").trim()) k++;
+			const n = blocks[k];
+			if (!n || n.kind !== "para" || !body.test(String(n.text ?? ""))) continue;
+			a.text = a.text.replace(/\s*$/, " ") + String(n.text).replace(body, "");
+			if (n.links) a.links = [...(a.links ?? []), ...n.links];
+			blocks.splice(i + 1, k - i);
+		}
+	}
+
+	/** «[Alert activity]» IS AN ALERT BOX, not a new activity (the BLL and PWY writers' reminder box beside or inside an
+	 *  activity): the tag, even split across red runs, is rewritten as «[Alert]». Data
+	 *  red_runs.repair_missing_bracket.alert_activity_tag; env ALERTACTTAG_OFF. */
+	static #alertActivityTag(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "ALERTACTTAG_OFF"])) return;
+		const join = "(?:\\s*\\[\\/RED TEXT\\]\\u{1f534}\\u{1f534}\\[RED TEXT\\])?\\s*";
+		const re = new RegExp("(\\u{1f534}\\[RED TEXT\\]\\s*)\\[\\s*alert" + join + "activity" + join + "\\]", "giu");
+		// paragraphs only: a table cell's tag stays as the writer typed it (a widget's hand-off page shows the cell's own words)
+		for (const b of blocks) {
+			if (b.kind === "para" && typeof b.text === "string" && /\[\s*alert/i.test(b.text)) b.text = b.text.replace(re, "$1[Alert] ");
+		}
+	}
+
+	/** A [body] TAG TYPED AFTER A BULLET INSIDE A TABLE CELL («• 🔴[Body]🔴 understand how prefixes …») names the bullet's
+	 *  text, which the list already is: it leaves the cell, so it never prints in the list item. Data
+	 *  red_runs.repair_missing_bracket.cell_bullet_body_tag; env BULLETBODYTAG_OFF. */
+	static #dropBulletBodyTag(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "BULLETBODYTAG_OFF"])) return;
+		const re = new RegExp("([•●▪‣◦]\\s*)\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*body(?:\\s+text)?\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*", "giu");
+		for (const b of blocks) {
+			if (b.kind !== "table" || !Array.isArray(b.rows)) continue;
+			b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map((s) => (typeof s === "string" ? s.replace(re, "$1") : s)) : r));
+		}
+	}
+
+	/** A NOTE TYPED WHERE THE LESSON TITLE GOES («🔴[LESSON] (No LI and SC for this, it is just a landing page)🔴») is the
+	 *  writer's note, never the page title: it leaves the lesson tag as a red span of its own. Data
+	 *  red_runs.repair_missing_bracket.lesson_tag_note; env LESSONNOTE_OFF. */
+	static #splitLessonTagNote(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "LESSONNOTE_OFF"])) return;
+		const re = new RegExp("(\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*lesson\\s*\\d*\\s*\\]\\s*\\d*\\s*)(\\((?:" + c.note_pattern + ")[^()]*\\))\\s*(\\[\\/RED TEXT\\]\\u{1f534})", "giu");
+		const fix = (s) => (typeof s === "string" ? s.replace(re, (w, head, note, close) => `${head}${close}\u{1f534}[RED TEXT] ${note} ${close}`) : s);
+		for (const b of blocks) {
+			if (typeof b.text === "string") b.text = fix(b.text);
+			if (b.kind === "table" && Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(fix) : r));
+		}
+	}
+
+	/** A ROLLOVER TAG TYPED BEFORE ITS TERM («🔴[Rollover definition]🔴 materials 🔴[🔴Materials are …🔴]🔴», or the term with
+	 *  its definition in black brackets) is rewritten as the term followed by the rollover tag holding the definition — the
+	 *  form every reader knows. Data red_runs.repair_missing_bracket.rollover_before_term; env ROLLOVERLEAD_OFF. */
+	static #rolloverBeforeTerm(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "ROLLOVERLEAD_OFF"])) return;
+		const O = "\\u{1f534}\\[RED TEXT\\]", X = "\\[\\/RED TEXT\\]\\u{1f534}";
+		const lead = O + "\\s*\\[\\s*roll\\s*-?\\s*over\\s+definition\\s*\\]\\s*" + X + "\\s*";
+		const three = new RegExp(lead + "([^\\u{1f534}\\[\\]()]{2,60}?)\\s*" + O + "\\s*\\[\\s*" + X + "([^\\u{1f534}\\[\\]]{5,240}?)\\s*" + O + "\\s*\\]\\s*" + X, "giu");
+		const paren = new RegExp(lead + "([^\\u{1f534}\\[\\]()]{2,60}?)\\s*\\(([^()\\u{1f534}\\[\\]]{5,240})\\)", "giu");
+		const out = (term, def) => `${term.trim()}\u{1f534}[RED TEXT] [rollover definition: ${def.trim()}] [/RED TEXT]\u{1f534} `;
+		const fix = (s) => (typeof s === "string" && /roll\s*-?\s*over/i.test(s)
+			? s.replace(three, (w, t, d) => out(t, d)).replace(paren, (w, t, d) => out(t, d)) : s);
+		for (const b of blocks) {
+			if (typeof b.text === "string") b.text = fix(b.text);
+			if (b.kind === "table" && Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(fix) : r));
+		}
+	}
+
+	/** A box's own sentence typed in red inside its tag's run («[Alert box] If you can only do some …») leaves the red run as
+	 *  the box's black text. Data red_runs.repair_missing_bracket.box_words_in_tag; env BOXREDWORDS_OFF. */
+	static #splitBoxWords(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "BOXREDWORDS_OFF"])) return;
+		const re = new RegExp("(\\u{1f534}\\[RED TEXT\\])(\\s*\\[\\s*(?:" + c.tag_pattern + ")\\s*\\])\\s*((?:" + c.words_pattern + ")[^\\[\\]]*?)\\s*(\\[\\/RED TEXT\\]\\u{1f534})", "giu");
+		const fix = (s) => (typeof s === "string" ? s.replace(re, (w, open, tag, words, close) => `${open}${tag} ${close}${words}`) : s);
+		for (const b of blocks) {
+			if (typeof b.text === "string") b.text = fix(b.text);
+			if (b.kind === "table" && Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(fix) : r));
+		}
+	}
+
+	/** Moves a position phrase typed right after a heading tag, in its red run, out into a red span of its own before the tag. */
+	static #splitHeadingPositions(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "HEADPOSITION_OFF"])) return;
+		const re = new RegExp("(\\u{1f534}\\[RED TEXT\\])\\s*(\\[\\s*h[1-6]\\s*\\])\\s*(" + c.phrase_pattern + ")\\s+(?=\\S)", "giu");
+		const fix = (s) => (typeof s === "string" ? s.replace(re, (w, open, tag, phrase) => `${open} ${phrase} [/RED TEXT]\u{1f534}${open} ${tag} `) : s);
+		for (const b of blocks) {
+			if (typeof b.text === "string") b.text = fix(b.text);
+			if (b.kind === "table" && Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(fix) : r));
+		}
+	}
+
+	/** Moves a bracketed-in-parentheses label out of a red run that goes on into a heading tag (see RepairContentTags). */
+	static #splitHeadingLabels(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "HEADLABEL_OFF"])) return;
+		const re = new RegExp("(\\u{1f534}\\[RED TEXT\\])(\\s*)(" + c.label_pattern + ")(\\s*)(?=\\[\\s*h[1-6]\\s*\\])", "giu");
+		const fix = (s) => (typeof s === "string" && s.indexOf("(") >= 0
+			? s.replace(re, (w, open, lead, label) => `${open} ${label} [/RED TEXT]\u{1f534}${open} `) : s);
+		for (const b of blocks) {
+			if (typeof b.text === "string") b.text = fix(b.text);
+			if (b.kind === "table" && Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(fix) : r));
+		}
+	}
+
 	/**
 	 * A WIDGET REQUEST TYPED WITH NO BRACKETS AT ALL. A writer may type the request in red but forget both brackets — «Embed
 	 * interactive true/False quiz» (GEO1005 3.0), «Insert video» —, so no reader sees a tag: the request ships as a red note and
 	 * the widget's own lines (a true/false quiz's questions and their answer letters) print as page text. A paragraph that OPENS
 	 * with a red span holding no bracket, of at most max_words words, which reads as a request of one of the listed directives,
 	 * gets its brackets back; every reader then sees the writer's tag.
-	 * Data: Input_Doc_Rules.red_runs.repair_missing_bracket.bracketless_request. Env: BRACKETLESSREQ_OFF.
+	 * Data: Input_Doc_Rules.red_runs.repair_missing_bracket.bracketless_request. Env: BRACKETLESSREQ_OFF or BRACKETLESSVERB_OFF.
 	 * @param {string} text - a paragraph's text (red markers included)
 	 * @param {TagNormaliser} normaliser
 	 * @param {Object|undefined} c - the bracketless_request block
 	 * @returns {string} the text, its opening span bracketed when the rule applies
 	 */
 	static #bracketlessRequest(text, normaliser, c) {
-		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "BRACKETLESSREQ_OFF"])) return text;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && (process.env[c.env ?? "BRACKETLESSREQ_OFF"] || process.env[c.verb_start_env ?? "BRACKETLESSVERB_OFF"]))) return text;
 		const m = /^(\s*)\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/u.exec(String(text));
 		if (!m) return text;
 		const inner = m[2], token = inner.trim();
 		if (!token || /[[\]]/.test(token) || token.split(/\s+/).length > (c.max_words ?? 5)) return text;
+		// a request opens with a request verb or the widget's own name; «Space to drag and drop» is a note about a widget already open
+		if (c.start_pattern && !new RegExp(c.start_pattern, "iu").test(token)) return text;
 		// a span that ends like a sentence is the writer's note about the widget («Quiz to be self-marked teacher assessed.»), not the request
 		if (c.skip_sentence !== false && /[.!?]\s*$/.test(token)) return text;
 		// a span typed wholly in capitals is a template label («SUBMISSION CHECKLIST», the back matter), not the writer's request

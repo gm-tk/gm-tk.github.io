@@ -211,7 +211,21 @@
   "note_position": "top of the acknowledgements block, inside the opening-disclaimer group — the designer reads it in context, immediately above the ❗ lines it refers to. Carries class cv2-note, like every other converter note."
  },
 
- "title_request_strip": {
+ "designer_note_strip": {
+    "_doc": "THE WRITER'S NOTE TO THE DESIGNER IN A MEDIA LIST ROW is never part of the credit: a bracketed or parenthesised instruction, a «Please use / make / source / supply / create …» phrase to the end of the field, «If this image can not be used then please …», a «DEV …» or «CS – …» message. Titles that merely contain «please» («Please look», «Please Turn Off Lights») stay. The words removed are named in a red note after the line. Env ACKNOTESTRIP_OFF.",
+    "enabled": true,
+    "env": "ACKNOTESTRIP_OFF",
+    "fields": ["description", "source", "url"],
+    "patterns": [
+      "\\s*\\([^()]*\\bplease\\s+(?:re-?create|source|find|supply|ensure|use|make)\\b[^()]*\\)",
+      "\\s*\\[[^\\[\\]]*(?:designer\\b|insert [^\\[\\]]*image|image [^\\[\\]]*request|as per global)[^\\[\\]]*\\]",
+      "(?:^|\\s*[/–—-]\\s*|\\s+)(?:please\\s+(?:use ['‘’“]|make similar|create (?:a|an|something|similar)\\b|source\\b|supply\\b|recreate\\b|re-create\\b)|if (?:this|the) (?:one|image|photo)? ?can ?not be used|image of this building please|dev(?:eloper)?[:,]? this image|cs\\s*[–—-]\\s*if you).*$",
+      "\\s*[/–—-]\\s*cover only please\\b",
+      ",?\\s*to be recreated please\\b"
+    ],
+    "note": "Left out of the credit above — the writer's note to the designer: «{notes}»"
+  },
+  "title_request_strip": {
   "enabled": true,
   "env": "ACKTITLEREQ_OFF",
   "pattern": "^\\s*\\[\\s*(?:insert|embed|add|place|put|please|include|use)\\b[^\\]]*\\]\\s*(?:\\/\\s*)?",

@@ -252,6 +252,9 @@ class AcksBuilder {
 		if (sourceClass === "tekura") return null;
 		// the writer's bracketed request opening the title is a page instruction, not the title (title_request_strip)
 		item = this.#titleWithoutRequest(item);
+		// and the writer's note to the designer leaves the credit, kept as a red note after it (designer_note_strip)
+		const noted = this.#withoutDesignerNotes(item);
+		item = noted.item;
 
 		const prefix = this.#typePrefix(item, run);
 		const adapted = fmt.entry_templates.adapted_keywords.some((k) =>
@@ -310,10 +313,17 @@ class AcksBuilder {
 			&& !(typeof process !== "undefined" && process.env && process.env.ACKUNKNOWN_OFF)) {
 			const flagged = this.#todoFromEntry(item, entry, run);
 			if (entry.sourceClass === "ai" && this.#aiRowsCfg()) flagged.aiMedia = true;   // a flagged line is still AI media
-			return flagged;
+			return this.#withNoteAfter(flagged, noted.notes, run);
 		}
-		return entry;
+		return this.#withNoteAfter(entry, noted.notes, run);
 	};
+
+	/** The credit line tidied, followed by the red designer note naming the words left out of it. */
+	static #withNoteAfter(entry, notes, run) {
+		if (!entry || !notes.length) return entry;
+		const text = (DataService.Data.AcksFormats?.designer_note_strip?.note ?? "Left out of the credit above — the writer's note: «{notes}»").replace("{notes}", () => notes.join(" · "));
+		return { ...entry, html: this.#tidyEmptyFields(entry.html) + "\n" + NotesAndComments.redFlag(text, run, "todo") };
+	}
 
 	/**
 	 * Builds an iStock acknowledgement.
@@ -715,6 +725,32 @@ class AcksBuilder {
 			d = next;
 		}
 		return d === orig ? item : { ...item, description: d.trim() };
+	}
+
+	/**
+	 * THE WRITER'S NOTE TO THE DESIGNER IN A MEDIA LIST ROW («(please re-create if can't get copyright)», «Please use 'a'
+	 * image», «[Insert tile image as per global parameters]») is never part of the credit: each listed form leaves the
+	 * description and source, and a red designer note after the line keeps its words. Data Acks_Formats.designer_note_strip;
+	 * env ACKNOTESTRIP_OFF.
+	 * @returns {{item: Object, notes: string[]}} the item (or a shallow copy without the notes) and the words removed
+	 */
+	static #withoutDesignerNotes(item) {
+		const cfg = DataService.Data.AcksFormats?.designer_note_strip;
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env || "ACKNOTESTRIP_OFF"])) return { item, notes: [] };
+		const res = (cfg.patterns ?? []).map((p) => new RegExp(p, "gi"));
+		const notes = [], out = { ...item };
+		for (const k of cfg.fields ?? ["description", "source"]) {
+			let s = String(item?.[k] ?? "");
+			if (!s || /^\s*https?:\/\//i.test(s)) continue;
+			for (const re of res) s = s.replace(re, (m) => { notes.push(m.replace(/^[\s,/–-]+/, "").trim()); return ""; });
+			if (s !== String(item[k] ?? "")) out[k] = s.replace(/[\s,;/–-]+$/, "").replace(/^[\s,;/–-]+/, "").trim();
+		}
+		return notes.length ? { item: out, notes } : { item, notes: [] };
+	}
+
+	/** The composed line tidied after a field emptied: no doubled commas, no comma before the stop. */
+	static #tidyEmptyFields(html) {
+		return String(html).replace(/(?:,\s*){2,}/g, ", ").replace(/:\s*,\s*/g, ": ").replace(/,\s*\./g, ".").replace(/\.\.(?=\s*Used)/g, ".").replace(/\.(?=, )/g, "");
 	}
 
 	static #websiteEntry(item, prefix, run) {

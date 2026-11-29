@@ -349,6 +349,14 @@
 			"standalone_inline_markers": [
 				"infoTrigger"
 			],
+			"word_select_before_table": {
+				"_doc": "A word select tag alone on its line with its table next is the widget over that table (placeholder or build), never an inline marker. Env WSTABLEBUNDLE_OFF.",
+				"enabled": true,
+				"env": "WSTABLEBUNDLE_OFF",
+				"types": [
+					"wordSelect"
+				]
+			},
 			"table_qualifier_tags": [
 				"table"
 			],
@@ -465,6 +473,52 @@
 				"owned_box_stays_open": true,
 				"_doc": "owned_box_stays_open: when the carousel OWNS its activity box, the prose after the slide table stays INSIDE that box (as the gold does — the _postTableResume hold the converter's owner close site already honours); a carousel that owns no box leaves it free. body_terminates_after_table_exempt_types keeps the carousel's trailing [body] as an image-series slide caption (the HEADING half is heading_terminates_after_table_exempt_types / CARHEADEND). But the break is only considered once the bundle HOLDS a table, and a carousel whose slides ARE a table carries its captions in the cells: the [body] after the slide table is the writer's next section — the gold almost always puts it OUTSIDE the carousel (free, or in the next activity box; a caption once — XTAS102 4.0). For a type listed here the exemption is lifted, so the [body] after its table ends the capture like any other table-data widget's. rotateBanner is not listed. Env CARBODYEND_OFF keeps the exemption."
 			},
+			"speech_bubble_ends_before": {
+				"_doc": "A speech bubble that already holds words ends its capture before a [button] or [MTK quiz]: those are the page's own elements, and absorbed they made the whole run of bubbles a placeholder.",
+				"enabled": true,
+				"env": "SBBUTTONEND_OFF",
+				"tags": ["button"],
+				"min_words": 3
+			},
+			"quiz_closing_body_ends": {
+				"_doc": "A [body] paragraph typed after a quiz's marked answers, followed by nothing quiz-like before the next section, is page text: the quiz ends before it. Env QUIZTAILBODY_OFF.",
+				"enabled": true,
+				"env": "QUIZTAILBODY_OFF",
+				"types": [
+					"multiChoiceQuiz"
+				],
+				"min_words": 12,
+				"answered_pattern": "\\[\\s*correct",
+				"answer_line_pattern": "^\\s*(?:\\*\\*)?(?:\\d{1,2}[.)]|[a-hA-H][.)]\\s)|\\[\\s*correct|_{3,}|(?:^|\\s)[B-D]\\s*[\\u2013-]\\s",
+				"prose_tags": [
+					"body"
+				],
+				"section_end_directives": [
+					"SECTION_MARKER",
+					"PAGE_BOUNDARY",
+					"CONTAINER_OPEN",
+					"CONTAINER_CLOSE",
+					"INTERACTIVE"
+				],
+				"section_end_tags": [
+					"h1",
+					"h2",
+					"h3",
+					"h4",
+					"h5",
+					"heading",
+					"activity heading"
+				]
+			},
+			"closing_dropbox_button_ends_capture": {
+				"_doc": "An upload-to-dropbox [button] typed as the last thing of its section (only writer's notes between it and the page's end, the next activity or a heading) is the activity's own upload button: a widget that already holds content ends before it, so the button builds on the page.",
+				"enabled": true,
+				"env": "DBXCLOSEBTN_OFF",
+				"button_label_pattern": "upload\\s+(?:it\\s+|this\\s+|them\\s+|your\\s+(?:\\w+\\s+){1,2})?to\\s+(?:the\\s+|your\\s+|my\\s+)?(?:\\w+\\s+)?drop\\s*-?\\s*box",
+				"min_members": 2,
+				"section_end_tags": ["activity", "end activity", "end page", "page break", "page", "tab n", "h1", "h2", "h3", "lesson"],
+				"skip_tags": ["engagement quiz button"]
+			},
 			"dropbox_button_ends_capture": {
 				"enabled": true,
 				"env": "DROPBOXEND_OFF",
@@ -563,6 +617,13 @@
 				"_doc": "THE INQUIRY SIDE-TABS LIST IS THE CRUMB LIST, NOT A WIDGET. An Inquiry writer types the page's tab structure once — a `[Side tabs]` instruction, then the tab labels: red `[Tab N] <label>` lines (CEDR203, CEDT208, CEDW201) or black `Tab N – <label>` lines (CEDO402, CEDT207) — and then opens each panel with `[End page]` + `[H2] <label>`. That list is the inquiry template's crumb source (body_region.inquiry_tabs reads it, the labelled run or the black_list form) and the human builds crumbs + inquiryPanels and never a tabs widget (9 of 9 Inquiry golds that carry the instruction; the 14 Standard golds with the same instruction DO build a tabs widget, so this rule is template-scoped). The scanner used to open a `tabs` bundle on the instruction and capture the labels — and whatever stood next: the first panel's `[H2] Introduction` (CEDR203, CEDT207, CEDT208, CEDW201) and a following callout — so the page shipped an un-built «tabs (side)» hand-off box and lost its first panel's title. A `tabs` bundle on a registry-known Inquiry module's single-file page whose invocation matches instruction_pattern and whose members are tab labels only (red `tab n` subtags with a label, or black lines matching black_label_pattern of at most label_max_words words, at least min_labels of them) — followed by at most trailing_max other items (the swallowed heading or callout) — is RELEASED: no bundle, no hand-off box. The instruction, the black label lines and the trailing items stay free — the inquiry template's black-list reader wants the instruction free and reads the black lines, and the freed heading opens its panel — while each red `[Tab N] <label>` item is marked consumed by the crumb list itself (no bundle): every inquiry branch still reads its label from the page items, as it did when a widget had eaten it, but it no longer counts as a FREE tab item, which would flip the page into the empty-opener mode and open a bare extra panel. A `[Side tabs]` whose members carry body content stays a widget capture."
 			},
 			"_note_owner_id": "opener_rule.owner_id_from_tail (set below in opener_rule) + member_rule.same_block_image_absorb.owner_start_fix (set in that block): two guards for the layout-table dissolution. owner_start_fix — the same-block avatar absorb must not OVERWRITE the activity-owner lookback's startIndex, or the [Activity]/[H3]/[Body] lead items would stay unconsumed, the whole activity would render TWICE (once by the plain loop, once inside the bundle-owned box), and the avatar's caption text would leak as '<p>avatar Tina</p>' inside the box; so startIndex only ever moves BACKWARD and an absorbed lead item leaves the lead list. Env SBOWNERFIX_OFF. owner_id_from_tail — the writer's activity number may ride in the opener's BLACK tail ('[Activity] **1A**'); 'number' is a skeleton KEEP_ATTR, so the writer's own id is recovered (never invented). Env SBOWNERID_OFF.",
+			"callout_table_terminates": {
+				"_doc": "A table holding one non-empty cell whose first red tag is a box tag («[Alert]», «[Important]», «[Side alert]») and which names no widget is the writer's own box typed as a table: a widget that already holds a data table ends its capture before it, so the box builds on the page.",
+				"enabled": true,
+				"env": "CALLOUTTBLEND_OFF",
+				"tags": ["alert", "side alert", "important"],
+				"residue_keeps_capture": "^(?:to the )?(?:left|right|lhs|rhs)[.]?$"
+			},
 			"widget_table_terminates": {
 				"_doc": "A table holding one non-empty cell that opens with a widget tag is that widget: the capture before it ends there, so the next activity is not swallowed into the previous hand-off box. Fenced on captured content.",
 				"enabled": true,

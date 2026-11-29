@@ -1079,6 +1079,12 @@ class MenuBuilder {
 				if (words) { flushText(); push(NotesAndComments.redFlag(Utils.FillTemplate(dtw.note, { items: words }), run, "todo")); }
 				continue;
 			}
+			// a «[insert link]» request with no address stays visible (elements.link_request_note; env LINKREQNOTE_OFF)
+			const lrq = DataService.Data.EmitTemplates.elements?.link_request_note;
+			if (lrq && lrq.enabled !== false && !(it.block?.links ?? []).length && !/https?:/.test(String(it.blackAfter ?? "")) && new RegExp(lrq.pattern, "i").test(String(it.text ?? ""))
+				&& !(typeof process !== "undefined" && process.env && process.env[lrq.env ?? "LINKREQNOTE_OFF"])) {
+				const near = String(textBuf[textBuf.length - 1] ?? "").trim().split(String.fromCharCode(10)).pop().replace(/[*_]|^[•\s-]+/g, "").trim(); push(NotesAndComments.redFlag(lrq.note.replace("{tag}", () => String(it.parse?.folded ?? it.text ?? "").trim() + (near ? " after «" + near + "»" : "")), run, "cs"));
+			}
 			// anything else: render its black content in place
 			const text = it.blackAfter ?? "";
 			if (text.trim()) { textBuf.push(text); bufLinks(it); }
@@ -3261,6 +3267,141 @@ class MenuBuilder {
 		}
 		return kept.join("\n");
 	};
+
+	/** A WHOLE ITALIC LINE IN A TWO-LANGUAGE MENU IS THE WRITER'S TYPING STYLE: the finished menu sets it upright. The
+	 *  header region only. Data menu.reo_italic_lines; env REOMENUITALIC_OFF. */
+	static ReoPlainLines(html) {
+		const cfg = DataService.Data.EmitTemplates.menu?.reo_italic_lines;
+		if (!cfg || cfg.enabled === false || !html || html.indexOf("<p reo>") < 0) return html;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "REOMENUITALIC_OFF"]) return html;
+		const end = html.indexOf('<div id="body"');
+		if (end < 0) return html;
+		const head = html.slice(0, end).replace(/<p (reo|eng)><i>((?:(?!<\/?i>|<\/p>)[\s\S])*)<\/i><\/p>/g, "<p $1>$2</p>");
+		return head + html.slice(end);
+	}
+
+	/** QUESTION LINES UNDER A COLON LEAD-IN ARE A LIST. Two or more paragraphs that each end «?», straight after a
+	 *  paragraph ending «:», become a bulleted list. The page body only. Data elements.question_line_list; env
+	 *  QUESTIONLIST_OFF. */
+	static QuestionLineLists(html) {
+		const c = DataService.Data.EmitTemplates.elements?.question_line_list;
+		if (!c || c.enabled === false || !html || (typeof process !== "undefined" && process.env && process.env[c.env ?? "QUESTIONLIST_OFF"])) return html;
+		const start = html.indexOf('<div id="body"');
+		if (start < 0) return html;
+		const plain = (t) => t.replace(/<[^>]+>/g, "").trim();
+		// each run of neighbouring paragraphs is walked: a line ending «:» opens a list of the question lines after it
+		const body = html.slice(start).replace(/<p>(?:(?!<\/p>)[\s\S])*<\/p>(?:\s*<p>(?:(?!<\/p>)[\s\S])*<\/p>){2,}/g, (all) => {
+			const ps = [...all.matchAll(/<p>((?:(?!<\/p>)[\s\S])*)<\/p>/g)];
+			const out = []; let changed = false;
+			for (let i = 0; i < ps.length; i++) {
+				out.push(ps[i][0]);
+				if (!/:$/.test(plain(ps[i][1]))) continue;
+				let k = i + 1; while (k < ps.length && /\?$/.test(plain(ps[k][1]))) k++;
+				if (k - i - 1 < (c.min_items ?? 2)) continue;
+				// a tick the writer typed as the line's mark is the list's own mark now
+				out.push(`<ul>\n${ps.slice(i + 1, k).map((m) => `<li>${m[1].trim().replace(/^[✔✓]\s*/, "")}</li>`).join("\n")}\n</ul>`);
+				changed = true; i = k - 1;
+			}
+			return changed ? out.join("\n") : all;
+		});
+		return html.slice(0, start) + body;
+	}
+
+	/** TICKED LINES ARE A LIST. Two or more neighbouring paragraphs the writer opened with a tick («✔ I have a clear
+	 *  topic.») are the writer's list: they become one, the tick its list mark. The page body only. Data
+	 *  elements.tick_line_list; env TICKLIST_OFF. */
+	static TickLineLists(html) {
+		const c = DataService.Data.EmitTemplates.elements?.tick_line_list;
+		if (!c || c.enabled === false || !html || !c.pattern || (typeof process !== "undefined" && process.env && process.env[c.env ?? "TICKLIST_OFF"])) return html;
+		const start = html.indexOf('<div id="body"');
+		if (start < 0) return html;
+		const run = new RegExp(`(?:${c.pattern}\\s*){2,}`, "g"), one = new RegExp(c.pattern, "g");
+		const body = html.slice(start).replace(run, (all) => `<ul>\n${[...all.matchAll(one)].map((m) => `<li>${m[1].trim()}</li>`).join("\n")}\n</ul>\n`);
+		return html.slice(0, start) + body;
+	}
+
+	/** ONE LINK SPLIT INTO PIECES IS ONE LINK. The writer's formatting breaks a linked phrase into runs, each carrying
+	 *  the same address: neighbouring links to the same address, with only spaces between, become one. The whole page;
+	 *  buttons are left alone. Data elements.join_split_links; env LINKJOIN_OFF. */
+	static JoinSplitLinks(html) {
+		const cfg = DataService.Data.EmitTemplates.elements?.join_split_links;
+		if (!cfg || cfg.enabled === false || !html || !cfg.pattern) return html;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "LINKJOIN_OFF"]) return html;
+		const re = new RegExp(cfg.pattern, "g");
+		let prev;
+		do { prev = html; html = html.replace(re, "<a href=\"$1\"$2>$3$4$5</a>"); } while (html !== prev);
+		return html;
+	}
+
+	/** A RUN OF RELATED STANDARDS («24709 (Level 1) Produce a balanced budget …») IN A MENU IS A LIST. The header region
+	 *  only. Data menu.standard_code_list; env STDCONNLIST_OFF. */
+	static StandardCodeList(html) {
+		const cfg = DataService.Data.EmitTemplates.menu?.standard_code_list;
+		if (!cfg || cfg.enabled === false || !html || !cfg.line_pattern) return html;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "STDCONNLIST_OFF"]) return html;
+		const end = html.indexOf('<div id="body"');
+		if (end < 0) return html;
+		const line = new RegExp(cfg.line_pattern, "u");
+		const head = html.slice(0, end).replace(/(?:<p>(?:(?!<\/p>|<br)[\s\S])*<\/p>\s*){2,}/g, (all) => {
+			const ps = [...all.matchAll(/<p>((?:(?!<\/p>)[\s\S])*)<\/p>/g)].map((m) => ({ text: m[0], inner: m[1], hit: line.test(m[1].replace(/<[^>]+>/g, "").trim()) }));
+			const out = []; let i = 0, changed = false;
+			while (i < ps.length) {
+				let k = i; while (k < ps.length && ps[k].hit) k++;
+				if (k - i >= (cfg.min_items ?? 2)) { out.push(`<ul>\n${ps.slice(i, k).map((x) => `<li>${x.inner.trim()}</li>`).join("\n")}\n</ul>`); changed = true; i = k; }
+				else { out.push(ps[i].text); i++; }
+			}
+			return changed ? out.join("\n") + "\n" : all;
+		});
+		return head + html.slice(end);
+	}
+
+	/** A UNIT STANDARD'S BARE NUMBER LINE IS HEADED «Unit Standard»: a bold number whose line below links the unit
+	 *  standard's own document is a unit standard. Data menu.unit_standard_prefix; env UNITSTDPREFIX_OFF. */
+	static UnitStandardLines(html) {
+		html = this.JoinSplitLinks(html);
+		html = this.QuestionLineLists(html);
+		html = this.TickLineLists(html);
+		html = this.StandardCodeList(html);
+		const cfg = DataService.Data.EmitTemplates.menu?.unit_standard_prefix;
+		if (!cfg || cfg.enabled === false || !html || !cfg.pattern) return html;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "UNITSTDPREFIX_OFF"]) return html;
+		return html.replace(new RegExp(cfg.pattern, "g"), (all, open) => `${open}${cfg.prefix} ${all.slice(open.length).replace(/^#\s*/, "")}`);
+	}
+
+	/**
+	 * A TWO-LANGUAGE MENU'S GOALS ARE A LIST IN EACH LANGUAGE. After a label ending «:» or «…» («Ka taea e au:» / «I can:»,
+	 * «I am learning…»), the cell's lines arrive as paired paragraphs, one reo then one English; the finished menu lists
+	 * them, the reo list then the English list. The pass reads the page's header region only. Data menu.reo_learning_lists;
+	 * env REOMENULIST_OFF.
+	 */
+	static ReoGoalLists(html) {
+		html = this.ReoPlainLines(html);
+		const cfg = DataService.Data.EmitTemplates.menu?.reo_learning_lists;
+		if (!cfg || cfg.enabled === false || !html || html.indexOf("<p reo>") < 0) return html;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "REOMENULIST_OFF"]) return html;
+		const end = html.indexOf('<div id="body"');
+		if (end < 0) return html;
+		const label = new RegExp(cfg.label_pattern, "u"), lead = new RegExp(cfg.lead_pattern, "iu");
+		const plain = (t) => t.replace(/<[^>]+>/g, "").trim();
+		// every run of paired lines (reo then English); each run is cut at its label pairs, and the lines after a label list
+		const run = /(?:<(h5|p) reo>(?:(?!<\/\1>)[\s\S])*<\/\1>\s*<(h5|p) eng>(?:(?!<\/\2>)[\s\S])*<\/\2>\s*){3,}/g;
+		const pair = /<(h5|p) reo>((?:(?!<\/\1>)[\s\S])*)<\/\1>\s*<(h5|p) eng>((?:(?!<\/\3>)[\s\S])*)<\/\3>/g;
+		const head = html.slice(0, end).replace(run, (all) => {
+			const ps = [...all.matchAll(pair)].map((m) => ({ text: m[0], tag: m[1], tag2: m[3], reo: m[2].trim(), eng: m[4].trim(), isLabel: label.test(plain(m[2])) || label.test(plain(m[4])) }));
+			const out = []; let changed = false;
+			for (let i = 0; i < ps.length; i++) {
+				out.push(ps[i].text);
+				if (!ps[i].isLabel || !lead.test(plain(ps[i].eng))) continue;
+				let k = i + 1; while (k < ps.length && !ps[k].isLabel && ps[k].tag === "p" && ps[k].tag2 === "p") k++;
+				const items = ps.slice(i + 1, k);
+				if (items.length < (cfg.min_items ?? 2)) continue;
+				const list = (lang) => `<ul ${lang}>\n${items.map((x) => `<li>${x[lang]}</li>`).join("\n")}\n</ul>`;
+				out.push(list("reo"), list("eng")); changed = true; i = k - 1;
+			}
+			return changed ? out.join("\n") + "\n" : all;
+		});
+		return head + html.slice(end);
+	}
 
 	/**
 	 * THE MENU'S LEARNING LISTS START LOWER CASE. Under a «We are learning:», «I can:» or «You will show …» label the items continue the

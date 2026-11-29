@@ -160,6 +160,12 @@
 			"standalone_becomes": "interactive",
 			"_note_standalone": "standalone_becomes (as in AGH1001-01): a BARE standalone '[Interactive]' span (the demoted alias is the span's ONLY tag, matched EXACTLY) is the writer's generic widget INVOCATION, not a qualifier — it is re-tagged as this generic INTERACTIVE opener (canonical 'interactive'; no lexicon tags entry needed — GetWidgetTypes returns [] so the scanner types the bundle 'unclassified', and activity_wrapper.standalone_widget_box then wraps it in the human's `activity interactive` box). Embedded qualifier forms ('[Interactive Stop Watch]') and multi-tag spans still demote-drop as above. Env INTALIAS_OFF gives the bare form the plain demote (instruction class, no bundle, the following data table kept as a plain <table>)."
 		},
+		"closer_notes": {
+			"_doc": "A red note that says where merged or earlier-level content ends is not a closing tag: it must not end the page or a box. Env CLOSERNOTE_OFF.",
+			"enabled": true,
+			"env": "CLOSERNOTE_OFF",
+			"pattern": "^(?:end|/)\\s*(?:of\\s+)?(?:the\\s+)?(?:merged(?:\\s*/\\s*imported)?|imported)\\s+(?:content|resource)"
+		},
 		"tag_promote": {
 			"_note": "ELEMENT->CONTAINER promote (as in ENGS102-1.0). A resolved ELEMENT tag whose HUMAN rendering is really a different CONTAINER convention is promoted to that container tag so its existing machinery fires. Rules: [Supervisor button] -> [Supervisor note], and [right-hand alert] -> [side alert] (a rule may carry when_match, a regex tested against the span's FOLDED text — the promote then fires only when the span matches, so a broad 'from' tag like the generic 'alert' can be promoted for ONE spelling only). The writer's supervisor side-note is authored as a green 'button' in the WT, but the human developer almost always renders it as the SAME super-content reveal PANEL it builds for [Supervisor note]. Promoting the resolved tag+directive routes [Supervisor button] through the whole supervisor-panel pipeline (scan / pair / activity-lookahead / callouts.by_tag all key on primary.tag === 'supervisor note'). Applied in TagNormaliser.Parse AFTER the primary is chosen; every matching tag in the span is rewritten (tag + directive) and the primary recomputed. Per-rule env toggle. NOTE this only rehomes the SEQUENTIAL (standalone) supervisor-button cases; a supervisor-button sitting in a 2-cell content|note LAYOUT table (the ENG family) is a separate table-composition case.",
 			"enabled": true,
@@ -177,6 +183,14 @@
 					"when_match": "\\[?\\s*right[\\s-]*hand[\\s-]*alert\\b",
 					"env": "RHSALERT_OFF",
 					"_doc": "(As in SCCH302-01.) The writer's [right-hand alert] is the side tip-box the human ships as an alertActivity col-md-4 RIGHT column paired with the preceding content column (the side-alert machinery), but the bracket would fall through to the generic 'alert' substring -> a full-width plain alert with the content as a lead paragraph + a stray empty row>col-12. Promoting the resolved 'alert' to 'side alert' ONLY when the folded span matches right[- ]hand alert routes it through the whole existing side-alert pipeline; the wider RHS-alert phrasing family ([rhs alert], [alert box right hand side] etc) is deliberately not rerouted here and renders as plain alerts. Env RHSALERT_OFF gives the plain-alert render."
+				},
+				{
+					"from": "video",
+					"to": "alert",
+					"to_directive": "CONTAINER_OPEN",
+					"when_match": "^\\s*\\[?\\s*alert\\s+(?:rhs|right[\\s-]*hand(?:\\s+side)?|(?:on|to)\\s+the\\s+right)\\s+of\\s+(?:the\\s+)?video\\b",
+					"env": "VIDEOSIDEALERT_OFF",
+					"_doc": "«[alert RHS of video]» is a box placed beside the video above it, not a video: read as a video, its words after the tag were dropped."
 				},
 				{
 					"from": "end other",

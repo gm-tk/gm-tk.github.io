@@ -678,7 +678,14 @@ class InteractiveScanner {
 						&& !/^[\[(]/.test(_t) && !/https?:\/\//i.test(_t);
 				}
 			}
-			if ((_isWordSelect || _isStandalone) && !_hasTableQualifier && !_tailBundle) {
+			// A WORD SELECT TAG ALONE ON ITS LINE WITH ITS TABLE NEXT is the widget over that table, not an inline highlight:
+			// dissolved, the table (its answers beside the words) rendered on the page. Data member_rule.word_select_before_table;
+			// env WSTABLEBUNDLE_OFF.
+			const _wsT = _mr.word_select_before_table;
+			const _tableNext = !!_wsT && _wsT.enabled !== false && (_wsT.types ?? []).includes(type) && !reoMode
+				&& !(typeof process !== "undefined" && process.env && process.env[_wsT.env ?? "WSTABLEBUNDLE_OFF"])
+				&& !String(it.blackAfter ?? "").trim() && items[i + 1]?.type === "table";
+			if ((_isWordSelect || _isStandalone) && !_hasTableQualifier && !_tailBundle && !_tableNext) {
 				// INFO-TRIGGER (a standalone hover/rollover DEFINITION) authored INLINE as
 				// "anchor [hovertrigger: DEFINITION] continuation". The parser splits that into the
 				// PRECEDING anchor item, THIS marker (its blackAfter = the DEFINITION), and a "]"
@@ -2552,6 +2559,22 @@ class InteractiveScanner {
 						}
 					}
 				}
+				// A ONE-CELL TABLE OPENING WITH A CALLOUT TAG («[Alert] [H5] Grasses, ferns, and trees are all plants … [End alert]» typed
+				// in its own table straight after a click drop's data table) is the writer's own box, laid out as a table: never the
+				// widget's data. The walk ends before it, so the page path builds the box. Fenced on a data table already captured, so a
+				// widget whose only table is a callout-led cell keeps it. Data member_rule.callout_table_terminates; env CALLOUTTBLEND_OFF.
+				{
+					const ctt = mrT.callout_table_terminates;
+					if (ctt && ctt.enabled !== false && normaliser && bundle.tables.length > 0
+						&& !(typeof process !== "undefined" && process.env && process.env[ctt.env ?? "CALLOUTTBLEND_OFF"])
+						&& !(ctt.exclude_reo !== false && InteractiveScanner.#reoModeFor(run))) {
+						const box = this.#oneCellCalloutTable(next.block, normaliser, ctt);
+						if (box) {
+							run?.AddNote?.("info", "InteractiveScanner", `${bundle.type}: a one-cell table opens the writer's [${box}] box — the capture ends before it.`);
+							break;
+						}
+					}
+				}
 				// A ONE-CELL TABLE OPENING WITH ITS OWN WIDGET TAG. The writer boxes a whole activity in a single cell, its tag first
 				// («[Multichoice [autocheck]] 1B: Check your understanding / [Body] Choose the correct answer …»): that table is the next
 				// widget, never a member of the capture before it. The walk ends before it and the main loop's #interactiveInTable opens
@@ -3080,6 +3103,60 @@ class InteractiveScanner {
 				const _lab = new RegExp(_dbe.button_label_pattern, "i");
 				if ((bundle.memberItems ?? []).some((mm) => mm?.type === "tag" && mm.parse?.primary?.tag === "button"
 					&& _lab.test(`${mm.text ?? ""} ${mm.blackAfter ?? ""}`))) break;
+			}
+
+			// A BUTTON AFTER A TEXT BUBBLE IS NEVER BUBBLE CONTENT. A speech bubble holds words (and a picture); a «[button]» or
+			// «[MTK quiz]» typed after its words is the page's own element: absorbed, it made the whole run of bubbles decline to a
+			// placeholder. The capture ends before it. Data member_rule.speech_bubble_ends_before; env SBBUTTONEND_OFF.
+			{
+				const sbe = _mrB.speech_bubble_ends_before;
+				if (sbe && sbe.enabled !== false && bundle.type === "speechBubble" && (sbe.tags ?? []).includes(p?.tag)
+					&& !(typeof process !== "undefined" && process.env && process.env[sbe.env ?? "SBBUTTONEND_OFF"])
+					&& bundle.tables.length === 0
+					// the bubble holds real words of its own: a bubble that names a document or audio file keeps the whole capture
+					&& !bundle.memberItems.some((m) => /\.(?:docx?|mp3|m4a|wav|pdf)(?![a-z])/i.test(`${m?.text ?? ""} ${m?.blackAfter ?? ""}`))
+					&& bundle.memberItems.some((m) => m && (m.type === "black" || m.parse?.primary?.tag === "speech bubble")
+						&& String((m.type === "black" ? m.text : m.blackAfter) ?? "").replace(/__[^_]*__|\[LINK:[^\]]*\]|https?:\/\/\S+/g, " ")
+							.split(/\s+/).filter((w) => /\p{L}/u.test(w)).length >= (sbe.min_words ?? 3))) {
+					run?.AddNote?.("info", "InteractiveScanner", `speechBubble: the capture ends before the writer's [${p.tag}] (speech_bubble_ends_before).`);
+					bundle.keepTrailingMedia = true;
+					break;
+				}
+			}
+
+			// A QUIZ'S CLOSING PARAGRAPH IS PAGE TEXT. A «[body]» paragraph typed after a quiz's marked answers, with nothing
+			// quiz-like after it before the next heading, activity, interactive or page end («Did you find that tricky? …»),
+			// is the page's own text: the capture ends before it. Data member_rule.quiz_closing_body_ends; env QUIZTAILBODY_OFF.
+			{
+				const qb = _mrB.quiz_closing_body_ends;
+				if (qb && qb.enabled !== false && (qb.types ?? []).includes(bundle.type) && p?.tag === "body"
+					&& !(typeof process !== "undefined" && process.env && process.env[qb.env ?? "QUIZTAILBODY_OFF"])
+					&& String(next.blackAfter ?? "").split(/\s+/).filter((w) => /\p{L}/u.test(w)).length >= (qb.min_words ?? 12)
+					&& new RegExp(qb.answered_pattern, "i").test(this.#capturedText(bundle))
+					&& !new RegExp(qb.answer_line_pattern, "im").test(String(next.blackAfter ?? ""))
+					&& this.#onlyProseToSectionEnd(items, j + 1, qb)) {
+					run?.AddNote?.("info", "InteractiveScanner", `${bundle.type}: the quiz's closing paragraph — the capture ends before it (quiz_closing_body_ends).`);
+					bundle.keepTrailingMedia = true;
+					break;
+				}
+			}
+
+			// THE CLOSING UPLOAD BUTTON IS THE ACTIVITY'S, NEVER THE WIDGET'S. «[Button] Upload to dropbox [trigger engagement]»
+			// typed as the last thing of its section (only writer's notes between it and the page's end, the next [Activity] or a
+			// heading) is the activity's upload button: a widget that already holds content ends before it, so the page path
+			// builds the button. An upload button with more of the widget typed after it stays where it was.
+			// Data member_rule.closing_dropbox_button_ends_capture; env DBXCLOSEBTN_OFF.
+			{
+				const cdb = _mrB.closing_dropbox_button_ends_capture;
+				if (cdb && cdb.enabled !== false && p?.tag === "button"
+					&& !(typeof process !== "undefined" && process.env && process.env[cdb.env ?? "DBXCLOSEBTN_OFF"])
+					&& (bundle.tables.length > 0 || bundle.memberItems.length >= (cdb.min_members ?? 2))
+					&& new RegExp(cdb.button_label_pattern, "i").test(`${next.text ?? ""} ${next.blackAfter ?? ""}`)
+					&& this.#onlyNotesToSectionEnd(items, j + 1, cdb)) {
+					run?.AddNote?.("info", "InteractiveScanner", `${bundle.type}: the section's closing upload button — the capture ends before it (closing_dropbox_button_ends_capture).`);
+					bundle.keepTrailingMedia = true;   // media typed before the button stays the widget's own (a slideshow's videos)
+					break;
+				}
 			}
 
 			// THE ONE-STATEMENT WIDGET ENDS AT THE NEXT HEADING. A slider typed as its opener's own statement («[slider] I know
@@ -4060,6 +4137,7 @@ class InteractiveScanner {
 	 */
 	static #trimTrailingMedia(bundle, endIndex) {
 		const mr = DataService.Data.BoundaryBank?._meta?.member_rule ?? {};
+		if (bundle.keepTrailingMedia) return endIndex;
 		// SLIDESHOW widgets (carousel/rotateBanner) are EXEMPT: a trailing [video]/[audio]
 		// is the last SLIDE, not post-widget media — trimming it would drop a slide and
 		// duplicate it as a standalone element after the widget. (member_rule.trailing_media_extract_exempt_types)
@@ -5417,6 +5495,64 @@ class InteractiveScanner {
 		const parse = normaliser.Parse(m[1]);
 		return parse.primary?.directive === "INTERACTIVE" ? this.#widgetTypeFor(parse.primary.tag, parse.primary.alias, normaliser) : null;
 	};
+
+	/** True when nothing but writer's notes and empty lines lies between item `from` and the section's end: the page's last
+	 *  item, or a tag listed in cfg.section_end_tags (data closing_dropbox_button_ends_capture). */
+	static #onlyProseToSectionEnd(items, from, cfg) {
+		const list = new RegExp(cfg.answer_line_pattern, "im");
+		for (let k = from; k < items.length; k++) {
+			const x = items[k];
+			if (x.type === "black") { if (list.test(String(x.text ?? ""))) return false; continue; }
+			if (x.type !== "tag") return false;
+			const p = x.parse?.primary;
+			if (!p || x.parse?.class === "instruction" || p.directive === "INSTRUCTION") continue;
+			if ((cfg.section_end_directives ?? []).includes(p.directive) || (cfg.section_end_tags ?? []).includes(p.tag)) return true;
+			if (!(cfg.prose_tags ?? []).includes(p.tag) || list.test(String(x.blackAfter ?? ""))) return false;
+		}
+		return true;
+	}
+
+	/** Every word a bundle has captured so far, its tables included. */
+	static #capturedText(bundle) {
+		const items = (bundle.memberItems ?? []).map((m) => `${m?.parse?.fragment ?? ""} ${m?.parse?.primary?.tag ?? ""} ${m?.text ?? ""} ${m?.blackAfter ?? ""}`);
+		const tables = (bundle.tables ?? []).map((t) => JSON.stringify(t?.rows ?? t?.block?.rows ?? t ?? ""));
+		return items.concat(tables).join("\n");
+	}
+
+	static #onlyNotesToSectionEnd(items, from, cfg) {
+		for (let k = from; k < items.length; k++) {
+			const x = items[k];
+			if (x.type === "black") { if (!String(x.text ?? "").trim()) continue; return false; }
+			if (x.type !== "tag") return false;
+			const t = x.parse?.primary?.tag;
+			if (t && (cfg.section_end_tags ?? []).includes(t)) return true;
+			if (t && (cfg.skip_tags ?? []).includes(t) && !String(x.blackAfter ?? "").trim()) continue;
+			if ((!t ||x.parse?.class === "instruction" || x.parse?.primary?.directive === "INSTRUCTION") && !String(x.blackAfter ?? "").trim()) continue;
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * The callout box a table IS when it holds one non-empty cell whose first red run is a listed box tag, and no
+	 * widget tag anywhere in the cell. Data member_rule.callout_table_terminates {tags}.
+	 *
+	 * @returns {string|null} the box tag, or null
+	 */
+	static #oneCellCalloutTable(block, normaliser, cfg) {
+		const cells = (Array.isArray(block?.rows) ? block.rows : []).flatMap((row) => (Array.isArray(row) ? row : []))
+			.map((c) => String(c ?? "").trim()).filter(Boolean);
+		if (cells.length !== 1) return null;
+		const runs = [...cells[0].matchAll(/\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu)].map((m) => m[1]);
+		if (!runs.length || !/^\u{1f534}\[RED TEXT\]/u.test(cells[0])) return null;
+		const first = normaliser.Parse(runs[0]).primary;
+		if (!first || !(cfg.tags ?? []).includes(first.tag)) return null;
+		if (runs.some((r) => normaliser.Parse(r).primary?.directive === "INTERACTIVE")) return null;
+		// a bare layout word typed after the tag («[Alert] right») would print as the box's text on the page path
+		const residue = runs[0].replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();
+		if (cfg.residue_keeps_capture && new RegExp(cfg.residue_keeps_capture, "i").test(residue)) return null;
+		return first.tag;
+	}
 
 	/**
 	 * Is this table a display widget AUTHORED AS A TABLE and nothing more — every cell either the

@@ -528,6 +528,11 @@ class PageAssembler {
 		const pd = cfg.please_design;
 		const rePd = pd && pd.enabled !== false && pd.pattern
 			&& !(typeof process !== "undefined" && process.env && process.env[pd.env || "DEVPLEASE_OFF"]) ? new RegExp(pd.pattern, "i") : null;
+		// a line that opens by addressing the production team («Creative Services, please source suitable image», «CS please put …»,
+		// «Include a drawn up version of image please.») (black_developer_note.team_address; env TEAMADDRESS_OFF)
+		const ta = cfg.team_address;
+		const reTa = ta && ta.enabled !== false && ta.pattern
+			&& !(typeof process !== "undefined" && process.env && process.env[ta.env || "TEAMADDRESS_OFF"]) ? new RegExp(ta.pattern, "i") : null;
 		const plain = (s) => String(s ?? "").replace(/<[^>]+>|\*+/g, "").replace(/\s+/g, " ").trim();
 		const heads = new Set(cfg.heading_tags ?? []);
 		// a black line inside a widget's capture (the nearest tag before it, over black lines only, is a widget tag) is the
@@ -546,7 +551,7 @@ class PageAssembler {
 			if (it.type === "black" && !inWidget(i)) text = plain(it.text);
 			else if (it.type === "tag" && heads.has(it.parse?.primary?.tag) && !String(it.text ?? "").replace(/\[[^\]]*\]|\u{1f534}\[\/?RED TEXT\]\u{1f534}/gu, "").trim())
 				text = plain(it.blackAfter);   // a heading tag whose whole payload is the note
-			if (!text || !(re.test(text) || (rePd && rePd.test(text)))) continue;
+			if (!text || !(re.test(text) || (rePd && rePd.test(text)) || (reTa && reTa.test(text)))) continue;
 			const p = normaliser.Parse(text);
 			if (p?.class !== "instruction" || p.primary) continue;
 			it.type = "tag"; it.parse = p; it.text = text; it.blackAfter = "";
@@ -1607,7 +1612,7 @@ class PageAssembler {
 		PageAssembler.#pictureBesideBubble(pageProducts, run);   // SBPICPAIR_OFF
 		PageAssembler.#firstJournalDownload(pageProducts, run);   // JOURNALFIRST_OFF
 		pageProducts.forEach(({ page, content }, i) => {
-			const html = PageAssembler.#glossaryShell(page, run, MenuBuilder.ListItemCase(SkeletonBuilder.BuildPage({
+			const html = PageAssembler.#glossaryShell(page, run, MenuBuilder.ListItemCase(MenuBuilder.UnitStandardLines(MenuBuilder.ReoGoalLists(SkeletonBuilder.BuildPage({
 				page, content, run,
 				// first page carries the acks block (after #footer);
 				// historical last-page placement is superseded — never copy it
@@ -1616,7 +1621,7 @@ class PageAssembler {
 				// CL-0044: hrefs empty by default; FOOTEREMPTY_OFF restores chaining
 				prevHref: footerEmpty ? "" : (i > 0 ? filenames[i - 1] : ""),
 				nextHref: footerEmpty ? "" : (i < pageProducts.length - 1 ? filenames[i + 1] : ""),
-			})));
+			})))));
 			run.outputs.push({
 				filename: filenames[i],
 				// tab-indented for hand-editing/debugging, matching the human-developed

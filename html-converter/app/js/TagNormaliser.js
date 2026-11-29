@@ -314,6 +314,12 @@ class TagNormaliser {
 
 		// 3. generic closer — covers every "[End Accordion]", "[/alert]" …
 		const closeMatch = f.match(TagNormaliser.#CLOSE_PREFIX);
+		// «[end of merged content, everything else in this lesson is new content]» is a note about where the words came
+		// from, not a closer (data _meta.closer_notes; env CLOSERNOTE_OFF)
+		const cn = this.#lexicon._meta?.closer_notes;
+		if (closeMatch && closeMatch[0].trim() && cn && cn.enabled !== false
+			&& !(typeof process !== "undefined" && process.env && process.env[cn.env ?? "CLOSERNOTE_OFF"])
+			&& new RegExp(cn.pattern, "i").test(f)) return [{ instruction: true, fragment, remainder: "" }];
 		if (closeMatch && closeMatch[0].trim() && f.length > closeMatch[0].length) {
 			const inner = this.#matchOne(f.slice(closeMatch[0].length));
 			if (inner) {

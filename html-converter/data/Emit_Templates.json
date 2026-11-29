@@ -34,6 +34,32 @@
 		"todo_form": "<p class=\"cv2-note\" style=\"color: red; font-weight: bold;\">Designer To Do: {text}</p>",
 		"legacy_form": "<p class=\"cv2-note\" style=\"color: red\">RED FLAG: {text}</p>",
 		"legacy_cs_form": "<p class=\"cv2-note\" style=\"color: red\">CS: {text}</p>",
+		"inline_developer_note": {
+			"_doc": "A developer's note typed in square brackets inside a learner line («Repetition – 7 [please note that all the repeated words in the line should be highlighted if they click on it …]», WJFUN116) is not learner text: it follows the line as a red Writers Note. Only a «please note that …» bracket naming screen behaviour. Env INLINEDEVNOTE_OFF.",
+			"enabled": true,
+			"env": "INLINEDEVNOTE_OFF",
+			"pattern": "\\[\\s*please note that\\b[^\\]]*\\b(?:highlight|click|button|screen|display|appear)[^\\]]*\\]"
+		},
+		"stray_writer_labels": {
+			"_doc": "A line that is nothing but the writer's label for what follows («Speech bubble text», ANZH205) is not lesson text: it leaves the page and one red note names it. Env STRAYLABEL_OFF.",
+			"enabled": true,
+			"env": "STRAYLABEL_OFF",
+			"line_pattern": "speech bubble text",
+			"note": "A label line left in the Writers Template was taken out of the lesson text: {labels}"
+		},
+		"stray_writer_codes": {
+			"_doc": "A working code the writer left in the lesson text («What is good about this work? [TIB]», TRR304) is not learner text: it leaves the lines, and one red note on the page names it and how often. Only the listed codes. Env STRAYCODE_OFF.",
+			"enabled": true,
+			"env": "STRAYCODE_OFF",
+			"codes": ["[TIB=Text input box]", "[TIB]"],
+			"colour_labels": {
+				"_doc": "A colour instruction typed after a line's own words (= \"purple text\") is not learner text. Only at the end of a paragraph or list item. Env COLOURLABEL_OFF.",
+				"enabled": true,
+				"env": "COLOURLABEL_OFF",
+				"pattern": "\\s*=\\s*(?:&quot;|[\"“])\\s*(?:purple|red|blue|green|orange|pink|yellow)\\s+(?:text|font)\\s*(?:&quot;|[\"”])(?=\\s*(?:</[bi]>\\s*)?</(?:p|li)>)"
+			},
+			"note": "A code left in the Writers Template was taken out of the lesson text: {codes}"
+		},
 		"black_developer_note": {
 			"enabled": true,
 			"env": "BLACKDEVNOTE_OFF",
@@ -49,6 +75,13 @@
 				"env": "DEVPLEASE_OFF",
 				"pattern": "^\\W{0,3}(?:[A-Za-z\\u2019'-]+\\s+){0,3}?please\\s+(?:add|crop|create|recreate|place|present|include|insert|design|draw)\\b(?=.{0,120}\\b(?:images?|gifs?|pictures?|photos?|diagrams?|alert\\s+box|banner|caption|font|buttons?|flip\\s?cards?|hover|modal|carousel|white\\s+space|column|layout|graphic|icons?|audio\\s+files?|snippets?|link\\s+for\\s+the\\s+drop\\s?box)\\b)",
 				"_doc": "THE WHOLE LINE THAT ASKS THE DESIGNERS TO MAKE SOMETHING. «Please add images of these things and a label on the image as has been done in …» (ANZH101), «Learning Journal Please create a link for the dropbox here for the students …» (COM1006 — a short label before it), «Please crop image to be banner like and fit in .alert» (DTC1004), «Please place this in the white space of the right-hand column next to the paragraph above» (HIS1007), «please create diagram like this: …» (MXDI201): typed black, opening with «please» and a production verb, about a picture, a diagram, a box, a font, a button or a layout — the writer talking to the designers, which the finished pages drop. Read the same way as the pattern above (the normaliser's instruction item, so the red Writers Note prints in its place). A learner's own «Please click …» / «Please contact …» opens with no production verb and never matches. Env DEVPLEASE_OFF."
+			},
+			"team_address": {
+				"_doc": "A line that opens by addressing the production team is the writer's request, never lesson text: «Creative Services, please source suitable image», «CS please put …», «CS-can it come out …», «Include a drawn up version of image please.». A learner-facing «Please can we …» or «Creative» sentence does not match. Env TEAMADDRESS_OFF.",
+				"enabled": true,
+				"env": "TEAMADDRESS_OFF",
+				"rendered_pattern": "^\\W{0,3}(?:note\\s+(?:to|for)\\s+(?:the\\s+)?(?:cs|creative services|designers?|developers?)(?![a-z])|(?:creative services|cs)\\s*[,:\\-\\u2013\\u2014]?\\s*(?:please|can|could)(?![a-z]))",
+				"pattern":"^\\W{0,3}(?:(?:creative services|cs)\\s*[,:\\-\\u2013\\u2014]?\\s*(?:please|can|could)(?![a-z])|include a drawn[- ]up version(?![a-z]))"
 			},
 			"inside_widget": false,
 			"_inside_widget_doc": "false: a black line inside a widget's capture (the nearest tag before it, over black lines only, is a widget tag) is left as the widget's own content — the un-built hand-off box keeps the writer's lines as typed (XOTPB09 / XOTPB13's carousel boxes keep their «CS: …» line).",
@@ -266,6 +299,14 @@
 				"pattern": "([a-z][a-z'’-]*(?:\\s+\\d{1,2})?)\\s+as\\s+per\\s+(?:the\\s+)?global\\s+param[a-z]*\\b"
 			},
 			"form": "<img class=\"img-fluid imageCentral\" loading=\"lazy\" src=\"{src}\" alt=\"{alt}\">",
+			"speech": {
+				"_doc": "THE WORDS TYPED AFTER A CHARACTER-PICTURE TAG ARE THE CHARACTER'S SPEECH («[image centralised Ph3 Omar] A line of symmetry is like a mirror line …», MXDB303): a speech bubble beside the picture, never dropped. Text on the LEFT, picture on the RIGHT (the house rule for a standard bubble). Env CHARBUBBLE_OFF.",
+				"enabled": true,
+				"env": "CHARBUBBLE_OFF",
+				"src_pattern": "src=\"(?:Maths Characters|Science Characters)/",
+				"min_words": 4,
+				"form": "<div class=\"row speechBubble\" layout=\"speech\">\n<div class=\"col-md-9 col-10 paddingR\">\n<div class=\"bubble-left no-hover\">\n{text}\n</div>\n</div>\n<div class=\"col-md-3 col-4 paddingL\">\n{image}\n</div>\n</div>"
+			},
 			"assets": {
 				"aroha": { "src": "Science Characters/Aroha-{n}.jpg", "poses": [1, 2, 3, 4, 5], "default_pose": 1, "pose_cues": [{ "pattern": "\\bcrouch", "pose": 2 }], "alt": "Aroha", "family": "Science" },
 				"lani": { "src": "Science Characters/Lani-{n}.jpg", "poses": [1, 2, 3, 4, 5], "default_pose": 1, "alt": "Lani", "family": "Science" },
@@ -1223,6 +1264,31 @@
 		},
 		"external_link_inline": {
 			"form": "<a href=\"{url}\" target=\"_blank\">{text}</a>"
+		},
+		"join_split_links": {
+			"_doc": "Neighbouring links to the same address, with only spaces between them, are one link. Env LINKJOIN_OFF.",
+			"enabled": true,
+			"env": "LINKJOIN_OFF",
+			"pattern": "<a href=\"([^\"]+)\"( target=\"_blank\")?>((?:(?!</?a\\b|<div)[\\s\\S])*?)</a>([ \\t]*)<a href=\"\\1\"(?: target=\"_blank\")?>((?:(?!</?a\\b|<div)[\\s\\S])*?)</a>"
+		},
+		"tick_line_list": {
+			"_doc": "Two or more neighbouring paragraphs opening with a tick are a bulleted list. Env TICKLIST_OFF.",
+			"enabled": true,
+			"env": "TICKLIST_OFF",
+			"pattern": "<p>\\s*[\\u2714\\u2713]\\s*((?:(?!</p>)[\\s\\S])*)</p>"
+		},
+		"question_line_list": {
+			"_doc": "Two or more question lines after a lead-in ending in a colon are a bulleted list. Env QUESTIONLIST_OFF.",
+			"enabled": true,
+			"env": "QUESTIONLIST_OFF",
+			"min_items": 2
+		},
+		"link_request_note": {
+			"_doc": "A writer's «[insert link]» with no address stays as a red note for the developer. Env LINKREQNOTE_OFF.",
+			"enabled": true,
+			"env": "LINKREQNOTE_OFF",
+			"pattern": "\\[\\s*(?:please\\s+)?(?:insert|add)\\s+(?:an?\\s+|the\\s+)?link",
+			"note": "The writer asked for a link here ({tag}) but gave no address: add the link."
 		},
 		"external_link_button_standalone": {
 			"enabled": true,
@@ -3236,6 +3302,15 @@
 			"pattern": "^[\\s\\-–(]*(?:to (?:the )?right of\\b|to sit\\b|to go on\\b|on the side of\\b|place in\\b|please (?:place|put|include|make|insert|add|create|arrange)\\b|could this\\b|can (?:this|we)\\b|arrange\\b|create this\\b|set in\\b|middle of page\\b|or some other way\\b|rhs$|pop out\\b|in large bold\\b)",
 			"_doc": "KB constraint 5: the words typed on a box tag that ask for a placement or a build («Place in right hand column beside previous text», «Could this alert box please be to the right of the activity.») are the writer's note to the developer. They render as the Writers Note before the box, never as its title."
 		},
+		"closer_is_a_later_boxs": {
+			"_doc": "A box whose opener carries its own sentence is complete: an [End alert] further down does not stretch it across an activity or the writer's next box of the same kind. Env ALERTLATERCLOSE_OFF.",
+			"enabled": true,
+			"env": "ALERTLATERCLOSE_OFF",
+			"tags": [
+				"alert"
+			],
+			"min_words": 1
+		},
 		"page_end_close": {
 			"_doc": "THE CLOSING BOX THE WRITER NEVER CLOSED. An [Alert] / [Important] with no words of its own, followed only by its picture (first_tags — the box's first line is the picture request) and text (at most max_items lines, no table, widget or other box) up to the end of the page, spans to the page end — the writer left the [End alert] out. Env ALERTPAGEEND_OFF shows the empty-box flag and the lines after it.",
 			"enabled": true,
@@ -3749,6 +3824,18 @@
 	},
 	"interactive_col_ceiling_note": "The top-most col-* ceiling for EVERY interactive type in the human build is overwhelmingly 'col-12 col-md-8' — the body_region.content_col_class_default the converter emits (dragAndDrop mostly col-md-8, only occasionally col-md-12; even .images dragAndDrops and .interactive activities are mostly col-md-8). So a per-type WIDER ceiling (e.g. col-md-12 for dragAndDrop) is NOT supported by the human build and is NOT enforced — it would contradict the col-md-8 majority. ENGS301-1.0's col-md-12 is a NON-DERIVABLE minority (a per-instance layout choice); col-md-8 is the correct default.",
 	"image": {
+		"alongside_above": {
+			"_doc": "A PICTURE THE WRITER ASKS TO SIT ALONGSIDE THE LINES ABOVE IT («Please place alongside the six lines above.», «Please position alongside the five steps above (on the right side) …»): the stated number of lines (a list counts each item; no number = the text above, back to the last non-text piece) leave the column for a row of their own — the lines in col-md-8 paddingR, the picture beside them in col-md-4 paddingL — as the developer builds it. The writer's note stays. Env ALONGSIDEPIC_OFF.",
+			"enabled": true,
+			"env": "ALONGSIDEPIC_OFF",
+			"note_pattern": "^<p class=\"cv2-note\"[^>]*>Writers Note:[^<]*?\\bplease\\s+(?:place|position|insert|put)\\b[^<]{0,60}?\\balongside\\s+(?:the\\s+)?(?:(two|three|four|five|six|seven|eight|nine|ten|\\d{1,2})\\s+(?:lines?|steps?|points?|bullet\\s+points?)(?:\\s+of\\s+text)?\\s+above|text\\s+above)",
+			"number_words": { "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10 },
+			"text_pattern": "^<(p(?![^>]*cv2-note)|ul|ol)[\\s>]",
+			"top_open_pattern": "^<div class=\"row\">\\s*<div class=\"col-md-8 col-12\">$",
+			"row_open": "<div class=\"row\">\n<div class=\"col-md-8 col-12 paddingR\">",
+			"between": "</div>\n<div class=\"col-md-4 offset-md-0 col-12 paddingL\">",
+			"row_close": "</div>\n</div>"
+		},
 		"side_by_side": {
 			"_doc": "THE WRITER'S «[2 images next to each other]» IS A LAYOUT, NOT A PICTURE. The science and ConnectED writers ask for a pair or a row of pictures side by side with a bracket of its own — «[2 images next to each other]», «[two images next to each other]», «[3 images with captions next to each other]» — before the pictures' own [image] lines. Read as an image tag it became a placeholder picture named from the request (images/next-to-each-other.jpg) and the real pictures stacked full width; the human build puts them side by side in one row, one column each (div.row > div.col-md-6 col-12 > img + p.captionText). The request emits only a marker; the page post-pass (MediaBuilder.sideBySidePostpass) wraps the next N picture groups — a picture, its file comment, its caption — in row_open / col_open (col width 12 / N) when exactly N follow one another with nothing between them, and otherwise just drops the marker. Env SIDEBYSIDE_OFF (or enabled:false) keeps the old reading.",
 			"enabled": true,
@@ -3958,6 +4045,13 @@
 		}
 	},
 	"buttons": {
+		"kind_label_lead": {
+			"_doc": "«[Button] External Link» names the kind of button; a sentence typed in black after it («Find out more about earthquake faults in Canterbury here», GEO1005) is the writer's lead-in to the link and ships as its own paragraph before the button, never dropped. Env BTNKINDLEAD_OFF.",
+			"enabled": true,
+			"env": "BTNKINDLEAD_OFF",
+			"label_pattern": "^external\\s*link\\.?$",
+			"min_words": 4
+		},
 		"button": {
 			"form": "<div class=\"button\">{label}</div>"
 		},
@@ -4912,7 +5006,7 @@
 				"opener_description": {
 					"enabled": true,
 					"env": "MODALOPENERDESC_OFF",
-					"min_words": 8,
+					"min_words": 1,
 					"_doc": "THE SET'S DESCRIPTION IS ITS OPENER EVEN WITH A NUMBER IN IT. A leading marker that arrives before the first set, with no text after it, is the widget's opener; one typed as a description that counts its tiles («[3 Click modal XL with a graphic on the front of the tile. On click, modal pops out …]») carried a digit, so it opened an empty «set 3» ahead of set 1 and the finished widget had a set with no trigger and no content — the whole build declined. A leading marker whose own bracket runs to min_words words or more is read as the opener, numbered or not."
 				},
 				"bold_lead_label": true,
@@ -8916,6 +9010,33 @@
 				"\\[\\s*tab\\s*\\]"
 			]
 		},
+		"reo_italic_lines": {
+			"_doc": "A whole italic line in a two-language menu is set upright, as the finished menus do. Env REOMENUITALIC_OFF.",
+			"enabled": true,
+			"env": "REOMENUITALIC_OFF"
+		},
+		"standard_code_list": {
+			"_doc": "Two or more menu lines each opening with a standard number and its level are a list. Env STDCONNLIST_OFF.",
+			"enabled": true,
+			"env": "STDCONNLIST_OFF",
+			"line_pattern": "^(?:US\\s*)?\\d{4,5}\\s*\\(Level\\s*\\d\\)",
+			"min_items": 2
+		},
+		"unit_standard_prefix": {
+			"_doc": "A bold bare unit-standard number above its unit standard document link is headed «Unit Standard», as the finished menus head it. Env UNITSTDPREFIX_OFF.",
+			"enabled": true,
+			"env": "UNITSTDPREFIX_OFF",
+			"prefix": "Unit Standard",
+			"pattern": "(<b>\\s*)(?:#\\s*)?(\\d{4,5})(?=(?:\\s*\\([Vv]ersion\\s*\\d+\\))?\\s*</b>\\s*<br ?/?>\\s*<a href=\"[^\"]*/units/)"
+		},
+		"reo_learning_lists": {
+			"_doc": "A two-language menu's goal lines after a «…:» or «…» label are a list in each language. Env REOMENULIST_OFF.",
+			"enabled": true,
+			"env": "REOMENULIST_OFF",
+			"label_pattern": "(?::|\\u2026|\\.\\.\\.)\\s*$",
+			"lead_pattern": "^(?:I\\s+am\\s+learning|I\\s+can|we\\s+are\\s+learning|you\\s+will)\\b",
+			"min_items": 2
+		},
 		"tabs_pane1_two_col": {
 			"move_li_two_col": true,
 			"enabled": true,
@@ -8950,6 +9071,70 @@
 			"registry": {
 				"_note": "Generated from the human build (two-col-aware: the unit is the col-FORM + partition split, NOT the first col's width). Dominant human pane-1 shape per subject|phase; series rows only where a module's ncols/split deviates from its group.",
 				"groups": {
+					"GER|NCEA": {
+						"cols": [
+							"col-md-12 col-12",
+							"col-md-6 col-12 paddingR",
+							"col-md-6 col-12 paddingL"
+						],
+						"split": "curric_li",
+						"env": "LEVELONECOLS_OFF",
+						"curric_level": "h4",
+						"li_level": "h5"
+					},
+					"COM|NCEA": {
+						"cols": [
+							"col-md-12 col-12",
+							"col-md-6 col-12 paddingR",
+							"col-md-6 col-12 paddingL"
+						],
+						"split": "curric_li",
+						"env": "LEVELONECOLS_OFF",
+						"curric_level": "h4",
+						"li_level": "h5"
+					},
+					"DAN|NCEA": {
+						"cols": [
+							"col-md-12 col-12",
+							"col-md-6 col-12 paddingR",
+							"col-md-6 col-12 paddingL"
+						],
+						"split": "curric_li",
+						"env": "LEVELONECOLS_OFF",
+						"curric_level": "h4",
+						"li_level": "h5"
+					},
+					"CBI|NCEA": {
+						"cols": [
+							"col-md-12 col-12",
+							"col-md-6 col-12 paddingR",
+							"col-md-6 col-12 paddingL"
+						],
+						"split": "curric_li",
+						"env": "LEVELONECOLS_OFF",
+						"curric_level": "h4",
+						"li_level": "h5"
+					},
+					"DTC|NCEA": {
+						"cols": [
+							"col-md-6 col-12 paddingR",
+							"col-md-6 col-12 paddingL"
+						],
+						"split": "curric_li",
+						"env": "LEVELONECOLS_OFF",
+						"curric_level": "h4",
+						"li_level": "h5"
+					},
+					"MUS|NCEA": {
+						"cols": [
+							"col-md-6 col-12 paddingR",
+							"col-md-6 col-12 paddingL"
+						],
+						"split": "curric_li",
+						"env": "LEVELONECOLS_OFF",
+						"curric_level": "h4",
+						"li_level": "h5"
+					},
 					"AGH|NCEA": {
 						"cols": [
 							"col-md-12 col-12",
@@ -11723,6 +11908,36 @@
 					"1": "H1KEEP_OFF",
 					"2": "H2KEEP_OFF",
 					"4": "H4KEEP_OFF"
+				},
+				"digits_by_prefix_families_8": {
+					"4": [
+						"ENWJ",
+						"GEO",
+						"SCFUN",
+						"TEFUN",
+						"TWHA",
+						"TWHK",
+						"ENGS",
+						"SSEA",
+						"WJLP",
+						"XFUN",
+						"MXDI"
+					],
+					"enabled": true,
+					"env": "HKEEPH4FAM_OFF"
+				},
+				"digits_by_prefix_families_7": {
+					"5": [
+						"BLL",
+						"BLLR",
+						"MXDB",
+						"SCBI",
+						"SCCH",
+						"SCES",
+						"OSGM"
+					],
+					"enabled": true,
+					"env": "HKEEPH5_OFF"
 				},
 				"digits_by_prefix_families": {
 					"enabled": true,

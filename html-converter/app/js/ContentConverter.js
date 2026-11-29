@@ -1057,6 +1057,140 @@ class ContentConverter {
 		}
 	}
 
+	/**
+	 * A PICTURE ASKED FOR ALONGSIDE THE LINES ABOVE IT (data image.alongside_above; env ALONGSIDEPIC_OFF): moves the lines the
+	 * writer counts, and the picture, into a two-column row of their own. Works on the page's finished pieces in place.
+	 */
+	static #alongsidePictures(parts, tpl, run) {
+		const c = tpl.image?.alongside_above;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "ALONGSIDEPIC_OFF"])) return;
+		const noteRe = new RegExp(c.note_pattern, "i"), textRe = new RegExp(c.text_pattern, "i"), topRe = new RegExp(c.top_open_pattern);
+		const str = (k) => String(parts[k] ?? "").trim();
+		for (let i = 0; i < parts.length; i++) {
+			const m = str(i).match(noteRe);
+			if (!m) continue;
+			// the picture just before the note (its commented live address may be a piece of its own)
+			let k = i - 1, img = -1;
+			while (k >= 0 && (str(k).startsWith("<!--") || str(k).startsWith("<img "))) { if (str(k).startsWith("<img ")) img = k; k--; }
+			if (img < 0) continue;
+			const want = m[1] ? (c.number_words?.[m[1].toLowerCase()] ?? Number(m[1])) : Infinity;
+			let s = img, lines = 0;
+			while (s - 1 >= 0 && lines < want && textRe.test(str(s - 1))) {
+				s--;
+				lines += /^<(ul|ol)/i.test(str(s)) ? (str(s).match(/<li[\s>]/g) || []).length : 1;
+			}
+			if (s === img) continue;
+			const block = [c.row_open, ...parts.slice(s, img), c.between, ...parts.slice(img, i + 1), c.row_close];   // the note stays with its picture
+			// at the page's top level the row stands on its own: the open content row closes before it and reopens after it
+			let r = s - 1;
+			while (r >= 0 && !String(parts[r]).startsWith('<div class="row')) r--;
+			const top = r >= 0 && topRe.test(str(r)) && !parts.slice(r + 1, s).some((x) => /^<div class="activity[\s"]/.test(String(x).trim()));
+			let at = s;
+			if (top) {
+				const reopen = parts[r], close = tpl.body_region.content_row_close;
+				// nothing before the lines: the open row IS replaced; nothing after the note: its old row close goes too
+				const endsRow = str(i + 1) === close.trim();
+				const from = s === r + 1 ? r : s;
+				const head = s === r + 1 ? [] : [close];
+				at = from + head.length;
+				parts.splice(from, i - from + 1 + (endsRow ? 1 : 0), ...head, ...block, ...(endsRow ? [] : [reopen]));
+			} else {
+				parts.splice(s, i - s + 1, ...block);
+			}
+			run?.AddNote?.("info", "ContentConverter", `A picture the writer asks to sit alongside ${m[1] ? m[1] + " lines" : "the text"} above → a two-column row (alongside_above).`);
+			i = at + block.length - 1;
+		}
+	}
+
+	/**
+	 * A TEAM REQUEST BUILT AS A PARAGRAPH (inside a table cell's lines, which the black-note reader never sees — «✅Note to CS:
+	 * Can this alert please be on the right side»): a bare paragraph whose words open with an address to the production team
+	 * becomes the red Writers Note. Data red_flag.black_developer_note.team_address.rendered_pattern; env TEAMADDRESS_OFF.
+	 */
+	static #teamAddressLines(parts, tpl, run) {
+		const ta = tpl.red_flag?.black_developer_note?.team_address;
+		if (!ta || ta.enabled === false || !ta.rendered_pattern || !tpl.red_flag?.cs_form
+			|| (typeof process !== "undefined" && process.env && process.env[ta.env || "TEAMADDRESS_OFF"])) return;
+		const re = new RegExp(ta.rendered_pattern, "i");
+		let n = 0;
+		for (let i = 0; i < parts.length; i++) {
+			if (typeof parts[i] !== "string" || parts[i].indexOf("<p>") < 0) continue;
+			parts[i] = parts[i].replace(/<p>((?:(?!<\/p>)[^])*)<\/p>/g, (whole, inner) => {
+				const text = inner.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+				if (!re.test(text)) return whole;
+				n++;
+				return Utils.FillTemplate(tpl.red_flag.cs_form, { text });
+			});
+		}
+		if (n) run?.AddNote?.("info", "ContentConverter", `${n} paragraph${n > 1 ? "s" : ""} addressed to the production team → the Writers Note (team_address).`);
+	}
+
+	/** A developer's note typed in brackets inside a learner line («Repetition – 7 [please note that all the repeated words
+	 *  … should be highlighted …]») leaves the line and follows it as a red Writers Note. Data
+	 *  red_flag.inline_developer_note; env INLINEDEVNOTE_OFF. */
+	static #inlineDevNotes(parts, tpl, run) {
+		const c = tpl.red_flag?.inline_developer_note;
+		if (!c || c.enabled === false || !c.pattern || !tpl.red_flag?.cs_form
+			|| (typeof process !== "undefined" && process.env && process.env[c.env ?? "INLINEDEVNOTE_OFF"])) return;
+		const re = new RegExp(c.pattern, "i");
+		for (let i = 0; i < parts.length; i++) {
+			if (typeof parts[i] !== "string" || parts[i].indexOf("[") < 0) continue;
+			parts[i] = parts[i].replace(/<p>((?:(?!<\/p>)[^])*)<\/p>/g, (whole, inner) => {
+				const m = inner.match(re);
+				if (!m) return whole;
+				const rest = inner.replace(m[0], "").replace(/\s+$/, "");
+				const note = Utils.FillTemplate(tpl.red_flag.cs_form, { text: m[0].replace(/<[^>]+>/g, "").replace(/^\s*\[|\]\s*$/g, "") });
+				return rest.replace(/<[^>]+>/g, "").trim() ? `<p>${rest}</p>\n${note}` : note;
+			});
+		}
+	}
+
+	/** A line that is nothing but a writer's label for what follows («Speech bubble text») leaves the page; one red note
+	 *  names it. Data red_flag.stray_writer_labels; env STRAYLABEL_OFF. */
+	static #strayLabelLines(parts, tpl, run) {
+		const c = tpl.red_flag?.stray_writer_labels;
+		if (!c || c.enabled === false || !c.line_pattern || !tpl.red_flag?.cs_form
+			|| (typeof process !== "undefined" && process.env && process.env[c.env ?? "STRAYLABEL_OFF"])) return;
+		const re = new RegExp("<p>(?:<[bi]>)?\\s*(?:" + c.line_pattern + ")\\s*:?\\s*(?:</[bi]>)?</p>\\n?", "gi");
+		const found = [];
+		for (let i = 0; i < parts.length; i++) {
+			if (typeof parts[i] !== "string" || parts[i].indexOf("<p>") < 0) continue;
+			parts[i] = parts[i].replace(re, (w) => { found.push(w.replace(/<[^>]+>/g, "").trim()); return ""; });
+		}
+		for (let i = parts.length - 1; i >= 0; i--) if (parts[i] === "" && found.length) parts.splice(i, 1);
+		if (found.length) parts.push(Utils.FillTemplate(tpl.red_flag.cs_form, { text: Utils.EscapeHtml(c.note.replace("{labels}", () => found.join(" · "))) }));
+	}
+
+	/** A writer's working code left in the lesson text («What is good about this work? [TIB]») leaves it; one red note per
+	 *  page names the code and how often. Data red_flag.stray_writer_codes; env STRAYCODE_OFF. */
+	static #strayCodes(parts, tpl, run) {
+		const c = tpl.red_flag?.stray_writer_codes;
+		if (!c || c.enabled === false || !tpl.red_flag?.cs_form) return;
+		const env = (k) => typeof process !== "undefined" && process.env && process.env[k];
+		const codes = env(c.env ?? "STRAYCODE_OFF") ? [] : (c.codes ?? []);
+		// a formatting remark typed after a line's own words («… at Te Kura. = "purple text"»): data colour_labels
+		const cl = c.colour_labels;
+		const label = cl && cl.enabled !== false && !env(cl.env ?? "COLOURLABEL_OFF") ? new RegExp(cl.pattern, "gi") : null;
+		if (!codes.length && !label) return;
+		const found = new Map();
+		for (let i = 0; i < parts.length; i++) {
+			if (typeof parts[i] !== "string" || (parts[i].indexOf("[") < 0 && !(label && parts[i].indexOf("=") >= 0))) continue;
+			// line by line: a note or a placeholder box keeps its own words
+			parts[i] = parts[i].split("\n").map((line) => {
+				if (/cv2-note|cv2-interactive|<!--/.test(line)) return line;
+				if (label) line = line.replace(label, (w) => { const k = w.replace(/&quot;/g, '"').trim(); found.set(k, (found.get(k) ?? 0) + 1); return ""; });
+				for (const code of codes) {
+					const n = line.split(code).length - 1;
+					if (!n) continue;
+					found.set(code, (found.get(code) ?? 0) + n);
+					line = line.split(code).join("").replace(/ +(<\/(?:p|li|td|h[2-6])>)/g, "$1");
+				}
+				return line;
+			}).join("\n");
+		}
+		if (found.size) parts.push(Utils.FillTemplate(tpl.red_flag.cs_form, { text: Utils.EscapeHtml(c.note.replace("{codes}", () => [...found].map(([k, n]) => `${k} ×${n}`).join(", "))) }));
+	}
+
 	static ConvertPage(page, bundles, run, normaliser) {
 		this.#norm = normaliser;
 		run.handoffPage = page;   // the page a hand-off table box registered now belongs to (BilingualBuilder.UnbuiltBox)
@@ -5801,6 +5935,11 @@ class ContentConverter {
 			}
 			choiceTiles = null;
 		}
+		this.#teamAddressLines(parts, tpl, run);
+		this.#strayCodes(parts, tpl, run);
+		this.#strayLabelLines(parts, tpl, run);
+		this.#inlineDevNotes(parts, tpl, run);
+		this.#alongsidePictures(parts, tpl, run);
 		const body = parts;
 
 		// ---- menu --------------------------------------------------------
@@ -13608,6 +13747,25 @@ class ContentConverter {
 	 * `html` (an <object>, a template div) and a `todo` note key — that note is raised when the writer
 	 * named no pose; an asset with no src then builds only the note.
 	 */
+	/** The words typed after a character-picture tag are that character's speech (data elements.central_image.speech; env
+	 *  CHARBUBBLE_OFF): a speech bubble with the words on the left and the character on the right. Null = the plain picture. */
+	static #characterBubble(it, built) {
+		const s = DataService.Data.EmitTemplates.elements?.central_image?.speech;
+		if (!s || s.enabled === false || (typeof process !== "undefined" && process.env && process.env[s.env ?? "CHARBUBBLE_OFF"])) return null;
+		const img = built.length === 1 ? String(built[0]).trim() : "";
+		if (!img.startsWith("<img ") || !new RegExp(s.src_pattern, "i").test(img)) return null;
+		// only a bare tag (no note typed after it) followed by the character's own sentence is speech
+		const tagRun = String(it.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").trim();
+		if (!/^\[[^\]]*\]$/.test(tagRun)) return null;
+		const words = String(it.blackAfter ?? "").trim();
+		if (/https?:\/\/|\[LINK:|__|\bi?stock\b|illustration|download image/i.test(words) || !/[.!?…”"']\s*$/.test(words)
+			|| words.split(/\s+/).filter((w) => /\p{L}/u.test(w)).length < (s.min_words ?? 4)) return null;
+		const lines = ListsAndRuns.renderBlackText(words, null, it.block?.links).filter((l) => /\p{L}/u.test(String(l).replace(/<[^>]+>/g, "")));
+		if (!lines.length) return null;
+		const text = lines.length > 1 ? `<div>\n${lines.join("\n")}\n</div>` : lines.join("\n");
+		return [Utils.FillTemplate(s.form, { text, image: img })];
+	}
+
 	static #centralImage(it, run) {
 		const c = DataService.Data.EmitTemplates.elements?.central_image;
 		if (!c || c.enabled === false) return null;
@@ -14120,7 +14278,7 @@ class ContentConverter {
 			// asset from the registry (KB constraint 95 / CL-0117; data elements.central_image; env
 			// CENTRALIMG_OFF); a name the registry does not know leaves the span an ordinary image request
 			const _ci = this.#centralImage(it, run);
-			if (_ci) { out.push(..._ci); return out; }
+			if (_ci) { out.push(...(this.#characterBubble(it, _ci) ?? _ci)); return out; }
 			// a Maths module's request for a shape or an angle the Maths templates' library holds builds that file
 			// (KB constraint 103; data elements.maths_asset_library; env MATHSLIB_OFF)
 			const _ml = this.#mathsLibraryImage(it, run);
@@ -14497,6 +14655,16 @@ class ContentConverter {
 					if (trailing) out.push(...ListsAndRuns.renderBlackText(trailing, run));
 					return out;
 				}
+			}
+			// «[Button] External Link» names the KIND of button; a sentence typed in black after it is the writer's lead-in to the
+			// link, and ships as its own paragraph before the button instead of being lost (data buttons.kind_label_lead;
+			// env BTNKINDLEAD_OFF).
+			const kll = tpl.buttons.kind_label_lead;
+			if (kll && kll.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[kll.env ?? "BTNKINDLEAD_OFF"])
+				&& new RegExp(kll.label_pattern, "i").test(String(label ?? "").trim())) {
+				const lead = String(it.blackAfter ?? "").replace(/https?:\/\/[^\s\]]+/g, "").trim();
+				if (lead.replace(/\*/g, "").split(/\s+/).filter((w) => /\p{L}/u.test(w)).length >= (kll.min_words ?? 4))
+					out.push(...ListsAndRuns.renderBlackText(lead, run, it.block?.links));
 			}
 			// an EXTERNAL destination is the KB's externalButton (05D — Internal
 			// `div.button`, External `div.externalButton`; the gold follows it by host), and a
@@ -15735,6 +15903,10 @@ class ContentConverter {
 		const peOn = !!pe && pe.enabled !== false && (pe.tags ?? []).includes(canonTag)
 			&& !(typeof process !== "undefined" && process.env && process.env[pe.env ?? "ALERTPAGEEND_OFF"])
 			&& !String(bodyItems[i]?.blackAfter || "").trim();
+		const lc = DataService.Data.EmitTemplates.callouts?.closer_is_a_later_boxs;
+		const lcOn = !!lc && lc.enabled !== false && (lc.tags ?? []).includes(canonTag)
+			&& !(typeof process !== "undefined" && process.env && process.env[lc.env ?? "ALERTLATERCLOSE_OFF"])
+			&& String(bodyItems[i]?.blackAfter || "").trim().split(/\s+/).length >= (lc.min_words ?? 1);
 		let plain = true, words = false, count = 0, first = null;
 		const toPageEnd = () => peOn && plain && words && count <= (pe.max_items ?? 6) && (pe.first_tags ?? ["image"]).includes(first);
 		for (let j = i + 1; j < bodyItems.length; j++) {
@@ -15750,6 +15922,9 @@ class ContentConverter {
 			if (p.directive === "SECTION_MARKER") return false;
 			if (p.directive === "CONTAINER_OPEN" && (stopAtActivity || p.tag !== "activity")) return false;   // an own-row span never swallows an activity
 			if (it2.parse.tags.some((t) => t.directive === "CONTAINER_CLOSE" && family.has(t.tag))) return true;
+			// the closer ahead belongs to a later box: a one-paragraph box of this family ends where the writer opens
+			// the next one, or an activity (data callouts.closer_is_a_later_boxs; env ALERTLATERCLOSE_OFF)
+			if (lcOn && (p.tag === "activity" || it2.parse.tags.some((t) => t.tag === canonTag && t.directive === "CONTAINER_OPEN"))) return false;
 			first ??= String(p.tag || "");
 			if (p.directive === "ELEMENT") { count++; if (String(it2.blackAfter || "").trim()) words = true; }
 			else plain = false;
@@ -15854,6 +16029,12 @@ class ContentConverter {
 			}
 		} else if (text) {
 			out.push(...ListsAndRuns.renderBlackText(text, run, it.block?.links));
+		}
+		// the writer's «[insert link]» with no address is a request the developer must still see (elements.link_request_note; env LINKREQNOTE_OFF)
+		const lr = tpl.elements.link_request_note;
+		if (!url && lr && lr.enabled !== false && tpl.red_flag?.cs_form && new RegExp(lr.pattern, "i").test(String(it.text ?? it.parse?.folded ?? ""))
+			&& !(typeof process !== "undefined" && process.env && process.env[lr.env ?? "LINKREQNOTE_OFF"])) {
+			out.push(NotesAndComments.redFlag(lr.note.replace("{tag}", () => String(it.parse?.folded ?? it.text ?? "").trim()), run, "cs"));
 		}
 		return out;
 	};

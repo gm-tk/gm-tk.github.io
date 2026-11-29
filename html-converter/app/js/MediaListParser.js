@@ -85,10 +85,30 @@ class MediaListParser {
 			}
 
 			if (Object.keys(columnMap).length >= rules.min_header_matches) {
-				return { block, columnMap };
+				return { block, columnMap, more: this.#laterTables(blocks, block, rules) };
 			}
 		}
 		return null;
+	};
+
+	/**
+	 * THE MEDIA LIST SPLIT INTO ONE TABLE PER LESSON (CEDW501): the later tables that carry the same headings, and a
+	 * heading-less table of the same width whose first cells are item numbers, are part of the one list. Data
+	 * media_table.split_tables; env MLSPLIT_OFF.
+	 * @returns {{block: Object, from: number}[]} each later table and the row its items start at
+	 */
+	static #laterTables(blocks, first, rules) {
+		const cfg = rules.split_tables;
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "MLSPLIT_OFF"])) return [];
+		const head = (b) => (b.rows?.[0] ?? []).map((c) => Utils.Fold(this.#cleanCell(c)).replace(/[.]/g, "")).join("|");
+		const want = head(first), width = first.rows[0].length, out = [];
+		for (let k = blocks.indexOf(first) + 1; k > 0 && k < blocks.length; k++) {
+			const b = blocks[k];
+			if (b.kind !== "table" || !b.rows?.length || b.rows[0].length !== width) continue;
+			if (head(b) === want) out.push({ block: b, from: 1 });
+			else if (b.rows.every((r) => !r.length || r.length === width) && new RegExp(cfg.item_no_pattern).test(this.#cleanCell(b.rows[0][0]))) out.push({ block: b, from: 0 });
+		}
+		return out;
 	};
 
 	/**
@@ -111,8 +131,10 @@ class MediaListParser {
 	 */
 	static ParseItems(found) {
 		const rules = DataService.Data.InputDocRules.media_table;
-		const { block, columnMap } = found;
+		const { columnMap } = found;
 		const items = [];
+		// the first table, then any later tables of a list split into one table per lesson
+		for (const { block, from } of [{ block: found.block, from: 1 }, ...(found.more ?? [])]) {
 
 		// links from DocxExtractor, captured PER ROW (block.rowLinks) so a
 		// row only ever sees its own hyperlinks. (An earlier pooled-links
@@ -120,7 +142,7 @@ class MediaListParser {
 		// the per-row capture removes the guesswork entirely.)
 		const rowLinks = block.rowLinks ?? [];
 
-		for (let r = 1; r < block.rows.length; r++) {   // r=0 is the header
+		for (let r = from; r < block.rows.length; r++) {   // the header row is skipped where the table has one
 			const cells = DocxExtractor.StripPastedCells(block.rows[r]);   // a pasted thumbnail's line is never an item's words
 
 			// --- discard: merged/spanning reminder rows + reminder text ---
@@ -168,6 +190,7 @@ class MediaListParser {
 				// beside the address, «URL / (2:54-3:17)», is read from here by the video embed's time range)
 				rowText: cells.map((c) => this.#cleanCell(c)).join(" ║ "),
 			});
+		}
 		}
 		return items;
 	};
