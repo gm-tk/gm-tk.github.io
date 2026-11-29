@@ -602,6 +602,8 @@ class ListsAndRuns {
 		// **bold** / *italic* use the HOUSE convention from data — <b>/<i>, not
 		// semantic <strong>/<em> (the human-built pages use <b>/<i>
 		// almost exclusively). A function replacer avoids $-escaping in content.
+		// words marked both ways: bold outside, italic inside, as the built pages nest them
+		s = s.replace(/(?<!\*)\*\*\*([^*]+)\*\*\*(?!\*)/g, (m, g) => Utils.FillTemplate(fmt.bold, { content: Utils.FillTemplate(fmt.italic, { content: g }) }));
 		s = s.replace(/\*\*([^*]+)\*\*/g, (m, g) => Utils.FillTemplate(fmt.bold, { content: g }));
 		s = s.replace(/\*([^*]+)\*/g, (m, g) => Utils.FillTemplate(fmt.italic, { content: g }));
 		// INFO-TRIGGER inline annotation. The scanner re-stitched a "term [hovertrigger: DEF]" marker

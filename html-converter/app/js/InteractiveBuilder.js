@@ -6867,6 +6867,14 @@ class InteractiveBuilder {
 	 * returned null, so every narrow build is unchanged, by construction.
 	 */
 	static #speechBubbleEntry({ bundle, tpl, renderInline, run }) {
+		// a speech-bubble request whose own words ask for an activity (mix up the answers) is not the
+		// standard bubble: it stays on the developer's hand-off page (speechBubble.activity_request; env SBACTIVITY_OFF)
+		const ar = tpl.activity_request ?? tpl.speechBubble?.activity_request ?? tpl.interactive_builders?.speechBubble?.activity_request;
+		if (ar && ar.enabled !== false && ar.pattern
+			&& !(typeof process !== "undefined" && process.env && process.env[ar.env ?? "SBACTIVITY_OFF"])) {
+			const re = new RegExp(ar.pattern, "i");
+			if (re.test(String(bundle.modifier ?? ""))) return null;
+		}
 		const narrow = this.#speechBubble({ bundle, tpl, renderInline, run });
 		if (narrow) return narrow;
 		return this.#speechBubbleRich({ bundle, tpl, renderInline, run });

@@ -1686,8 +1686,12 @@ class MediaBuilder {
 		const parenOn = (DataService.Data.EmitTemplates.elements?.media_url_paren_strip?.enabled !== false)
 			&& !(typeof process !== "undefined" && process.env && process.env.MEDIAPAREN_OFF);
 		// (url) → remove including its wrapper parens, then any remaining bare url
+		// brackets that open and close inside the address are part of it (media_url_paren_strip.balanced; env MEDIAURLBAL_OFF)
+		const bal = DataService.Data.EmitTemplates.elements?.media_url_paren_strip?.balanced;
+		const bare = bal && bal.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[bal.env ?? "MEDIAURLBAL_OFF"])
+			? /https?:\/\/(?:\([^\s()\]"<>]*\)|[^\s\]\)"<>])+/g : /https?:\/\/[^\s\]\)"<>]+/g;
 		s = s.replace(/\(\s*https?:\/\/[^\s)]+\s*\)/g, " ")
-			.replace(/https?:\/\/[^\s\]\)"<>]+/g, "");
+			.replace(bare, "");
 		if (parenOn) {
 			s = s.replace(/\(\s*\)/g, "")                        // empty ()
 				.replace(/(^|[\n\s])\)+(?=[\n\s]|$)/g, "$1")    // orphan )

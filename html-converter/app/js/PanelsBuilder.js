@@ -1115,7 +1115,7 @@ class PanelsBuilder {
 					const isPanel = (cls.includes("inquiryPanel") && inqOn) || (cls.includes("fundamentalsPanel") && funOn && !cls.some((c) => skipRe.test(c)));
 					const boxed = cls.some((c) => boxRe.test(c));
 					stack.push({ panel: isPanel, boxed });
-					if (isPanel) want = { depth: stack.length, boxes: 0 };
+					if (isPanel) want = { depth: stack.length, boxes: 0, inq: cls.includes("inquiryPanel") };
 					else if (want && boxed) want.boxes++;
 				} else {
 					const fr = stack.pop();
@@ -1129,12 +1129,16 @@ class PanelsBuilder {
 			if (closing || !want || want.boxes > 0) continue;
 			// the panel's first own heading
 			const cur = Number(tag[1]);
+			const inqPanel = want.inq;
 			want = null;
 			if (cur === lvl) continue;
+			// a writer's level-3 heading (level 4 here) goes to level 3 under the panel's label, not 2 (first_heading_level.writer_h3; env PANELH3_OFF)
+			const w3 = cfg.writer_h3;
+			const to = w3 && w3.enabled !== false && cur === (w3.from ?? 4) && (inqPanel || w3.inquiry_only === false) && !(typeof process !== "undefined" && process.env && process.env[w3.env ?? "PANELH3_OFF"]) ? (w3.to ?? 3) : lvl;
 			const closeTag = `</${tag}>`;
 			const c = html.indexOf(closeTag, m.index + m[0].length);
 			if (c < 0) continue;
-			out += html.slice(last, m.index) + `<h${lvl}${m[3]}>` + html.slice(m.index + m[0].length, c) + `</h${lvl}>`;
+			out += html.slice(last, m.index) + `<h${to}${m[3]}>` + html.slice(m.index + m[0].length, c) + `</h${to}>`;
 			last = c + closeTag.length; changed++;
 			tagRe.lastIndex = Math.max(tagRe.lastIndex, last);
 		}

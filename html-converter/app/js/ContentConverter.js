@@ -1167,7 +1167,9 @@ class ContentConverter {
 		const c = tpl.red_flag?.stray_writer_codes;
 		if (!c || c.enabled === false || !tpl.red_flag?.cs_form) return;
 		const env = (k) => typeof process !== "undefined" && process.env && process.env[k];
-		const codes = env(c.env ?? "STRAYCODE_OFF") ? [] : (c.codes ?? []);
+		const tl = c.template_labels;
+		const codes = (env(c.env ?? "STRAYCODE_OFF") ? [] : (c.codes ?? []))
+			.concat(tl && tl.enabled !== false && !env(tl.env ?? "TEMPLABEL_OFF") ? (tl.codes ?? []) : []);
 		// a formatting remark typed after a line's own words («… at Te Kura. = "purple text"»): data colour_labels
 		const cl = c.colour_labels;
 		const label = cl && cl.enabled !== false && !env(cl.env ?? "COLOURLABEL_OFF") ? new RegExp(cl.pattern, "gi") : null;
@@ -2694,10 +2696,23 @@ class ContentConverter {
 					// a side alert typed MID-activity, the activity going on after the alert's own lines, leaves the box open:
 					// the side column is held and placed beside the box's row when the box closes
 					// (container_auto_close.activity_close_before.side_alert_resume; env SIDERESUME_OFF)
+					// a writer's «[Alert activity]» box belongs INSIDE the activity it sits in: it never closes it (marked by
+					// DocxExtractor's alert_activity_span; env ALERTACTSPAN_OFF)
+					if (hit && it.block?._alertActivity && primary && (primary.tag === "alert" || primary.tag === "important")) hit = false;
+					if (hit && it._inActivityBox && primary && (primary.tag === "alert" || primary.tag === "important")) hit = false;
 					const sar = cfg.side_alert_resume;
 					// … and an alert whose bracket puts it in the right-hand column («[Alert box RHC]», «[alert RHS]»)
 					// (side_alert_resume.right_hand; env RHSRESUME_OFF)
 					const _sarRh = sar?.right_hand;
+					// a box typed inside an activity whose upload or journal button is still to come belongs to that activity: the
+					// box stays open and the box takes the right-hand column beside it (side_alert_resume.before_submit; env
+					// ALERTSIDEIN_OFF)
+					const bsb = sar?.before_submit;
+					if (hit && bsb && bsb.enabled !== false && top.hasContent && primary && (bsb.tags ?? []).includes(primary.tag)
+						&& !pendingSideAlert && !(typeof process !== "undefined" && process.env && process.env[bsb.env ?? "ALERTSIDEIN_OFF"])
+						&& this.#shortSideText(bodyItems, bodyItems.indexOf(it), bsb) && this.#submitAhead(bodyItems, bodyItems.indexOf(it), bsb)) {
+						hit = false; it._sideHold = true; it._rhHold = true;
+					}
 					const _sarRhHit = !!_sarRh && _sarRh.enabled !== false && !!primary && (_sarRh.tags ?? []).includes(primary.tag)
 						&& new RegExp(_sarRh.text_pattern, "i").test(String(it.text ?? ""))
 						&& !(typeof process !== "undefined" && process.env && process.env[_sarRh.env || "RHSRESUME_OFF"]);
@@ -3661,7 +3676,11 @@ class ContentConverter {
 								const _slCfg = tpl.activity_wrapper?.sentence_lead;
 								if (title && _slCfg && _slCfg.enabled !== false
 									&& !(typeof process !== "undefined" && process.env && process.env[_slCfg.env ?? "SENTLEAD_OFF"])
-									&& title.split(/\s+/).length >= (_slCfg.min_words ?? 8) && new RegExp(_slCfg.end_pattern, "u").test(title)) {
+									// a line ending in a full stop is a sentence from fewer words (sentence_lead.full_stop; env SENTLEADSHORT_OFF)
+									&& ((title.split(/\s+/).length >= (_slCfg.min_words ?? 8) && new RegExp(_slCfg.end_pattern, "u").test(title))
+										|| (!!_slCfg.full_stop && _slCfg.full_stop.enabled !== false
+											&& !(typeof process !== "undefined" && process.env && process.env[_slCfg.full_stop.env ?? "SENTLEADSHORT_OFF"])
+											&& title.split(/\s+/).length >= (_slCfg.full_stop.min_words ?? 5) && new RegExp(_slCfg.full_stop.end_pattern, "u").test(title)))) {
 									emit(NotesAndComments.redFlag(_slCfg.flag, run));
 									titleDone = true; actProse = true;
 									leadBuf.push(text);
@@ -3817,6 +3836,24 @@ class ContentConverter {
 								// a heading item whose span carries residue text AND a black tail (ARFUN02 3A's
 								// garbled `](or drag and drop) [H3]` + "Matching tempo") keeps BOTH.
 								// Rides mode_opener_merge.reverse_order / MODEREVERSE_OFF (OFF drops the tail).
+								// a small heading after the box's title stays a heading at the writer's own level
+								// (activity_wrapper.lead_subheading; env LEADSUBHEAD_OFF)
+								const _lsCfg = tpl.activity_wrapper?.lead_subheading;
+								if (titleDone && _lsCfg && _lsCfg.enabled !== false && (_lsCfg.tags ?? []).includes(lp.tag)
+									&& !(typeof process !== "undefined" && process.env && process.env[_lsCfg.env ?? "LEADSUBHEAD_OFF"])) {
+									const _lsLines = String(this.#norm.RenderText(lead.text) || lead.blackAfter || "").trim().split(/\n/);
+									const _lsHead = _lsLines[0].replace(/\*/g, "").trim();
+									if (_lsHead && _lsHead.split(/\s+/).length <= (_lsCfg.max_words ?? 14)) {
+										// the held writer notes keep their place after the whole run of prose
+										const _lsHeld = _lnHeld; _lnHeld = [];
+										flushLead();
+										_lnHeld = _lsHeld;
+										emit(Utils.FillTemplate(_lsCfg.form, { level: lp.tag.slice(1), title: ListsAndRuns.inlineMarkup(_lsHead) }));
+										actProse = true;
+										if (_lsLines.length > 1) addLead(_lsLines.slice(1).join("\n"));
+										continue;
+									}
+								}
 								const _reverseMergeCfg = tpl.activity_wrapper.mode_opener_merge?.reverse_order;
 								const _reverseMergeJoin = !!_reverseMergeCfg && _reverseMergeCfg.enabled !== false
 									&& !(typeof process !== "undefined" && process.env && process.env[_reverseMergeCfg.env || "MODEREVERSE_OFF"]);
@@ -5093,8 +5130,18 @@ class ContentConverter {
 							const words = it.parse.tags.map((t) => t.remainder ?? "").join(" ")
 								.toLowerCase().split(/\s+/).filter(Boolean);
 							if (words.some((w) => _rhsKw.includes(w))) {
-								const spansAhead = this.#explicitCloseAhead(bodyItems, i, primary.tag)
+								let spansAhead = this.#explicitCloseAhead(bodyItems, i, primary.tag)
 									|| this.#calloutWrapsStructured(it, bodyItems, i);
+								// a right-hand box with its own words whose [end alert] follows only its own plain lines is still the side
+								// column (positional_side_alert.closed_text_run; env RHSCLOSEDTEXT_OFF)
+								const ctr = psa.closed_text_run;
+								if (spansAhead && ctr && ctr.enabled !== false && String(it.blackAfter ?? "").trim()
+									&& !(typeof process !== "undefined" && process.env && process.env[ctr.env ?? "RHSCLOSEDTEXT_OFF"])
+									&& new RegExp(ctr.tag_pattern, "i").test(String(it.text ?? ""))) {
+									let k = i + 1;
+									while (k < bodyItems.length && bodyItems[k].type === "black") k++;
+									if ((bodyItems[k]?.parse?.tags ?? []).some((t) => t.directive === "CONTAINER_CLOSE" && /alert|important/.test(t.tag))) { spansAhead = false; it._closedSideRun = ctr; }
+								}
 								// an EMPTY box (no embedded lead, no black text of its own, no unconsumed
 								// black run following) keeps the ordinary path, whose "Empty [alert]" red
 								// flag tells the developer the writer left the callout blank
@@ -5127,6 +5174,8 @@ class ContentConverter {
 									const first = String(parts[lastRowOpenIdx + 1] ?? "");
 									const afterActivity = /^<div class="activity[\s"]/.test(first);
 									_rhsDef = afterActivity ? psa.after_activity : psa.after_content;
+									// … and its lead line stays a paragraph, as written (closed_text_run.lead_element)
+									if (it._closedSideRun?.lead_element) _rhsDef = { ..._rhsDef, lead_element: it._closedSideRun.lead_element, lead_fixed: true };
 									_rhsPre = ActivitiesBuilder.containerModifiers(it, tpl.callouts.modifier_classes, run).flags;
 									run.AddNote("info", "ContentConverter",
 										`[${primary.tag}] right-hand box → ${afterActivity ? "the activity sidebar (alertActivity)" : "an alert top"} side column paired with the preceding ${afterActivity ? "activity" : "content"} row (positional_side_alert).`);
@@ -6096,12 +6145,13 @@ class ContentConverter {
 				// (fundamentals_panels.level_pages; env LEVELPAGE_OFF)
 				levelRow: lvInfo?.row, levelLabels: lvInfo?.labels })), run), run), run);   // "run" is passed through for the newTabNav registry lookup; #titleIdEcho runs outermost, after the numbering
 		// one bulleted list stays one list (body_region.adjacent_list_merge; env ADJLISTMERGE_OFF)
-		const bodyHtml = this.#devInstructionParen(this.#captionLabelWord(this.#spentFormatNote(this.#adjacentListMerge(this.TypedBullets(this.#oneCellTableProse(bodyHtml0))))));
+		const bodyHtml1 = this.#seriesBoxHeading(bodyHtml0, run);
+		const bodyHtml = this.#devInstructionParen(this.#captionLabelWord(this.#spentFormatNote(this.#adjacentListMerge(this.TypedBullets(this.#oneCellTableProse(bodyHtml1))))));
 		// INQUIRY-mode wrapping also runs OUTERMOST: it turns the assembled body into
 		// "div.crumbs" + "div.inquiryPanel" elements at each "[Tab N]" sentinel position.
 		// inquiryActive then tells SkeletonBuilder whether to emit the inquiry page's body
 		// class and footer.
-		const finalBody0 = PanelsBuilder.inquiryPanels(bodyHtml,
+		const finalBody0 = PanelsBuilder.inquiryPanels(this.#stockSourceLinks(bodyHtml, run),
 			{ on: inquiryMode, sentinel: INQ_SENTINEL, labels: inquiryLabels,
 				cedMode: cedInquiryMode, cedLabels: cedInq.labels, headingLabel: _headingLabelOn,
 				sectionMode: secInquiryMode, sectionLabels: secInq.labels,
@@ -6579,6 +6629,64 @@ class ContentConverter {
 		});
 	};
 
+	/** True when the box typed at item `at` holds its own words — some, no more than cfg.max_words, and not a summary
+	 *  (cfg.skip_pattern) — so it can sit in the side column. */
+	static #shortSideText(items, at, cfg) {
+		if (at < 0) return false;
+		const parts = [items[at]?.blackAfter ?? ""];
+		const raw = String(items[at]?.text ?? "");
+		const tail = raw.replace(/^[^\]]*\]/, "").trim();   // the box's own words typed inside its tag
+		if (tail.split(/\s+/).filter(Boolean).length >= 4) parts.push(tail);
+		for (let k = at + 1; k < items.length && items[k].type === "black"; k++) parts.push(items[k].text ?? "");
+		const text = parts.join(" ").replace(/[*_]/g, "").trim();
+		const words = text.split(/\s+/).filter(Boolean).length;
+		// a box the writer closes further down wraps that content: it is not a side tip
+		for (let k = at + 1; k < items.length && k <= at + (cfg.max_items ?? 10); k++) {
+			const x = items[k];
+			if (x.type === "tag" && /^\W*\[\s*end\b[^\]]*(?:box|alert)/i.test(String(x.text ?? ""))) return false;
+		}
+		return words >= 1 && words <= (cfg.max_words ?? 60) && !(cfg.skip_pattern && new RegExp(cfg.skip_pattern, "i").test(raw + " " + text));
+	}
+
+	/** True when the activity's upload or journal button comes after item `from`, before anything that would end the
+	 *  activity (the next activity, a heading, a page or section break, an [end activity]) — within cfg.max_items items.
+	 *  Data container_auto_close.activity_close_before.side_alert_resume.before_submit. */
+	static #submitAhead(items, from, cfg) {
+		if (from < 0) return false;
+		const button = new RegExp(cfg.button_pattern, "i"), stop = new RegExp(cfg.stop_tag_pattern, "i");
+		for (let k = from + 1; k < items.length && k <= from + (cfg.max_items ?? 10); k++) {
+			const x = items[k];
+			const p = x.type === "tag" ? x.parse?.primary : null;
+			if (!p) continue;
+			// the writer's own [End activity] ahead, or the activity's submit button (a «[… dropbox …]» request counts)
+			if (p.directive === "CONTAINER_CLOSE" && /activity/i.test(p.tag)) return true;
+			if (button.test(`${x.text ?? ""} ${p.tag === "button" ? x.blackAfter ?? "" : ""}`)) return true;
+			if (stop.test(p.tag) || ["PAGE_BOUNDARY", "SECTION_MARKER"].includes(p.directive)) return false;
+		}
+		return false;
+	}
+
+	/** «Find out more about braided rivers here» as a button's label is the topic, «Braided rivers». Data
+	 *  buttons.kind_label_lead.topic_label; env BTNTOPICLABEL_OFF. */
+	static #buttonTopicLabel(label, tpl) {
+		const tl = tpl.buttons?.kind_label_lead?.topic_label;
+		if (!tl || tl.enabled === false || (typeof process !== "undefined" && process.env && process.env[tl.env ?? "BTNTOPICLABEL_OFF"])) return label;
+		const m = new RegExp(tl.pattern, "i").exec(String(label ?? "").replace(/\s+/g, " ").trim());
+		return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1) : label;
+	}
+
+	/** A SERIES' BOX HEADING. In the series whose published pages give the heading that opens a plain alert box its own
+	 *  size (BLLR: a small h5, «The important pattern»), that heading takes it. Data
+	 *  callouts.series_box_heading {prefixes, level}; env CLOSEBOXEND_OFF. */
+	static #seriesBoxHeading(html, run) {
+		const c = DataService.Data.EmitTemplates.callouts?.series_box_heading;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "CLOSEBOXEND_OFF"])
+			|| !(c.prefixes ?? []).some((p) => String(run?.moduleCode || "").startsWith(p))) return html;
+		const lv = c.level ?? 5;
+		return html.replace(/(<div class="alert(?: solid)?">\s*(?:<div class="row">\s*<div class="col[^"]*">\s*)?(?:<p class="cv2-note"(?:(?!<\/p>)[\s\S])*<\/p>\s*)*)<h[2-6](\b[^>]*)>([\s\S]*?)<\/h[2-6]>/g,
+			(m, pre, attrs, inner) => `${pre}<h${lv}${attrs}>${inner}</h${lv}>`);
+	}
+
 	static #adjacentListMerge(html) {
 		const cfg = DataService.Data.EmitTemplates.body_region?.adjacent_list_merge;
 		if (!cfg || cfg.enabled === false) return html;
@@ -6608,10 +6716,26 @@ class ContentConverter {
 		const keepRe = klp && klp.enabled !== false
 			&& !(typeof process !== "undefined" && process.env && process.env[klp.env ?? "REOROWALERT_OFF"])
 			? new RegExp(klp.attr_pattern, "i") : null;
-		return html.replace(re, (full, pre, inner, after) => {
+		// a sentence, or a lead-in to what follows, stays the box's first paragraph (alert_title_heading.keep_lead_in; env ALERTLEADIN_OFF)
+		const kli = cfg.keep_lead_in;
+		const kliOn = !!kli && kli.enabled !== false
+			&& !(typeof process !== "undefined" && process.env && process.env[kli.env ?? "ALERTLEADIN_OFF"]);
+		const kliPhrase = kliOn && kli.phrase_pattern ? new RegExp(kli.phrase_pattern, "i") : null;
+		// (a right-hand box's own lead line marked as a paragraph is left one)
+		const staysLeadIn = (text, after) => {
+			const words = text.split(/\s+/).length;
+			if (/\.$/.test(text) && !/\.\.\.$/.test(text)) return words >= (kli.full_stop_min_words ?? 1);
+			if (!/:$/.test(text)) return false;
+			if (kli.label_pattern && new RegExp(kli.label_pattern, "i").test(text)) return false;
+			if (kliPhrase && kliPhrase.test(text)) return true;
+			return words >= (kli.colon_min_words ?? 4) && !/^\s*<(?:ul|ol)\b/i.test(after);
+		};
+		return html.replace(re, (full, pre, inner, after, offset, whole) => {
 			const text = inner.replace(/<[^>]+>/g, " ").replace(/&[a-z]+;/gi, " ").trim();
+			if (full.slice(pre.length).startsWith("<p data-keep=")) return full.replace(" data-keep=\"1\"", "");
 			if (!text || text.length > maxLen) return full;
 			if (keepRe && keepRe.test(full.slice(pre.length, full.indexOf(">", pre.length) + 1))) return full;
+			if (kliOn && staysLeadIn(text, (after + whole.slice(offset + full.length, offset + full.length + 4000)).replace(/^\s*(?:<p class="cv2-note"(?:(?!<\/p>)[\s\S])*<\/p>\s*)+/, ""))) return full;
 			return `${pre}<h${level}>${inner}</h${level}>${after}`;
 		});
 	};
@@ -6678,6 +6802,24 @@ class ContentConverter {
 		const letters = String(run?.moduleCode ?? "").match(/^[A-Za-z]+/)?.[0]?.toUpperCase() ?? "";
 		return !!letters && c.prefixes.some((p) => String(p).toUpperCase() === letters);
 	}
+
+	/** A picture library's address the writer typed to say where a picture comes from is not the learner's link: a link
+	 *  whose own words are that address leaves the lesson text and stays as a red note for the developer. The
+	 *  acknowledgements are built elsewhere and keep theirs. Data elements.stock_source_link; env STOCKSRCLINK_OFF. */
+	static #stockSourceLinks(html, run) {
+		const cfg = DataService.Data.EmitTemplates.elements?.stock_source_link;
+		if (!cfg || cfg.enabled === false || !cfg.host_pattern || !html
+			|| (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "STOCKSRCLINK_OFF"])) return html;
+		const host = new RegExp(cfg.host_pattern, "i");
+		let n = 0;
+		const out = String(html).replace(/<a href="([^"]+)"[^>]*>\s*(https?:\/\/[^<]*?)\s*<\/a>/g, (w, href, words) => {
+			if (!host.test(href) || !host.test(words)) return w;
+			n++;
+			return Utils.FillTemplate(cfg.note, { url: href });
+		});
+		if (n) run?.AddNote?.("info", "ContentConverter", `${n} picture library address(es) moved out of the lesson text into a developer note (stock_source_link).`);
+		return out;
+	};
 
 	/**
 	 * KB CL-0095 — THE «Lesson N» LABEL ON A BODY HEADING IS STRIPPED. The writer's «[H2] Lesson 1 Cost of Owning a Pet» —
@@ -9567,13 +9709,28 @@ class ContentConverter {
 				const it = items[i], nx = items[i + 1];
 				if (!free(it) || it.type !== "tag" || !free(nx) || nx.type !== "tag" || nx.block !== it.block) continue;
 				const open = innerOf(it);
-				if (!bareRe.test(open) || !mfEndRe.test(innerOf(nx))) continue;
+				// the writer closed the pair: the plural «[italics]» opens one too, and a whole sentence may sit inside it
+				// (more_forms.long_pair; env FMTPAIRLONG_OFF)
+				const _lp = mf.long_pair;
+				const _lpOn = !!_lp && _lp.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_lp.env ?? "FMTPAIRLONG_OFF"]);
+				if (!(bareRe.test(open) || (_lpOn && new RegExp(_lp.opener_pattern, "iu").test(open))) || !mfEndRe.test(innerOf(nx))) continue;
 				const mid = String(it.blackAfter ?? "").trim();
-				if (!mid || !/[\p{L}\p{N}]/u.test(mid) || mid.split(/\s+/).length > (mf.max_pair_words ?? 12)) continue;
+				if (!mid || !/[\p{L}\p{N}]/u.test(mid) || mid.split(/\s+/).length > (_lpOn ? _lp.max_words ?? 60 : mf.max_pair_words ?? 12)) continue;
 				// the bracketed words take the mark unless the writer marked them already
 				const mk = marks[/^\[\s*ital/i.test(open) ? "italic" : "bold"] ?? "**";
 				const body = /\*/.test(mid) ? mid : mk + mid + mk;
 				const rest = String(nx.blackAfter ?? "").replace(/^\s+/, "");
+				// the longer or plural form marks the words where they stand and moves nothing: it is taken only when the
+				// pair holds one whole line, and both tags keep their places
+				if (!bareRe.test(open) || mid.split(/\s+/).length > (mf.max_pair_words ?? 12)) {
+					if (/\n/.test(mid) || rest || /\*/.test(mid)) continue;
+					// the writer's own line is the opening tag, the words, then the closing tag, and nothing else
+					const _line = String(it.block?.text ?? "").split("\n").find((l) => l.includes(mid)) ?? "";
+					if (!/^\s*(?:•\s*)?\u{1f534}\[RED TEXT\]\s*\[[^\]]*\]\s*\[\/RED TEXT\]\u{1f534}[^\u{1f534}]*\u{1f534}\[RED TEXT\]\s*\[[^\]]*\]\s*\[\/RED TEXT\]\u{1f534}\s*$/u.test(_line)) continue;
+					it.blackAfter = String(it.blackAfter).replace(mid, () => body);
+					n++;
+					continue;
+				}
 				it.blackAfter = " " + body + (rest ? (/^[.,;:!?)’'"]/.test(rest) ? "" : " ") + rest : "");
 				// the closing request is spent in place (never spliced: later passes keep item positions)
 				nx.blackAfter = "";
@@ -12221,6 +12378,32 @@ class ContentConverter {
 			const head = seq.length && /^h[3-5]$/.test(seq[0].tag) && !/\bgoJournal\b/.test(classOf(seq[0].open)) ? seq[0] : null;
 			const handin = handinRe.test(learner) || (head && handinRe.test(plain(out.slice(head.start, head.end))));
 			if (!seq.length || words < 1 || words > maxWords || !handin) { skip.add(c.aStart); continue; }
+			// THE LINES RIGHT AFTER AN INTERACTIVE ACTIVITY ARE STILL ITS OWN (free_dropbox_box.join_previous; env
+			// DBXJOINPREV_OFF): the box ended at its widget, but the writer opened no new activity, so the closing lines and
+			// the upload button join it, and it takes the dropbox style — no new box
+			const jp = cfg.join_previous;
+			if (!head && jp && jp.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[jp.env ?? "DBXJOINPREV_OFF"])
+				&& !out.slice(c.col.end, seq[0].start).replace(/<!--[\s\S]*?-->/g, "").trim()) {
+				const before = out.slice(0, c.row.start);
+				const actAt = before.lastIndexOf('<div class="activity interactive"');
+				const rowAt = actAt > 0 ? before.lastIndexOf('<div class="row', actAt) : -1;
+				const prevRowOpen = rowAt >= 0 ? /^<div\b[^>]*>/.exec(out.slice(rowAt))?.[0] : null;
+				const prevRow = prevRowOpen ? divClose(out, rowAt + prevRowOpen.length) : null;
+				if (prevRow && prevRow.end <= c.row.start && !out.slice(prevRow.end, c.row.start).replace(/<!--[\s\S]*?-->/g, "").trim()) {
+					const actOpen = /^<div\b[^>]*>/.exec(out.slice(actAt))[0];
+					const actClose = divClose(out, actAt + actOpen.length);
+					// the activity's inner content column is the last div to close before the activity does
+					const innerEnd = actClose ? out.lastIndexOf("</div>", out.lastIndexOf("</div>", actClose.start - 1) - 1) : -1;
+					const note = /^\s*(?:<p class="cv2-note"[^>]*>[\s\S]*?<\/p>\s*)+/.exec(out.slice(c.aEnd, colClose.start));
+					const segEnd = c.aEnd + (note ? note[0].replace(/\s+$/, "").length : 0);
+					if (innerEnd > actAt && !out.slice(segEnd, colClose.start).trim()) {
+						const moved = out.slice(seq[0].start, segEnd);
+						const act = actOpen.replace('class="activity interactive"', 'class="activity dropbox interactive"');
+						out = out.slice(0, actAt) + act + out.slice(actAt + actOpen.length, innerEnd) + moved + "\n" + out.slice(innerEnd, prevRow.end) + out.slice(rowClose.end);
+						continue;
+					}
+				}
+			}
 			// the box number: the next letter after the page's last box before the run (the lesson number + A when none)
 			const segStart = seq[0].start;
 			const ids = [...out.slice(0, segStart).matchAll(/<div class="(?:[^"]*\s)?activity(?:\s[^"]*)?"[^>]*? number="([^"]*)"/g)].map((x) => x[1]);
@@ -12830,6 +13013,11 @@ class ContentConverter {
 				continue;
 			}
 			if (p.directive === "PAGE_BOUNDARY" || p.directive === "SECTION_MARKER") return false;
+			// an alert box typed inside the activity does not end it: the writer's [End activity] further down still holds
+			// (owned_activity_holds_to_writer_end.alerts_inside; env ACTENDALERT_OFF)
+			const ai = cfg.alerts_inside;
+			if (ai && ai.enabled !== false && (ai.tags ?? []).includes(p.tag) && p.directive === "CONTAINER_OPEN"
+				&& !(typeof process !== "undefined" && process.env && process.env[ai.env ?? "ACTENDALERT_OFF"])) { depth++; content = true; c._inActivityBox = true; continue; }
 			if ((ccfg.directives ?? []).includes(p.directive) || (ccfg.tags ?? []).includes(p.tag)) return false;
 			const isTitle = (ccfg.title_heading_tags ?? []).includes(p.tag);
 			const hh = isTitle ? null : renderedHeading(p);
@@ -14663,7 +14851,15 @@ class ContentConverter {
 			if (kll && kll.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[kll.env ?? "BTNKINDLEAD_OFF"])
 				&& new RegExp(kll.label_pattern, "i").test(String(label ?? "").trim())) {
 				const lead = String(it.blackAfter ?? "").replace(/https?:\/\/[^\s\]]+/g, "").trim();
-				if (lead.replace(/\*/g, "").split(/\s+/).filter((w) => /\p{L}/u.test(w)).length >= (kll.min_words ?? 4))
+				// «Find out more about <topic> here» names where the button goes: the topic is the button's own label
+				// (kind_label_lead.topic_label; env BTNTOPICLABEL_OFF)
+				const tl = kll.topic_label;
+				const tm = tl && tl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tl.env ?? "BTNTOPICLABEL_OFF"])
+					? new RegExp(tl.pattern, "i").exec(lead.replace(/\*/g, "").replace(/\s+/g, " ").trim()) : null;
+				if (tm) {
+					label = tm[1].charAt(0).toUpperCase() + tm[1].slice(1);
+					labelDefaulted = false;
+				} else if (lead.replace(/\*/g, "").split(/\s+/).filter((w) => /\p{L}/u.test(w)).length >= (kll.min_words ?? 4))
 					out.push(...ListsAndRuns.renderBlackText(lead, run, it.block?.links));
 			}
 			// an EXTERNAL destination is the KB's externalButton (05D — Internal
@@ -14681,6 +14877,17 @@ class ContentConverter {
 			label = this.#buttonLabelFileName(label, tpl);
 			// KB row 55: the writer's sentence full stop is not part of the label
 			label = this.#buttonLabelTrim(label, tpl);
+			// a link button whose label only says where it goes takes the topic as its label (kind_label_lead.topic_label)
+			label = this.#buttonTopicLabel(label, tpl);
+			// a «Download …» button linked to a document is the download button; a label that only repeats the worksheet's file
+			// name reads «Download journal» (buttons.button_download.word_download; env DLWORDBTN_OFF)
+			const wd = tpl.buttons.button_download?.word_download;
+			if (wd && wd.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[wd.env ?? "DLWORDBTN_OFF"])
+				&& form === tpl.buttons.button?.form && new RegExp(wd.label_pattern, "i").test(label)
+				&& new RegExp(wd.document_url_pattern, "i").test(`${url ?? ""} ${(it.block?.links ?? []).map((l) => l.text).join(" ")}`)) {
+				form = tpl.buttons.button_download.form;
+				if (new RegExp(wd.file_name_label_pattern).test(label)) label = wd.file_name_label;
+			}
 			// the writer's REQUEST to the developer is not a download button's label: «insert button for response sheet
 			// download» reads «Download response sheet», the request kept as a Writers Note — read once the bracket's tag
 			// words are split from the label (buttons.button_download.request_label; env DLREQLABEL_OFF)
@@ -15216,10 +15423,11 @@ class ContentConverter {
 		if (def.lead_element) {
 			const embedded = this.#norm.RenderText(it.text);
 			const lead = embedded && embedded.split(" ").length <= 12 && !it.parse.instructionFragment ? embedded : "";
-			const leadEl = run.conventions?.calloutLead || def.lead_element;   // the group convention, as #calloutOpen
-			if (lead) inner.push(...deBold([`<${leadEl}>${ListsAndRuns.inlineMarkup(lead)}</${leadEl}>`]));
+			const leadEl = def.lead_fixed ? def.lead_element : run.conventions?.calloutLead || def.lead_element;   // the group convention, as #calloutOpen
+			if (lead) inner.push(...deBold([`<${leadEl}${def.lead_fixed ? " data-keep=\"1\"" : ""}>${ListsAndRuns.inlineMarkup(lead)}</${leadEl}>`]));
 		}
 		if (_txt) inner.push(...deBold(ListsAndRuns.renderBlackText(_txt, run, it.block?.links)));
+		if (def.lead_fixed && inner.length) inner[0] = String(inner[0]).replace(/^<p>/, "<p data-keep=\"1\">");
 		// the bilingual side alert whose words are the TABLE right after its tag (TRR's «[Side Alert]» + the reo / English pair
 		// table): that table is the box's content, its row wrapper dropped (callouts.side_alert_table_body; env SIDEALERTTABLE_OFF)
 		if (!tagged && !inner.length) {

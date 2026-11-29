@@ -723,7 +723,36 @@ class MenuBuilder {
 		// env WTABMARK_OFF): a pre-pass rewrites them into the headings the walk below already routes.
 		menuItems = this.#writerTabMarkers(menuItems, run, page, tpl, archetype);
 
+		// the «link to …» lines after a bare «[sticky nav …]» opener are the sticky-nav set-up too: ONE To Do note, never menu
+		// text (menu.drop_tag_words.following_links; env MENUSPLITFIX_OFF)
+		const fl = DataService.Data.EmitTemplates.menu?.drop_tag_words;
+		const flc = fl?.following_links;
+		const flOn = !!flc && flc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[flc.env ?? "MENUSPLITFIX_OFF"]);
+		const flLead = flOn ? new RegExp(flc.lead_pattern, "i") : null;
+		let stickyLinks = null;
+		const stickyWords = (it) => {
+			let words = String(it.blackAfter ?? "").replace(/[*_]/g, "").replace(/\s+/g, " ").trim();
+			for (const l of (it.block?.links ?? [])) {
+				const lt = String(l?.text ?? "").replace(/[*_]/g, "").replace(/\s+/g, " ").trim();
+				if (l?.target && lt && words.includes(lt) && !words.includes(l.target)) words = words.replace(lt, `${lt} (${l.target})`);
+			}
+			return words;
+		};
+		const closeSticky = () => {
+			if (stickyLinks && stickyLinks.length) { flushText(); push(NotesAndComments.redFlag(Utils.FillTemplate(fl.note, { items: stickyLinks.join("; ") }), run, "todo")); }
+			stickyLinks = null;
+		};
 		for (const it of menuItems) {
+			if (stickyLinks) {
+				// the run goes on over the writer's «link to …» lines, their black words and remarks, up to the next real tag
+				if (it.type === "black") { const w = String(it.text ?? "").trim(); if (w) stickyLinks.push(w.replace(/[*_]/g, "")); continue; }
+				const tg = String(it.text ?? "");
+				if (flLead.test(tg)) { const w = stickyWords(it); if (w) stickyLinks.push(w); continue; }
+				const pr = it.parse?.primary;
+				if (!pr || it.parse.class === "instruction" || !(/^(?:h[1-6]|heading|activity heading|title bar)$/.test(pr.tag) || ["SECTION_MARKER", "PAGE_BOUNDARY", "CONTAINER_OPEN"].includes(pr.directive))) { const w = stickyWords(it); stickyLinks.push(`(${tg.replace(/[\[\]*_]/g, "").trim()})${w ? " " + w : ""}`); continue; }
+				closeSticky();
+			}
+			if (flOn && it.parse?.primary?.directive === "DROP" && (fl.tags ?? []).includes(it.parse.primary.tag) && !stickyWords(it)) { stickyLinks = []; continue; }
 			// INQUIRY-TEMPLATE "CED" PAGE-SPLIT crumb list: PanelsBuilder.detectInquiryCed()
 			// scans the whole page for a `[Tab N]` crumb list and flags each entry it
 			// finds with `_inquiryCrumb`. That crumb list can land inside the menu's
@@ -1089,6 +1118,7 @@ class MenuBuilder {
 			const text = it.blackAfter ?? "";
 			if (text.trim()) { textBuf.push(text); bufLinks(it); }
 		}
+		closeSticky();
 		flushText();   // emit any trailing buffered bullets
 
 		// Compose the pane-1 registry columns from the kind-tagged runs recorded
@@ -1276,7 +1306,7 @@ class MenuBuilder {
 		}
 		// Per-column empty-heading drop too (safe to run twice — running this same
 		// check again after the partition step above is a no-op if it already ran)
-		if (out.tab1Cols) for (const c of out.tab1Cols) c.html = this.dropEmptyHeadings(c.html, run);
+		if (out.tab1Cols) for (const c of out.tab1Cols) if (!c.keepHead) c.html = this.dropEmptyHeadings(c.html, run);
 		if (out.tab2Cols) for (const c of out.tab2Cols) c.html = this.dropEmptyHeadings(c.html, run);
 		// A PROMOTED tab whose pane ended up with no real content (e.g. its
 		// section was empty in the Writers Template, so only the optional <h5>
@@ -1857,6 +1887,10 @@ class MenuBuilder {
 		const t2movedRuns = [];
 		let sawSc = false;
 		let cur = 0;
+		const bh = cfg.band_heading_only;
+		const bandHead = !!bh && bh.enabled !== false && (bh.phases ?? []).includes(phase)
+			&& !(typeof process !== "undefined" && process.env && process.env[bh.env ?? "MENUSPLITFIX_OFF"]);
+		let bandKept = false;
 		for (const r of runs) {
 			if (moveTab2 && (r.kind === "li" || r.kind === "sc")) {
 				const headHtml = this.#tabsPane1HeadHtml(r, row, cfg, run);
@@ -1867,12 +1901,18 @@ class MenuBuilder {
 				continue;
 			}
 			if (colOf.has(r)) cur = colOf.get(r);
+			// the full-width column holds the first section's heading only (tabs_pane1.band_heading_only; env MENUSPLITFIX_OFF)
+			if (bandHead && cur === 0 && colOf.get(r) === 0 && r.headHtml && N >= 3 && isBand(0)) {
+				colHtml[0].push(this.#tabsPane1HeadHtml(r, row, cfg, run));
+				bandKept = true; cur = 1; colHtml[1].push(...r.pieces);
+				continue;
+			}
 			if (r.headHtml) colHtml[cur].push(this.#tabsPane1HeadHtml(r, row, cfg, run));
 			colHtml[cur].push(...r.pieces);
 		}
 		// per-col empty-heading drop BEFORE the guard (a heading whose content was dropped
 		// must not smuggle an otherwise-empty col past it)
-		const html = colHtml.map((h) => this.dropEmptyHeadings(h.join("\n"), run));
+		const html = colHtml.map((h, i) => (bandKept && i === 0 ? h.join("\n") : this.dropEmptyHeadings(h.join("\n"), run)));
 		for (let i = 0; i < N; i++) {
 			if (!html[i].trim() && !(i === 0 && N >= 3 && isBand(0))) return null;
 		}
@@ -1897,7 +1937,7 @@ class MenuBuilder {
 			if (L.trim() && R.trim()) tab2Cols = [{ cls: c6[0], html: L }, { cls: c6[1], html: R }];
 		}
 		return {
-			cols: html.map((h, i) => ({ cls: row.cols[i], html: h })),
+			cols: html.map((h, i) => ({ cls: row.cols[i], html: h, keepHead: bandKept && i === 0 })),
 			tab2Prepend: t2moved.length ? t2moved.join("\n") : "",
 			tab2Cols,
 			t2movedRuns,
@@ -3315,7 +3355,11 @@ class MenuBuilder {
 		if (!c || c.enabled === false || !html || !c.pattern || (typeof process !== "undefined" && process.env && process.env[c.env ?? "TICKLIST_OFF"])) return html;
 		const start = html.indexOf('<div id="body"');
 		if (start < 0) return html;
-		const run = new RegExp(`(?:${c.pattern}\\s*){2,}`, "g"), one = new RegExp(c.pattern, "g");
+		// the green tick-box mark counts too (tick_line_list.box_marks; env TICKBOXLIST_OFF)
+		const bm = c.box_marks;
+		const pattern = bm && bm.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[bm.env ?? "TICKBOXLIST_OFF"])
+			? c.pattern.replace("[\\u2714\\u2713]", `[\\u2714\\u2713${bm.marks}]`) : c.pattern;
+		const run = new RegExp(`(?:${pattern}\\s*){2,}`, "g"), one = new RegExp(pattern, "g");
 		const body = html.slice(start).replace(run, (all) => `<ul>\n${[...all.matchAll(one)].map((m) => `<li>${m[1].trim()}</li>`).join("\n")}\n</ul>\n`);
 		return html.slice(0, start) + body;
 	}

@@ -52,6 +52,12 @@
 			"enabled": true,
 			"env": "STRAYCODE_OFF",
 			"codes": ["[TIB=Text input box]", "[TIB]"],
+			"template_labels": {
+				"_doc": "The writer's answer-box and layout labels typed after a line's own words («[Non-marking tickbox]», «[selected items in red]») leave the lines like the working codes do. Env TEMPLABEL_OFF.",
+				"enabled": true,
+				"env": "TEMPLABEL_OFF",
+				"codes": ["[Non-marking tickbox]", "[selected items in red]", "[ngā mea kua kōwhiria ]", "[ngā mea kua kōwhiria]", "[Transcript]"]
+			},
 			"colour_labels": {
 				"_doc": "A colour instruction typed after a line's own words (= \"purple text\") is not learner text. Only at the end of a paragraph or list item. Env COLOURLABEL_OFF.",
 				"enabled": true,
@@ -1275,6 +1281,12 @@
 			"_doc": "Two or more neighbouring paragraphs opening with a tick are a bulleted list. Env TICKLIST_OFF.",
 			"enabled": true,
 			"env": "TICKLIST_OFF",
+			"box_marks": {
+				"_doc": "The green tick-box mark (✅) counts as a tick too: two or more neighbouring lines opening with it are the same bulleted list. Env TICKBOXLIST_OFF.",
+				"enabled": true,
+				"env": "TICKBOXLIST_OFF",
+				"marks": "\u2705"
+			},
 			"pattern": "<p>\\s*[\\u2714\\u2713]\\s*((?:(?!</p>)[\\s\\S])*)</p>"
 		},
 		"question_line_list": {
@@ -2001,7 +2013,19 @@
 				"_doc": "THE LEARNER'S «WATCH …» LINE IS NOT THE VIDEO'S TITLE — and only the tag line's first paragraph is. later_paragraphs: the element's own text can carry the paragraphs after the tag line (joined after a blank line — SSFUN03 «… other kinds of maps. <address>» then «**Activity 2A:** / **Aotearoa New Zealand regional mapping** / **Instructions**: Drag the correct name …»); the title drop discarded them with the title, so the activity's heading and instructions reached no page. They are kept AFTER the embed, where the writer typed them. THE LEARNER'S «WATCH …» LINE IS NOT THE VIDEO'S TITLE. A writer may type the learner's instruction on the video's own tag line — «[insert video] Watch this story about maps. <address>» (SSFUN03), «Watch this video to help you understand this concept:» (BLL124), «Watch “Glaciers don’t lie” a discussion of New Zealand’s glaciers:» (GEO1006). The title drop removed it with the title; the human keeps every such line whose video it builds, as a <p> right BEFORE the embed. A built video's own tag-line words that open with an instruction verb (pattern) are kept there, the address stripped; any other words stay dropped as the title. Env VIDINSTRKEEP_OFF."
 			}
 		},
+		"stock_source_link": {
+			"_doc": "A picture library's address shown as its own link text in the lesson is the picture's source, not a learner link: it becomes a red developer note. Env STOCKSRCLINK_OFF.",
+			"enabled": true,
+			"env": "STOCKSRCLINK_OFF",
+			"host_pattern": "^https?://(?:www\\.)?(?:istockphoto|shutterstock|gettyimages|stock\\.adobe|unsplash|pexels|pixabay|freepik)\\.",
+			"note": "<span class=\"cv2-note\" style=\"color: red; font-weight: bold;\">Designer To Do: the writer's picture source — {url}</span>"
+		},
 		"media_url_paren_strip": {
+			"balanced": {
+				"_doc": "Brackets that open and close inside a web address are part of it, so the whole address leaves the caption. Env MEDIAURLBAL_OFF.",
+				"enabled": true,
+				"env": "MEDIAURLBAL_OFF"
+			},
 			"enabled": true,
 			"note": "After a media-reference URL is stripped from a [video]/[audio]/[image] caption, the now-EMPTY '()' / '( )' wrapper and any orphan single ')' / '(' left behind are removed — the human never ships these (e.g. ENGC102 '<p>)</p>', XDLS908 'Stop sign ( )'). Conservative: only EMPTY parens and isolated single parens are removed; '(real text)' inside genuine prose is preserved (the regex requires whitespace/boundary on both sides of a lone paren). Shared by #media and #image via #stripMediaResidue. Env MEDIAPAREN_OFF leaves the paren residue."
 		},
@@ -2591,7 +2615,14 @@
 				"end_pattern": "^\\[\\s*end\\s+(?:bold|itali[cs]s?)\\s*\\]?$",
 				"bare_pattern": "^\\[\\s*(?:end\\s+(?:bold|itali[cs]s?)|un-?bold|itali[cs]s|(?:bold|itali[cs]i[sz]e)\\s+text|emphasi[sz]e(?:\\s*/\\s*itali[cs]?i[sz]e)?(?:\\s+(?:the\\s+)?text)?)\\s*\\]?$",
 				"after_pattern": "^\\s*(?:\\*{1,2}[\\p{L}\\p{N}]|[.,;:!?)’'\"]|\\p{Ll}|\\p{Lu}{2,}(?!\\p{Ll}))",
-				"max_pair_words": 12
+				"max_pair_words": 12,
+				"long_pair": {
+					"_doc": "A closed bold or italics pair marks a whole sentence too. Env FMTPAIRLONG_OFF.",
+					"enabled": true,
+					"env": "FMTPAIRLONG_OFF",
+					"opener_pattern": "^\\[\\s*(?:bold|italics?|italici[sz]e)\\s*\\]?$",
+					"max_words": 60
+				}
 			},
 			"highlight_forms": {
 				"_doc": "A HIGHLIGHT REQUEST INSIDE A SENTENCE NO LONGER CUTS IT. The writer types a red highlight request in the middle of a sentence — 'Māori perspectives value [highlight text] **mana (personal and collective strength) …** as key aspects of giftedness', 'how to trust your [highlight text] **inner compass** to guide you', '[emphasise / highlight text]', '[highlight / emphasise text]', '[end highlight]', '[text highlighter]' — and the tag item cut the sentence into two paragraphs wherever it stood (the free body, an accordion pane, a flip card's back, an activity box) — '[highlight]' and '[highlight text]' are also the word-select widget's tag names, so the scanner read the request as a widget inside its host's capture. The human keeps the sentence whole; the mark it gives the words differs from page to page (a highlight span, bold or plain), so the request is read like a bare request: PageAssembler takes it out of the item stream before the split and the scanner, the two halves of the sentence are joined and the writer's own marks are kept, no mark is guessed. The word / letter / phrase highlighter quiz widget is not this request and is never matched.",
@@ -3000,6 +3031,13 @@
 			"tags": ["side alert"]
 		},
 		"side_column_backward_pair": true,
+		"series_box_heading": {
+			"_doc": "BLLR boxes: the heading that opens a plain alert box is the small h5, as the series publishes it (24 of 26). Env CLOSEBOXEND_OFF.",
+			"enabled": true,
+			"env": "CLOSEBOXEND_OFF",
+			"prefixes": ["BLLR"],
+			"level": 5
+		},
 		"side_column_backward_pair_note": "A side_column callout ([Side alert] → alertActivity) is the RIGHT sibling of the immediately-preceding col-md-8 main-content column, in ONE shared <div class=\"row\"> — the human convention across the [side alert] modules (BLL160's single own-row box is an editorial exception). ContentConverter's callout emit site detects that rowFor(\"section\") has just closed the preceding content row (parts ends with content_row_close = close col-md-8 + close row), un-closes it, appends #sideAlertCol as the right-sibling col, and re-closes the row. The col-md-8 default content col already matches the human; the EXACT side width (col-md-4 vs col-md-3, both common) stays editorial. Falls back to the own-row form when there is no preceding content row (page-start / consecutive alerts). General + data-described: any future side_column callout pairs the same way. Env SIDEPAIR_OFF renders own-row (independent of SIDEALERT_OFF, which turns off the class entirely).",
 		"flowing_tags": [
 			"quote",
@@ -3357,6 +3395,13 @@
 				"rhc": " rhs",
 				"summary": " summary"
 			},
+			"closed_text_run": {
+				"_doc": "A box typed «RHS of video» with its own words, closed by [end alert] after only its own plain lines, is still the right-hand side column. Env RHSCLOSEDTEXT_OFF.",
+				"enabled": true,
+				"env": "RHSCLOSEDTEXT_OFF",
+				"tag_pattern": "\\b(?:rh[cs]|right[\\s-]*hand(?:\\s+side)?)\\s+of\\s+(?:the\\s+)?(?:video|image|picture)\\b",
+				"lead_element": "p"
+			},
 			"after_activity": {
 				"open": "<div class=\"alertActivity\">",
 				"close": "</div>",
@@ -3388,6 +3433,14 @@
 		}
 	},
 	"activity_wrapper": {
+		"lead_subheading": {
+			"_doc": "A level-4 or level-5 heading the writer types in an activity's opening lines, after the box already has its title, is built as a heading at that level (the finished pages do so), not joined into the paragraphs. A long line is left as text. Env LEADSUBHEAD_OFF.",
+			"enabled": true,
+			"env": "LEADSUBHEAD_OFF",
+			"tags": ["h4", "h5"],
+			"max_words": 14,
+			"form": "<h{level}>{title}</h{level}>"
+		},
 		"open": "<div class=\"activity{modifiers}\"{numberAttr}><div class=\"row\"><div class=\"col-12\">",
 		"close": "</div></div></div>",
 		"open_bare": "<div class=\"activity{modifiers}\"{numberAttr}>",
@@ -3608,6 +3661,13 @@
 		"sentence_lead": {
 			"enabled": true,
 			"env": "SENTLEAD_OFF",
+			"full_stop": {
+				"_doc": "A first lead line that ends in a full stop is a sentence, not a title, from min_words words. Env SENTLEADSHORT_OFF.",
+				"enabled": true,
+				"env": "SENTLEADSHORT_OFF",
+				"min_words": 5,
+				"end_pattern": "(?<!\\.)\\.[\"”’')]*$"
+			},
 			"min_words": 13,
 			"end_pattern": "[.?!:][\"”’')]*$",
 			"flag": "This activity has no title in the Writers Template: its first line is a sentence, so it stays a paragraph. Ask the writer for the title, or use the matching journal task's title.",
@@ -3685,6 +3745,11 @@
 			"_doc": "A FREE DROPBOX BUTTON GETS ITS OWN ACTIVITY BOX. The writer's dropbox button ('Upload to dropbox', 'Go to dropbox') ends an activity, and that activity carries the dropbox modifier (KB constraint 43); the human build never leaves it outside a box. When the writer's [Body] or [Alert] has closed the box before it, or the page has no box at all, the button and the hand-in text before it ship as loose column content. A page post-pass beside journal_instruction_box: a dropbox button that is a direct child of a content column, outside every activity, alert or widget, takes the run of the column's own children that ends at it - paragraphs, at most one heading (it opens the run), the writer's journal heading or button, the writer's notes - when that run carries learner text with hand-in wording (handin_pattern) within max_words; the run, the button and the To Do note after it are wrapped in box_open / box_close, the row split around it, and #pageNumberNormalise letters the box with the rest. A column with a side column is left alone. A button with no learner text before it (after an alert or a widget) is left as it is.",
 			"enabled": true,
 			"env": "FREEDBXBOX_OFF",
+			"join_previous": {
+				"_doc": "Lines and an upload button straight after an interactive activity box, with no new activity opened by the writer, are that activity's own: they join it (it takes the dropbox style) instead of making a new box. Env DBXJOINPREV_OFF.",
+				"enabled": true,
+				"env": "DBXJOINPREV_OFF"
+			},
 			"button_label_pattern": "^\\s*(?:Upload|Go|Submit|Send)\\s+(?:to|your\\s+(?:journal|work)\\s+to)\\s+(?:the\\s+|your\\s+)?drop\\s?box\\s*\\.?\\s*$",
 			"handin_pattern": "\\b(?:drop\\s?box|upload|share (?:your|all|it)|check\\s?-?point|ka pai|kai pai|ka rawe|you have (?:now )?(?:successfully )?completed|congratulations|teacher[- ]marked|submit)\\b",
 			"max_words": 150,
@@ -3747,6 +3812,12 @@
 		"owned_activity_holds_to_writer_end": {
 			"enabled": true,
 			"env": "ACTENDHOLD_OFF",
+			"alerts_inside": {
+				"_doc": "An alert box typed before the writer's own [End activity] belongs to the activity: it does not stop the box being held open to that end tag, and it does not close the box. Env ACTENDALERT_OFF.",
+				"enabled": true,
+				"env": "ACTENDALERT_OFF",
+				"tags": ["alert", "important"]
+			},
 			"max_lookahead": 120,
 			"foreign_widgets": true,
 			"_doc": "A widget that owns its activity box (a speech bubble, a slideshow, a carousel) closes the box at its own end. When the writer typed more of the activity after the widget and closed it with their own [End activity] — before any new activity, page boundary, section marker, container opener or section heading — that content belongs inside the box, as the human builds it (an activity's closing instruction, tick list, journal text and button). The frame is left open; the ordinary loop renders the content inside it; the writer's [End activity] closes it. A widget's own end tag walked over never pops the activity frame. foreign_widgets false = an un-owned widget between the two ends the walk. Env ACTENDHOLD_OFF."
@@ -4049,6 +4120,12 @@
 			"_doc": "«[Button] External Link» names the kind of button; a sentence typed in black after it («Find out more about earthquake faults in Canterbury here», GEO1005) is the writer's lead-in to the link and ships as its own paragraph before the button, never dropped. Env BTNKINDLEAD_OFF.",
 			"enabled": true,
 			"env": "BTNKINDLEAD_OFF",
+			"topic_label": {
+				"_doc": "A lead sentence that only says where the button goes («Find out more about earthquake faults in Canterbury here») is the button's label, the topic itself («Earthquake faults in Canterbury»), not a paragraph. Env BTNTOPICLABEL_OFF.",
+				"enabled": true,
+				"env": "BTNTOPICLABEL_OFF",
+				"pattern": "^(?:find\\s+out|learn|read|discover|explore)(?:\\s+more)?\\s+about\\s+(.{3,80}?)(?:\\s+here)?\\s*[.:!]?$"
+			},
 			"label_pattern": "^external\\s*link\\.?$",
 			"min_words": 4
 		},
@@ -4157,6 +4234,15 @@
 		},
 		"button_download": {
 			"enabled": true,
+			"word_download": {
+				"_doc": "A «Download …» button whose link is a document is coded as the download button, as published pages code it; a label that only repeats the worksheet's file name reads «Download journal». Env DLWORDBTN_OFF.",
+				"enabled": true,
+				"env": "DLWORDBTN_OFF",
+				"label_pattern": "^download\\b",
+				"document_url_pattern": "\\.(?:docx?|pdf)\\b|sharepoint\\.com/:(?:w|b):",
+				"file_name_label_pattern": "^[Dd]ownload\\s+(?:the\\s+)?(?:activity\\s+sheet|worksheet)\\s+[A-Z]{3,}\\d{3}\\b",
+				"file_name_label": "Download journal"
+			},
 			"form": "<div class=\"button downloadButton\">{label}</div>",
 			"request_label": {
 				"_doc": "THE WRITER'S REQUEST IS NOT THE BUTTON'S LABEL (KB constraint 5 — a bracket's tag word or a developer instruction is not learner text). A download bracket typed as a request to the developer — «[insert button for response sheet download]», «[add learning journal download button]», «[insert download button]», «[create download button, scroll down to …]» — gave the learner a button reading «insert button for response sheet download»; the human labels it «Download response sheet» / «Download journal». When the bracket opens with `request_lead`, the request is kept as a Writers Note and the label is `label_form` around the request's OBJECT (the words left once the lead and the `filler_words` are removed), provided the object matches `object_pattern` and has at most `object_max_words` words — else `fallback_label`. A leading tag word («Button: Download File», «Button- Download journal») is dropped (`tag_lead`), and an instruction tail («… button plus instructions», «… (with instructions of how to)») moves to the Writers Note (`instruction_tail`). A rewritten label opens with a capital letter. Env DLREQLABEL_OFF.",
@@ -4350,6 +4436,12 @@
 				"_doc": "An INTERACTIVE-class tag that reaches the converter unbundled (the ANZH / HIS writers' `[Interactive] Please present the following profiles … as flip-cards…` request tag) would ship only the diagnostic `Interactive [interactive] reached the converter unbundled — … report this case.`, and the writer's words would reach no output. A request with ≥ min_words words joins the widget it introduces — the next bundle within `lookahead` items, past plain black lines only (ANZH203 6.0: its flip-card hand-off entry, or a note after it once built) — else it ships as the Writers Note in the diagnostic's place. A bare marker keeps the diagnostic."
 			},
 			"_doc": "The hand-off file is the channel for the writer's widget requests, and it is made complete. A widget capture's tag items (opener or member) carry the writer's red free text outside their brackets — `[Interactive] Please create a Venn diagram as shown above.`, `[interactive tool] flip cards – image of pumpkin on top – flip with information on other side.` The raw hand-off entry lists only the MEMBER source blocks, so without this an opener's words would never reach <CODE>_interactives.txt, and a BUILT widget (no entry) would drop them. ContentConverter.#captureFree takes each tag item with ≥ min_words words outside its brackets (URLs removed; instruction fragments — already notes — skip_tag_words and the template placeholders skipped): an UN-BUILT widget's entry (ManifestBuilder, raw and faithful modes) leads its Content with each one its lines do not already carry; a BUILT widget shows each one its output does not carry as a red Writers Note AFTER the widget. Env CAPFREEREQ_OFF."
+		},
+		"handoff_table": {
+			"_doc": "A word-select interactive's hand-off table keeps the writer's ticked words (the answers) and each cell on one line, its own line breaks read as « · ». Env WSHANDOFF_OFF.",
+			"enabled": true,
+			"env": "WSHANDOFF_OFF",
+			"types": ["wordSelect"]
 		},
 		"answer_key": {
 			"enabled": true,
@@ -5657,6 +5749,12 @@
 			}
 		},
 		"speechBubble": {
+			"activity_request": {
+				"_doc": "A speech-bubble request whose own words ask the answers to be mixed up is an activity, not the standard speech bubble: it goes to the developer hand-off page with a placeholder on the lesson page. Env SBACTIVITY_OFF.",
+				"enabled": true,
+				"env": "SBACTIVITY_OFF",
+				"pattern": "mix\\s+up"
+			},
 			"hover_translation": {
 				"enabled": true,
 				"env": "SBHOVER_OFF",
@@ -8147,6 +8245,12 @@
 		"drop_tag_words": {
 			"enabled": true,
 			"env": "STICKYPARA_OFF",
+			"following_links": {
+				"_doc": "A «[sticky nav …]» opener with no words of its own is followed by the writer's «Link to …» lines: they are the same sticky-nav set-up note, never menu text. Env MENUSPLITFIX_OFF.",
+				"enabled": true,
+				"env": "MENUSPLITFIX_OFF",
+				"lead_pattern": "^\\s*\\[?\\s*link\\s+to\\b"
+			},
 			"tags": ["sticky nav"],
 			"note": "The writer's [Sticky nav] list is the sticky-nav include (js/stickyNav.js), not page content — set it up with these links: {items}.",
 			"_doc": "THE «[Sticky nav]» LIST TYPED AS A PARAGRAPH IS THE DEVELOPER'S NOTE, NOT MENU TEXT. Before the overview heading a writer may type «[Sticky nav] FUNdamentals, Sentence starters PDF from Merged 1, Devices lesson from merged 3, Learning Journal, …» (ENG1007, ENG1004, ENG1005, «[StickyNav] DTCFUN» DTC1004). The tag never emits (its lexicon directive is DROP, the body path drops it), but the module menu rendered every tag's trailing words in place, so the list showed as a paragraph in the Overview tab; the human never shows it — the sticky nav is a js include the build does not emit. MenuBuilder turns the words of a DROP tag named in tags into ONE Designer To Do note (note, {items} = the words, each linked phrase followed by its address), as the table form already does (body_region.choice_page_tiles.sticky_todo). Env STICKYPARA_OFF."
@@ -9068,6 +9172,12 @@
 			"strip_curric_colon": true,
 			"reduce_li_bilingual": true,
 			"move_li_tab2_when_curric_split": true,
+			"band_heading_only": {
+				"_doc": "In a Level 1 (NCEA) overview menu the full-width first column holds only the first section heading («Understand»); that section's text goes into the column beside it. Env MENUSPLITFIX_OFF.",
+				"enabled": true,
+				"env": "MENUSPLITFIX_OFF",
+				"phases": ["NCEA"]
+			},
 			"registry": {
 				"_note": "Generated from the human build (two-col-aware: the unit is the col-FORM + partition split, NOT the first col's width). Dominant human pane-1 shape per subject|phase; series rows only where a module's ncols/split deviates from its group.",
 				"groups": {
@@ -10666,6 +10776,14 @@
 				"note_prefix": "The phase's own overview (the module menu carries the module's): "
 			},
 			"first_heading_level": {
+				"writer_h3": {
+					"_doc": "In an inquiry panel, a first heading typed by the writer as level 3 (level 4 on the page at this point) becomes level 3 under the panel label, not level 2. Env PANELH3_OFF.",
+					"enabled": true,
+					"env": "PANELH3_OFF",
+					"inquiry_only": true,
+					"from": 4,
+					"to": 3
+				},
 				"enabled": true,
 				"env": "PANELH2_OFF",
 				"level": 2,
@@ -11774,6 +11892,15 @@
 			"enabled": true,
 			"level": 4,
 			"max_title_chars": 45,
+			"keep_lead_in": {
+				"_doc": "A box's short first line that is a sentence (ends in a full stop), a lead-in phrase ending in a colon («To sum up:», «Remember:»), or a lead-in of four words or more ending in a colon with no list straight after it, stays the box's first paragraph; a short label, or one of the known labels («Key points …:», «Questions to think about:»), is still the box's h4. Env ALERTLEADIN_OFF.",
+				"enabled": true,
+				"env": "ALERTLEADIN_OFF",
+				"full_stop_min_words": 1,
+				"colon_min_words": 4,
+				"label_pattern": "^(?:key points|questions to think about|focus questions|lesson summary)",
+				"phrase_pattern": "^(?:to sum up|in summary|to summarise|remember)\\s*:$"
+			},
 			"keep_language_pair": {
 				"_doc": "A paragraph tagged with its language is half of a reo / English pair: it stays a paragraph, its attribute kept.",
 				"enabled": true,
@@ -12338,6 +12465,17 @@
 				"_doc": "A SIDE ALERT TYPED MID-ACTIVITY DOES NOT END THE ACTIVITY. «[Activity 1E] Dictated sentences / [Body] Get a pen and paper … / [side alert] Remember to start your sentence with a capital letter … / … / [Body] When you have finished, take a photo of your writing … / [Button] Upload to Dropbox» — the side alert is a container opener, so the activity box closed at it and the writer's closing instruction and upload button shipped in a loose row after the box; the human keeps them inside the box, with the side alert beside it in the right-hand column (BLL135 1F and the BLL dictated / written sentence activities). A callout whose tag is in `tags`, reaching an activity box that already has content, whose own text run (the plain lines straight after it) is followed by an item tagged with one of `resume_tags`, leaves the box open: the side column is held and placed beside the box's row when the box closes. Env SIDERESUME_OFF.",
 				"enabled": true,
 				"env": "SIDERESUME_OFF",
+				"before_submit": {
+					"_doc": "A short box with its own words (never a summary) typed inside an activity whose upload or journal button, or [End activity], is still to come belongs to that activity: the activity stays open and the box takes the right-hand column beside it. Env ALERTSIDEIN_OFF.",
+					"enabled": true,
+					"env": "ALERTSIDEIN_OFF",
+					"tags": ["alert", "important"],
+					"button_pattern": "upload|drop\\s*-?\\s*box|journal",
+					"stop_tag_pattern": "^(?:activity|activity heading|h[1-3]|lesson|tab n|title bar)$",
+					"max_words": 60,
+					"skip_pattern": "\\bsummary\\b",
+					"max_items": 10
+				},
 				"tags": ["side alert"],
 				"resume_tags": ["body", "button", "audio"],
 				"right_hand": {

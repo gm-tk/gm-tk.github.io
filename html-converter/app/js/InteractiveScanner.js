@@ -3152,7 +3152,9 @@ class InteractiveScanner {
 					&& !(typeof process !== "undefined" && process.env && process.env[cdb.env ?? "DBXCLOSEBTN_OFF"])
 					&& (bundle.tables.length > 0 || bundle.memberItems.length >= (cdb.min_members ?? 2))
 					&& new RegExp(cdb.button_label_pattern, "i").test(`${next.text ?? ""} ${next.blackAfter ?? ""}`)
-					&& this.#onlyNotesToSectionEnd(items, j + 1, cdb)) {
+					&& this.#onlyNotesToSectionEnd(items, j + 1, cdb.before_closer && cdb.before_closer.enabled !== false
+						&& !(typeof process !== "undefined" && process.env && process.env[cdb.before_closer.env ?? "DBXENDCLOSER_OFF"])
+						? { ...cdb, section_end_tags: [...(cdb.section_end_tags ?? []), ...(cdb.before_closer.closer_tags ?? [])] } : cdb)) {
 					run?.AddNote?.("info", "InteractiveScanner", `${bundle.type}: the section's closing upload button — the capture ends before it (closing_dropbox_button_ends_capture).`);
 					bundle.keepTrailingMedia = true;   // media typed before the button stays the widget's own (a slideshow's videos)
 					break;

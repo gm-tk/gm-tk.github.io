@@ -1354,6 +1354,9 @@ class DocxExtractor {
 		result = this.HeadOverviewTabs(result, run);
 		// the writer's «[bold] words [end bold]» pair bolds its words (see BoldTagPairs).
 		result = this.BoldTagPairs(result, run);
+		// each on its own switch, so that holding one off leaves the others on
+		result = this.InlineFormatPairs(result, run);
+		result = this.SpentBulletRequest(result, run);
 		// An UNBRACKETED red supervisor label at a paragraph head is the [Supervisor note] tag (PromoteRedLabelTags).
 		result = this.PromoteRedLabelTags(result, run);
 		// The letters a red tag run caught from the word after it return to the word (ReturnTagLetterSpill).
@@ -1491,6 +1494,73 @@ class DocxExtractor {
 		return blocks;
 	};
 
+	/** A bare «[bold]» or «[italics]» at the head of a bulleted line whose words the writer has already formatted asks
+	 *  for nothing: the tag is dropped and the line stays a list item. Data red_runs.spent_bullet_request; env BULLETSPENT_OFF. */
+	static SpentBulletRequest(blocks, run = null) {
+		const c = DataService?.Data?.InputDocRules?.red_runs?.spent_bullet_request;
+		if (!c || c.enabled === false || !Array.isArray(c.patterns) || (typeof process !== "undefined" && process.env && process.env[c.env ?? "BULLETSPENT_OFF"])) return blocks;
+		const rules = c.patterns.map((p) => new RegExp(p, "iu"));
+		let n = 0;
+		const line = (l, bulleted) => {
+			if (!l.includes("\u{1f534}") || !(bulleted || /^\s*•/u.test(l))) return l;
+			for (const re of rules) { const out = l.replace(re, "$1"); if (out !== l) { n++; return out; } }
+			return l;
+		};
+		const byLine = (s, bulleted) => (typeof s !== "string" ? s : s.split("\n").map((l) => line(l, bulleted)).join("\n"));
+		for (const b of blocks) {
+			if (!b) continue;
+			if (typeof b.text === "string") b.text = byLine(b.text, b.list === "bullet");
+			if (b.kind === "table" && Array.isArray(b.rows)) b.rows = b.rows.map((row) => (Array.isArray(row) ? row.map((cell) => byLine(cell, false)) : row));
+		}
+		if (n) run?.AddNote("info", "DocxExtractor", `${n} formatting tag(s) already done at the head of a bulleted line dropped (spent_bullet_request).`);
+		return blocks;
+	};
+
+	/** The same pair typed on its own in the middle of a line, bold or italics: the words are formatted where they
+	 *  stand and the line stays whole. Data red_runs.inline_format_pairs; env INLINEPAIR_OFF. */
+	static InlineFormatPairs(blocks, run = null) {
+		const c = DataService?.Data?.InputDocRules?.red_runs?.inline_format_pairs;
+		if (!c || c.enabled === false || !Array.isArray(c.pairs) || (typeof process !== "undefined" && process.env && process.env[c.env ?? "INLINEPAIR_OFF"])) return blocks;
+		let n = 0;
+		const rules = c.pairs.map((p) => ({ mark: p.mark, re: new RegExp(p.pattern, "giu") }));
+		const fix = (s) => {
+			if (typeof s !== "string" || !s.includes("\u{1f534}")) return s;
+			let out = s;
+			for (const r of rules) {
+				out = out.replace(r.re, (w, words, endRun, offset, whole) => {
+					const t = words.replace(/\*+/g, "").trim();
+					if (!t) return w;
+					n++;
+					const before = whole.slice(Math.max(0, offset - 1), offset);
+					const after = whole.slice(offset + w.length, offset + w.length + 1);
+					const lead = /^\s/.test(words) || /[\p{L}\p{N},.;:]/u.test(before) ? " " : "";
+					// a space the writer left inside either red tag, or at the end of the words, stays a space
+					const tail = /^[\p{L}\p{N}(]/u.test(after) && (/\s$/.test(words) || /\s{2}/.test(endRun) || t.length > 3) ? " " : "";
+					// words the writer already formatted keep their own formatting: only the two tags are spent
+					const own = r.mark === "**" ? words.includes("**") : /(?<!\*)\*(?!\*)/.test(words);
+					return `${lead}${own ? words.trim() : `${r.mark}${t}${r.mark}`}${tail}`;
+				});
+			}
+			return out;
+		};
+		// only in a list line (list_line_pattern, or a paragraph the document itself numbers or bullets): elsewhere such a
+		// tag can be what ends the interactive above it
+		const listLine = new RegExp(c.list_line_pattern ?? "^\\s*•", "u");
+		const byLine = (s, isList) => (typeof s !== "string" ? s : s.split("\n").map((l) => (isList || listLine.test(l) ? fix(l) : l)).join("\n"));
+		// the lines just after a click-and-drop request keep their tags: that widget reads its own lines by them
+		const holds = c.leave_after_pattern ? new RegExp(c.leave_after_pattern, "iu") : null;
+		let leave = 0;
+		for (const b of blocks) {
+			if (!b) continue;
+			if (holds && typeof b.text === "string" && holds.test(b.text)) { leave = c.leave_after_blocks ?? 8; continue; }
+			if (leave > 0) { leave--; continue; }
+			if (typeof b.text === "string") b.text = byLine(b.text, b.list === "bullet");
+			if (b.kind === "table" && Array.isArray(b.rows)) b.rows = b.rows.map((row) => (Array.isArray(row) ? row.map((cell) => byLine(cell, false)) : row));
+		}
+		if (n) run?.AddNote("info", "DocxExtractor", `${n} bold or italics tag pair(s) read as formatting (inline_format_pairs).`);
+		return blocks;
+	};
+
 	static HeadOverviewTabs(blocks, run = null) {
 		const c = DataService?.Data?.InputDocRules?.red_runs?.plain_overview_tab_heading;
 		if (!c || c.enabled === false || !c.line_pattern || (typeof process !== "undefined" && process.env && process.env[c.env ?? "PLAINKPTAB_OFF"])) return blocks;
@@ -1565,15 +1635,31 @@ class DocxExtractor {
 				continue;
 			}
 			// a box tag may be read as another spelling (box_tags.read_as: a black side alert is a plain alert)
-			const word = bxOn ? bx.read_as?.[String(tag).toLowerCase()] ?? m[3] : m[3];
+			let word = bxOn ? bx.read_as?.[String(tag).toLowerCase()] ?? m[3] : m[3];
+			// … and a black side alert keeps its side: the right-hand box (box_tags.side_read_as; env BLACKSIDE_OFF)
+			const sra = bx?.side_read_as;
+			if (bxOn && sra && sra.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sra.env ?? "BLACKSIDE_OFF"])
+				&& sra.tags?.[String(tag).toLowerCase()]) { word = sra.tags[String(tag).toLowerCase()]; b._sideBlack = sra; }
 			b.text = m[1] + "\u{1f534}[RED TEXT] [" + word + "] [/RED TEXT]\u{1f534}" + (m[2] ?? "") + b.text.slice(m[0].length);
 			n++;
 			if (bxOn && (bx.tags ?? []).includes(String(tag).toLowerCase()) && bx.end_before) boxes.push(b);
+		}
+		// a black «[END]» typed at the end of a sentence is the writer's closing marker, never printed (side_read_as.trailing_end)
+		const te = bxOn && bx?.side_read_as && bx.side_read_as.enabled !== false
+			&& !(typeof process !== "undefined" && process.env && process.env[bx.side_read_as.env ?? "BLACKSIDE_OFF"]) ? bx.side_read_as.trailing_end : null;
+		if (te) {
+			const ter = new RegExp(te, "i");
+			for (const b of blocks) if (b?.kind === "para" && typeof b.text === "string" && !/\u{1f534}/u.test(b.text.slice(-12))) b.text = b.text.replace(ter, "$1");
 		}
 		// a one-line black box ends before a bare link typed after it (box_tags.end_before)
 		for (const b of boxes) {
 			let k = blocks.indexOf(b) + 1;
 			while (k < blocks.length && blocks[k]?.kind === "para" && !String(blocks[k].text ?? "").trim()) k++;
+			// a side box ends at a video typed after it by that video's own tag, so it stays a side box
+			if (blocks[k]?.kind === "para" && b._sideBlack && new RegExp(b._sideBlack.video_url, "iu").test(String(blocks[k].text ?? ""))) {
+				blocks[k].text = "\u{1f534}[RED TEXT] [Video] [/RED TEXT]\u{1f534}" + String(blocks[k].text).trim();
+				continue;
+			}
 			if (blocks[k]?.kind === "para" && new RegExp(bx.end_before, "iu").test(String(blocks[k].text ?? ""))) blocks.splice(k, 0, { ...b, text: `\u{1f534}[RED TEXT] [${bx.end_tag ?? "End alert"}] [/RED TEXT]\u{1f534}` });
 		}
 		if (n) run?.AddNote("info", "DocxExtractor", `${n} tag(s) typed in black at a paragraph head read as the writer's red tag.`);
@@ -2172,8 +2258,12 @@ class DocxExtractor {
 		this.#rolloverBeforeTerm(blocks, cfg.rollover_before_term);
 		this.#splitLessonTagNote(blocks, cfg.lesson_tag_note);
 		this.#dropBulletBodyTag(blocks, cfg.cell_bullet_body_tag);
-		this.#alertActivityTag(blocks, cfg.alert_activity_tag);
+		this.#alertActivityTag(blocks, cfg.alert_activity_tag, cfg.alert_activity_span);
 		this.#emptyAlertTakesBody(blocks, cfg.empty_alert_takes_body);
+		this.#closeBoxEnds(blocks, cfg.close_box_ends);
+		this.#pastedDevNotes(blocks, cfg.pasted_developer_notes);
+		this.#typedColourLabel(blocks, cfg.typed_colour_label);
+		this.#quizTagAfterTitle(blocks, cfg.quiz_tag_after_title);
 		for (const b of blocks) {
 			if (b.kind === "table" && cellsOn) {
 				if (Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map((c) => (typeof c === "string" && c.indexOf("]") >= 0 ? fix(c) : c)) : r));
@@ -2218,13 +2308,136 @@ class DocxExtractor {
 	/** «[Alert activity]» IS AN ALERT BOX, not a new activity (the BLL and PWY writers' reminder box beside or inside an
 	 *  activity): the tag, even split across red runs, is rewritten as «[Alert]». Data
 	 *  red_runs.repair_missing_bracket.alert_activity_tag; env ALERTACTTAG_OFF. */
-	static #alertActivityTag(blocks, c) {
+	static #alertActivityTag(blocks, c, sp) {
 		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "ALERTACTTAG_OFF"])) return;
+		const spanOn = !!sp && sp.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sp.env ?? "ALERTACTSPAN_OFF"]);
+		if (spanOn) this.#alertActivitySpan(blocks, sp);
 		const join = "(?:\\s*\\[\\/RED TEXT\\]\\u{1f534}\\u{1f534}\\[RED TEXT\\])?\\s*";
 		const re = new RegExp("(\\u{1f534}\\[RED TEXT\\]\\s*)\\[\\s*alert" + join + "activity" + join + "\\]", "giu");
 		// paragraphs only: a table cell's tag stays as the writer typed it (a widget's hand-off page shows the cell's own words)
 		for (const b of blocks) {
-			if (b.kind === "para" && typeof b.text === "string" && /\[\s*alert/i.test(b.text)) b.text = b.text.replace(re, "$1[Alert] ");
+			if (b.kind !== "para" || typeof b.text !== "string" || !/\[\s*alert/i.test(b.text)) continue;
+			const was = b.text;
+			b.text = b.text.replace(re, "$1[Alert] ");
+			if (spanOn && b.text !== was) b._alertActivity = true;
+		}
+	}
+
+	/** A TITLED «[Alert activity]» HOLDS ITS BODY AND STAYS IN THE ACTIVITY: «[Alert activity] <short title>» followed by
+	 *  «[body] …» is one box (title and body), closed by the writer's own «[Alert activity ends]» or, with none, after that
+	 *  one body paragraph; the open activity runs on past it. Data red_runs.repair_missing_bracket.alert_activity_span;
+	 *  env ALERTACTSPAN_OFF. */
+	static #alertActivitySpan(blocks, c) {
+		const O = "\\u{1f534}\\[RED TEXT\\]\\s*", X = "\\s*\\[\\/RED TEXT\\]\\u{1f534}";
+		const join = "(?:\\s*\\[\\/RED TEXT\\]\\u{1f534}\\u{1f534}\\[RED TEXT\\])?\\s*";
+		const opener = new RegExp("^\\s*" + O + "\\[\\s*alert" + join + "activity" + join + "\\]" + X + "(.*)$", "iu");
+		const closer = new RegExp("^\\s*" + O + "\\[\\s*(?:alert\\s+activity\\s+ends?|end\\s+(?:of\\s+)?alert\\s+activity)\\s*\\]" + X + "\\s*$", "iu");
+		const body = new RegExp("^\\s*" + O + "\\[\\s*body(?:\\s+text)?\\s*\\]" + X, "iu");
+		const END = "\u{1f534}[RED TEXT] [End alert] [/RED TEXT]\u{1f534}";
+		const next = (j) => { let k = j + 1; while (k < blocks.length && blocks[k].kind === "para" && !String(blocks[k].text ?? "").trim()) k++; return k; };
+		for (let i = 0; i < blocks.length; i++) {
+			const a = blocks[i];
+			if (a.kind !== "para") continue;
+			const m = opener.exec(String(a.text ?? ""));
+			if (!m) continue;
+			const title = m[1].replace(/\*/g, "").trim();
+			if (!title || title.includes("\u{1f534}") || /[.?!]$/.test(title) || title.split(/\s+/).length > (c.title_max_words ?? 8)) continue;
+			const j = next(i), b = blocks[j];
+			if (!b || b.kind !== "para" || !body.test(String(b.text ?? ""))) continue;
+			const k = next(j), e = blocks[k];
+			if (e && e.kind === "para" && closer.test(String(e.text ?? ""))) e.text = END;
+			else blocks.splice(j + 1, 0, { kind: "para", text: END });
+		}
+	}
+
+	/** A QUIZ TAG TYPED ABOVE ITS OWN TITLE («[Multi choice quiz] / [H3] Quiz time / [Body] Read … / 1. …») is moved down to
+	 *  just before the numbered questions, so the quiz holds them and the title stays on the page. Data
+	 *  red_runs.repair_missing_bracket.quiz_tag_after_title; env QUIZTAGHEAD_OFF. */
+	static #quizTagAfterTitle(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "QUIZTAGHEAD_OFF"])) return;
+		const plain = (b) => String(b?.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").replace(/\*+/g, "").trim();
+		const quiz = new RegExp(c.tag_pattern, "i"), head = new RegExp(c.heading_pattern, "i"), body = new RegExp(c.body_pattern, "i"), num = new RegExp(c.question_pattern);
+		for (let i = 0; i < blocks.length; i++) {
+			if (blocks[i].kind !== "para" || !quiz.test(plain(blocks[i]))) continue;
+			const rest = [];
+			for (let k = i + 1; k < blocks.length && rest.length < (c.max_lines ?? 6); k++) {
+				if (blocks[k].kind !== "para") break;
+				if (!plain(blocks[k])) continue;
+				rest.push(k);
+				if (num.test(plain(blocks[k]))) break;
+			}
+			if (rest.length < 2 || !head.test(plain(blocks[rest[0]])) || !num.test(plain(blocks[rest[rest.length - 1]]))) continue;
+			if (!rest.slice(1, -1).every((k) => body.test(plain(blocks[k])) || !/^\[/.test(plain(blocks[k])))) continue;
+			const [tag] = blocks.splice(i, 1);
+			blocks.splice(rest[rest.length - 1] - 1, 0, tag);
+			i = rest[rest.length - 1];
+		}
+	}
+
+	/** A COLOUR LABEL TYPED IN BLACK («***similar*** ="blue-text"») says how a word should look, and is never printed. Where
+	 *  it closes a heading tag typed in the middle of a sentence, the word stays inside its sentence, bold. A developer's
+	 *  aside in a title («(like the one in module MX0521)») becomes the writer's note. Data
+	 *  red_runs.repair_missing_bracket.typed_colour_label; env INKLABEL_OFF. */
+	static #typedColourLabel(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "INKLABEL_OFF"])) return;
+		const inline = new RegExp(c.mid_sentence_pattern, "giu"), label = new RegExp(c.label_pattern, "giu"), aside = new RegExp(c.aside_pattern, "giu");
+		const typo = new RegExp(c.mistyped_heading_pattern, "iu");
+		const fix = (s) => (typeof s !== "string" || !/-text|text"|like the one in|\[\s*h[1-6]\s*\}/i.test(s) ? s : s
+			// a heading tag closed with the wrong bracket («[H2}»), typed in black, is the heading tag the writer meant
+			.replace(typo, (w, tag, words) => `\u{1f534}[RED TEXT] [${tag}] [/RED TEXT]\u{1f534}**${words}**`)
+			.replace(inline, "$1 **$2**")
+			.replace(label, "")
+			.replace(aside, (w, a) => `\u{1f534}[RED TEXT] ${a} [/RED TEXT]\u{1f534}`));
+		for (const b of blocks) {
+			if (typeof b.text === "string") b.text = fix(b.text);
+			if (b.kind === "table" && Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(fix) : r));
+		}
+	}
+
+	/** A DEVELOPER'S NOTE TYPED IN BLACK («<p style="color: red;">RED FLAG: …» pasted from another tool, or «[link audio]
+	 *  add a link to …») is read as the writer's red text, so it never prints as lesson text. Each data pattern captures
+	 *  the note; its HTML codes are taken out. Data red_runs.repair_missing_bracket.pasted_developer_notes; env
+	 *  PASTEDNOTE_OFF. */
+	static #pastedDevNotes(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "PASTEDNOTE_OFF"])) return;
+		const res = (c.patterns ?? []).map((p) => new RegExp(p, "giu"));
+		const clean = (s) => s.replace(/<[^>]*>/g, " ").replace(/&[a-z]+;/gi, " ").replace(/[\[\]]/g, " ").replace(/\s+/g, " ").trim();
+		const fix = (s) => (typeof s !== "string" ? s : res.reduce((t, re) => t.replace(re, (w, note) => `\u{1f534}[RED TEXT] ${clean(note)} [/RED TEXT]\u{1f534}`), s));
+		for (const b of blocks) {
+			if (typeof b.text === "string") b.text = fix(b.text);
+			if (b.kind === "table" && Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(fix) : r));
+		}
+	}
+
+	/** «[close alert box]» CLOSES THE BOX the writer opened above it: read as «[end alert]», so everything between the box's
+	 *  tag and it is the box's content. Only where such an opener stands within max_blocks before it. Data
+	 *  red_runs.repair_missing_bracket.close_box_ends; env CLOSEBOXEND_OFF. */
+	static #closeBoxEnds(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "CLOSEBOXEND_OFF"])) return;
+		const close = new RegExp("(\\u{1f534}\\[RED TEXT\\]\\s*)\\[\\s*close\\s+(?:the\\s+)?(?:" + c.kinds + ")\\s*(?:box)?\\s*\\](\\s*\\[\\/RED TEXT\\]\\u{1f534})", "iu");
+		const opener = new RegExp("\\u{1f534}\\[RED TEXT\\][^\\u{1f534}]*\\[\\s*(?:" + c.opener_kinds + ")", "iu");
+		for (let i = 0; i < blocks.length; i++) {
+			const b = blocks[i];
+			if (b.kind !== "para" || typeof b.text !== "string" || !close.test(b.text)) continue;
+			let open = false;
+			const inside = [];   // the lines between the box's tag and its close
+			for (let k = i - 1; k >= 0 && k >= i - (c.max_blocks ?? 25); k--) {
+				if (blocks[k].kind === "para") inside.push(k);
+				const t = String(blocks[k].text ?? "");
+				if (blocks[k].kind === "para" && close.test(t)) break;
+				if (blocks[k].kind === "para" && opener.test(t)) {
+					open = true;
+					// a picture request inside the box («[insert … avatar inside the alert box]») is a note, not a second box
+					if (c.inner_request) {
+						const req = new RegExp(c.inner_request, "giu");
+						for (const q of inside) if (q !== k) blocks[q].text = String(blocks[q].text ?? "").replace(req, "$1$2$3");
+					}
+					// the writer's «[alert box solid]» keeps its solid style
+					if (c.solid_opener) blocks[k].text = blocks[k].text.replace(new RegExp(c.solid_opener, "iu"), c.solid_tag);
+					break;
+				}
+			}
+			if (open) b.text = b.text.replace(close, "$1[end alert]$2");
 		}
 	}
 
@@ -2242,9 +2455,9 @@ class DocxExtractor {
 
 	/** A NOTE TYPED WHERE THE LESSON TITLE GOES («🔴[LESSON] (No LI and SC for this, it is just a landing page)🔴») is the
 	 *  writer's note, never the page title: it leaves the lesson tag as a red span of its own. Data
-	 *  red_runs.repair_missing_bracket.lesson_tag_note; env LESSONNOTE_OFF. */
+	 *  red_runs.repair_missing_bracket.lesson_tag_note; env LESSONTAGNOTE_OFF. */
 	static #splitLessonTagNote(blocks, c) {
-		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "LESSONNOTE_OFF"])) return;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "LESSONTAGNOTE_OFF"])) return;
 		const re = new RegExp("(\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*lesson\\s*\\d*\\s*\\]\\s*\\d*\\s*)(\\((?:" + c.note_pattern + ")[^()]*\\))\\s*(\\[\\/RED TEXT\\]\\u{1f534})", "giu");
 		const fix = (s) => (typeof s === "string" ? s.replace(re, (w, head, note, close) => `${head}${close}\u{1f534}[RED TEXT] ${note} ${close}`) : s);
 		for (const b of blocks) {
@@ -3662,8 +3875,17 @@ class DocxExtractor {
 							&& !(typeof process !== "undefined" && process.env && process.env[eb.env ?? "STYLEEDGEBR_OFF"]);
 						const bLead = ebOn && /^\s*\n/.test(blackText) && blackText.trim() ? "\n" : lead;
 						const bTail = ebOn && /\n\s*$/.test(blackText) && blackText.trim() ? "\n" : tail;
-						if (bold) blackText = `${bLead}${rules.formatting_markers.bold}${blackText.trim()}${rules.formatting_markers.bold}${bTail}`;
-						else if (italic) blackText = `${bLead}${rules.formatting_markers.italic}${blackText.trim()}${rules.formatting_markers.italic}${bTail}`;
+						// words both bold and italic keep both (formatting_markers.bold_italic; env BOLDITALIC_OFF)
+						const bi = rules.formatting_markers.bold_italic;
+						// not beside another styled run: their markers would run together
+						const _styledNext = !!pieces[i] && !pieces[i].red && (pieces[i].bold || pieces[i].italic) && !!String(pieces[i].text ?? "").trim();
+						if (bold && italic && bi && bi.enabled !== false && /[\p{L}\p{N}]/u.test(blackText) && !blackText.includes("*") && !_styledNext && !/\*\s*$/.test(out)
+							&& !(typeof process !== "undefined" && process.env && process.env[bi.env ?? "BOLDITALIC_OFF"])) {
+							const mk = rules.formatting_markers.italic + rules.formatting_markers.bold;
+							blackText = `${bLead}${mk}${blackText.trim()}${mk}${bTail}`;
+						}
+						else if (bold) blackText = `${bLead}${rules.formatting_markers.bold}${blackText.trim()}${rules.formatting_markers.bold}${bTail}`;
+						else if (italic)blackText = `${bLead}${rules.formatting_markers.italic}${blackText.trim()}${rules.formatting_markers.italic}${bTail}`;
 					}
 				}
 				out += blackText;

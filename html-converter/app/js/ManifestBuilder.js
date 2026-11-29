@@ -483,7 +483,23 @@ class ManifestBuilder {
 		// key — the parser's ✅ before each highlighted answer (the answer-mark side-channel; the red
 		// answer words already show in their own red markers here). Data
 		// interactive_placeholder.answer_key; env ANSWERKEY_OFF.
-		const ak = Utils.AnswerKeyConfig(DataService.Data.EmitTemplates.interactive_placeholder?.answer_key, b);
+		let ak = Utils.AnswerKeyConfig(DataService.Data.EmitTemplates.interactive_placeholder?.answer_key, b);
+		// A word-select table keeps the writer's ticks (the words to be picked are the answers) and each cell on its own
+		// row, a cell's own line breaks read as « / » (interactive_placeholder.handoff_table; env WSHANDOFF_OFF)
+		const ht = DataService.Data.EmitTemplates.interactive_placeholder?.handoff_table;
+		const htOn = !!ht && ht.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ht.env ?? "WSHANDOFF_OFF"])
+			&& [b.type, ...(b.extraTypes ?? [])].some((x) => (ht.types ?? []).includes(x));
+		if (htOn && !ak) ak = Utils.AnswerKeyConfig({ ...DataService.Data.EmitTemplates.interactive_placeholder.answer_key, types: ht.types }, b);
+		const tableRows = (blk) => {
+			const tm = DataService.Data.InputDocRules?.table_markers;
+			if (!htOn || blk.kind !== "table" || !Array.isArray(blk.rows) || !tm || !blk.rows.some((r) => r.some((c) => String(c).includes("\n")))) return null;
+			const src = ak ? this.#answerKeyRaw(blk, ak) : String(blk.text ?? "");
+			let marked = blk.rows;
+			if (ak && blk.cellMarks) marked = blk.rows.map((r, ri) => r.map((cell, ci) => { const mk = Utils.AnswerKeyMarks(ak, blk.cellMarks[ri]?.[ci]); return mk.length ? Utils.MarkAnswers(cell, mk, ak.glyph ?? "✅") : cell; }));
+			if (!src) return null;
+			const one = (c) => String(c).replace(/\s*\n\s*/g, ht.line_join ?? " · ");
+			return [tm.open, ...marked.map((cells) => `${tm.row_prefix}${cells.map(one).join(tm.column_separator)}`), tm.close].join("\n");
+		};
 		// The writer's hyperlinks ride in the block text in the KB 01C form (see #withLinkTargets).
 		// Data interactive_placeholder.manifest_link_targets; env HANDOFFLINK_OFF.
 		const ltc = DataService.Data.EmitTemplates.interactive_placeholder?.manifest_link_targets;
@@ -494,7 +510,7 @@ class ManifestBuilder {
 			if (blk) {
 				if (seen.has(blk)) continue;   // one line per source block, deduped
 				seen.add(blk);
-				push(this.#withLinkTargets(ak ? this.#answerKeyRaw(blk, ak) : (blk.text ?? ""), blk, lt));
+				push(this.#withLinkTargets(tableRows(blk) ?? (ak ? this.#answerKeyRaw(blk, ak) : (blk.text ?? "")), blk, lt));
 			} else {                            // synthetic member — no source block
 				push(m.type === "black" ? (m.text ?? "") : (m.blackAfter ?? ""));
 			}

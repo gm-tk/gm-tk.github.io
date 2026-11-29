@@ -246,6 +246,33 @@
 			"env": "INLINEBOLDTAG_OFF",
 			"pattern": "\\u{1f534}\\[RED TEXT\\](\\s*\\[\\s*body\\s*\\]\\s*)\\[\\s*bold\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}([^\\u{1f534}\\n]{1,120}?)\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*end\\s*bold\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}(\\s*[^\\n]{0,2})"
 		},
+		"inline_format_pairs": {
+			"_doc": "A «[bold] words [end bold]» or «[italics] words [end italics]» pair typed in the middle of a line formats the words where they stand and keeps the line whole. Env INLINEPAIR_OFF.",
+			"enabled": true,
+			"env": "INLINEPAIR_OFF",
+			"list_line_pattern": "^\\s*•",
+			"leave_after_pattern": "\\[\\s*click\\s*(?:and\\s*)?-?\\s*drop",
+			"leave_after_blocks": 8,
+			"pairs": [
+				{
+					"mark": "**",
+					"pattern": "\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*bold(?:\\s+text)?\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}([^\\u{1f534}\\n]{1,160}?)\\u{1f534}\\[RED TEXT\\](\\s*\\[\\s*(?:end\\s*bold|bold\\s*ends)\\s*\\]\\s*)\\[\\/RED TEXT\\]\\u{1f534}"
+				},
+				{
+					"mark": "*",
+					"pattern": "\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*italics?\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}([^\\u{1f534}\\n]{1,160}?)\\u{1f534}\\[RED TEXT\\](\\s*\\[\\s*(?:end\\s*italics?|italics?\\s*ends)\\s*\\]\\s*)\\[\\/RED TEXT\\]\\u{1f534}"
+				}
+			]
+		},
+		"spent_bullet_request": {
+			"_doc": "A bare «[bold]» or «[italics]» tag at the head of a bulleted line whose words are already formatted asks for nothing: it is dropped, so the line stays a list item. Env BULLETSPENT_OFF.",
+			"enabled": true,
+			"env": "BULLETSPENT_OFF",
+			"patterns": [
+				"^(\\s*(?:\\u2022\\s*)?)\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*bold\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*(?=\\*\\*)",
+				"^(\\s*(?:\\u2022\\s*)?)\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*italics?\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*(?=\\*(?!\\*))"
+			]
+		},
 		"plain_overview_tab_heading": {
 			"_doc": "An overview that types «Knowledge» and «Practices» as plain lines heads its two menu tabs with them. Env PLAINKPTAB_OFF.",
 			"enabled": true,
@@ -278,6 +305,16 @@
 				"enabled": true,
 				"read_as": {
 					"side alert": "Alert"
+				},
+				"side_read_as": {
+					"_doc": "A black «[Side Alert]» is the writer's side box: it is read as the right-hand box. Env BLACKSIDE_OFF.",
+					"enabled": true,
+					"env": "BLACKSIDE_OFF",
+					"trailing_end": "([.!?])\\s*\\[\\s*end\\s*\\]\\s*$",
+					"video_url": "^\\s*https?://(?:www\\.)?(?:youtube\\.com|youtu\\.be|vimeo\\.com)/\\S+\\s*$",
+					"tags": {
+						"side alert": "Alert RHS"
+					}
 				},
 				"end_before": "^\\s*https?://",
 				"end_tag": "End alert",
@@ -327,15 +364,58 @@
 				"enabled": true,
 				"env": "ALERTACTTAG_OFF"
 			},
+			"alert_activity_span": {
+				"_doc": "A «[Alert activity]» whose own words are a short title (no sentence stop) and whose next paragraph is «[body] …» is one box holding both, closed by the writer's «[Alert activity ends]» or after that body paragraph, inside the activity it sits in. Read only with alert_activity_tag on. Env ALERTACTSPAN_OFF.",
+				"enabled": true,
+				"env": "ALERTACTSPAN_OFF",
+				"title_max_words": 8
+			},
+			"quiz_tag_after_title": {
+				"_doc": "A quiz tag («[Multi choice quiz]», «[interactive: true/false]») typed above its own heading and intro is moved down to just before the first numbered question, so the quiz keeps its questions and the title stays on the page. Env QUIZTAGHEAD_OFF.",
+				"enabled": true,
+				"env": "QUIZTAGHEAD_OFF",
+				"tag_pattern": "^\\[[^\\]]*(?:quiz|multi\\s*choice|true\\s*(?:/|or)\\s*false)[^\\]]*\\]$",
+				"heading_pattern": "^\\[\\s*(?:h[1-6]|heading)",
+				"body_pattern": "^\\[\\s*body",
+				"question_pattern": "^1\\s*[.)]",
+				"max_lines": 6
+			},
+			"typed_colour_label": {
+				"_doc": "A colour label typed in black after the words it colours (=\"blue-text\") is never printed; after a heading tag typed mid-sentence the word stays in its sentence, bold. A title's developer aside «(like the one in module …)» becomes the writer's note. Env INKLABEL_OFF.",
+				"enabled": true,
+				"env": "INKLABEL_OFF",
+				"mid_sentence_pattern": "([\\p{L}\\p{N},.;:!?)])\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*h[1-6]\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*\\*{0,3}([^*\\n=\"“”]{1,60}?)\\*{0,3}\\s*=\\s*[\"“”](?:blue|red|green|purple|orange|pink|yellow)[- ]text[\"“”]",
+				"label_pattern": "\\s*=\\s*[\"“”](?:blue|red|green|purple|orange|pink|yellow)[- ]text[\"“”]",
+				"mistyped_heading_pattern": "^\\s*\\*{0,2}\\[\\s*(h[1-6])\\s*\\}\\s*([^\\n]+?)\\*{0,2}\\s*$",
+				"aside_pattern": "\\s*(?:\\u2705)?\\s*\\*?(\\(like the one in module [A-Z]{2,}\\d+\\))\\.?"
+			},
+			"pasted_developer_notes": {
+				"_doc": "A developer's note typed in black — a pasted «<p style=\"color: red;\">RED FLAG: …» code line, or «[link audio] add a link to …» — is the writer's note, never lesson text. Env PASTEDNOTE_OFF.",
+				"enabled": true,
+				"env": "PASTEDNOTE_OFF",
+				"patterns": [
+					"(<p\\s+style=\"color:\\s*red;?\"\\s*>\\s*RED\\s*FLAG[\\s\\S]*)$",
+					"(\\[\\s*link\\s+audio\\s*\\]\\s*add\\s+a\\s+link\\s+to\\s[^.\\n]*\\.)"
+				]
+			},
+			"close_box_ends": {
+				"_doc": "A writer's «[close alert box]» below an alert or important box it opened closes that box: it is read as «[end alert]». Env CLOSEBOXEND_OFF.",
+				"enabled": true,
+				"env": "CLOSEBOXEND_OFF",
+				"kinds": "alert|important",
+				"opener_kinds": "alert|important",
+				"max_blocks": 25,
+				"inner_request": "(\\u{1f534}\\[RED TEXT\\]\\s*)\\[\\s*((?:please\\s+)?insert\\b[^\\]]*\\balert\\s+box\\b[^\\]]*)\\](\\s*\\[\\/RED TEXT\\]\\u{1f534})"
+			},
 			"cell_bullet_body_tag": {
 				"_doc": "A [body] tag typed right after a bullet inside a table cell («• [Body] understand how prefixes change …», TRR203's overview) is spent: the list item is already body text, and the tag never prints. Env BULLETBODYTAG_OFF.",
 				"enabled": true,
 				"env": "BULLETBODYTAG_OFF"
 			},
 			"lesson_tag_note": {
-				"_doc": "A note typed where the lesson title goes («[LESSON] (No LI and SC for this, it is just a landing page)») is the writer's note, never the page title: it leaves the lesson tag as a red span of its own and the title is found the ordinary way. Only a bracketed note opening «No …», «This is …» or «Please …». Env LESSONNOTE_OFF.",
+				"_doc": "A note typed where the lesson title goes («[LESSON] (No LI and SC for this, it is just a landing page)») is the writer's note, never the page title: it leaves the lesson tag as a red span of its own and the title is found the ordinary way. Only a bracketed note opening «No …», «This is …» or «Please …». Env LESSONTAGNOTE_OFF.",
 				"enabled": true,
-				"env": "LESSONNOTE_OFF",
+				"env": "LESSONTAGNOTE_OFF",
 				"note_pattern": "no |this is |please "
 			},
 			"rollover_before_term": {
@@ -487,6 +567,11 @@
 		}
 	},
 	"formatting_markers": {
+		"bold_italic": {
+			"_doc": "A run that is both bold and italic is marked with both, so the page keeps both. Env BOLDITALIC_OFF.",
+			"enabled": true,
+			"env": "BOLDITALIC_OFF"
+		},
 		"bold": "**",
 		"italic": "*",
 		"bullet_prefix": "• ",
