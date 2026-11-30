@@ -18,6 +18,12 @@
 		"extension_rule": "New writer phrasing for an existing tag = append ONE alias here. New tag = add ONE entry here. Never a code change.",
 		"toggled_aliases": [
 			{
+				"_doc": "PICTURES AND CAPTIONS THE WRITER'S FILE SETS OUT AS SLIDES: the request «[insert images and captions side by side]» over a picture-and-caption table, in one module's four tables, is the slideshow the writer's slide tags ask for, so it opens the carousel (a developer hand-off box while that type is switched off). Applies to this exact wording only. Env SBSCAROUSEL_OFF restores the loose picture table.",
+				"tag": "carousel",
+				"aliases": ["insert images and captions side by side"],
+				"env": "SBSCAROUSEL_OFF"
+			},
+			{
 				"_doc": "THE TILE EXPANSION IS A LESSON. A writer who continues a lesson as tiles opens each with «[tile expansion for formal debate Lesson 4.1]» / «[tile expansion for persuasive speech Lesson 4.2]» and gives it its own «[Lesson Overview] We are learning: / I can:» block; «tile» is a shape alias, so the opener resolved to the shape sub-tag, the pages it opens were bare [end page] splits with no lesson of their own, and their learning block reached no menu. As a lesson alias the opener is the page boundary of lesson 4.1 / 4.2 (the number the writer typed), its block the lesson menu, its continuation pages the lesson's. Env TILELESSON_OFF restores the shape reading.",
 				"tag": "lesson",
 				"aliases": ["tile expansion"],

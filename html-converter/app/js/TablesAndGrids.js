@@ -399,6 +399,19 @@ class TablesAndGrids {
 	};
 
 	/**
+	 * The first cell of a video-and-reminder table: its lines before the [alert] tag as content, the rest inside the box
+	 * (member_rule.video_alert_table_terminates.grid).
+	 */
+	static #videoThenBox(cell, run, norm, links, va) {
+		const parts = this.cellParts(cell);
+		const at = parts.findIndex((p) => /^\[\s*alert\s*\]/i.test(p));
+		if (at < 0) return this.renderCellParts(cell, run, norm, links, null);
+		const render = (list) => (list.length ? this.renderCellParts(list.join(" / "), run, norm, links, null).filter(Boolean) : []);
+		const boxed = render([parts[at].replace(/^\[\s*alert\s*\]\s*/i, ""), ...parts.slice(at + 1)].filter((p) => p.trim()));
+		return [...render(parts.slice(0, at)), ...(boxed.length ? [va.box_open, ...boxed, va.box_close] : [])];
+	};
+
+	/**
 	 * LAYOUT-TABLE -> GRID. Some writer tables aren't really tabular DATA at
 	 * all — they're being used as a quick way to lay two or three things out
 	 * side by side (e.g. an image next to a paragraph, in a single-row
@@ -426,6 +439,8 @@ class TablesAndGrids {
 	 * table — layout or data — renders as a plain <table>).
 	 */
 	static layoutTableGrid(rows, run, insidePlaceholder, norm, links = null, block = null) {
+		// (a video-and-reminder table the scanner released: see member_rule.video_alert_table_terminates)
+
 		const cfg = DataService.Data.EmitTemplates.body_region?.layout_table_grid;
 		if (!cfg || cfg.enabled === false || insidePlaceholder || !rows?.length) return null;
 		if (typeof process !== "undefined" && process.env && process.env.LTABLE_OFF) return null;
@@ -466,9 +481,12 @@ class TablesAndGrids {
 			const cells = (r || []).map((c, ci) => ({ c, ci })).filter((x) => String(x.c ?? "").trim() !== "");
 			if (!cells.length) return;
 			const colClass = cfg.col_class_by_count?.[String(cells.length)] || cfg.col_class_default;
+			const va = block?._videoAlertGrid ?? null;
 			const cols = cells.map(({ c, ci }) => {
-				const inner = this.renderCellParts(c, run, norm, links, this.gridCellNumbered(block, rows, ri, ci)).filter(Boolean);
-				return `${cfg.col_open.replace("{colClass}", colClass)}\n${inner.join("\n")}\n${cfg.col_close}`;
+				const inner = (va && ci === 0
+					? this.#videoThenBox(c, run, norm, links, va)
+					: this.renderCellParts(c, run, norm, links, this.gridCellNumbered(block, rows, ri, ci))).filter(Boolean);
+				return `${cfg.col_open.replace("{colClass}", va?.col_classes?.[ci] ?? colClass)}\n${inner.join("\n")}\n${cfg.col_close}`;
 			});
 			out.push(`${cfg.row_open}\n${cols.join("\n")}\n${cfg.row_close}`);
 		});

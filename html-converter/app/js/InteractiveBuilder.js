@@ -6876,8 +6876,23 @@ class InteractiveBuilder {
 			if (re.test(String(bundle.modifier ?? ""))) return null;
 		}
 		const narrow = this.#speechBubble({ bundle, tpl, renderInline, run });
-		if (narrow) return narrow;
-		return this.#speechBubbleRich({ bundle, tpl, renderInline, run });
+		return this.#bubblePlainParagraphs(this.#bubbleLineBreaks(narrow || this.#speechBubbleRich({ bundle, tpl, renderInline, run }), tpl), tpl);
+	}
+
+	// italics over a whole bubble paragraph are the writer's way of marking speech; published bubbles are plain
+	// (speechBubble.whole_italic; env SBITALIC_OFF). Italics on part of a paragraph stay.
+	static #bubblePlainParagraphs(html, tpl) {
+		const c = tpl.whole_italic ?? tpl.speechBubble?.whole_italic ?? tpl.interactive_builders?.speechBubble?.whole_italic;
+		if (!html || !c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "SBITALIC_OFF"])) return html;
+		return html.replace(/<p><i>((?:(?!<\/?i>|<\/p>)[\s\S])*)<\/i><\/p>/g, "<p>$1</p>");
+	}
+
+	// a table cell's line break reaches a bubble as « / »: after a finished sentence or a bold or italic run it is a line
+	// break again, as the developer writes it (speechBubble.line_slash; env SBSLASH_OFF)
+	static #bubbleLineBreaks(html, tpl) {
+		const c = tpl.line_slash ?? tpl.speechBubble?.line_slash ?? tpl.interactive_builders?.speechBubble?.line_slash;
+		if (!html || !c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "SBSLASH_OFF"])) return html;
+		return html.replace(/<p>(?:(?!<\/p>)[\s\S])*<\/p>/g, (p) => p.replace(new RegExp(c.pattern, "g"), c.form));
 	}
 
 	/**
@@ -17253,8 +17268,20 @@ class InteractiveBuilder {
 		if (!cfg || cfg.enabled === false) return null;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "SELBOXLIST_OFF"]) return null;
 		const inline = renderInline ?? ((s) => s);
-		const bullet = new RegExp(cfg.bullet_pattern ?? "^\\s*[•●▪‣◦]\\s*");
+		// two more writer forms (list.forms; env SELBOXFORMS_OFF): lines that open with a drawn tick box, and a «[checkbox]»
+		// tag typed before each statement
+		const forms = cfg.forms && cfg.forms.enabled !== false
+			&& !(typeof process !== "undefined" && process.env && process.env[cfg.forms.env ?? "SELBOXFORMS_OFF"]) ? cfg.forms : null;
+		// a list whose lines carry the writer's correct-answer ticks is a marked quiz: its ticks stay with it on the hand-off page
+		if (forms?.answer_mark_pattern) {
+			const mark = new RegExp(forms.answer_mark_pattern, "u");
+			if ((bundle?.memberItems ?? []).some((m) => m && mark.test(`${m.text ?? ""} ${m.blackAfter ?? ""}`))) return null;
+		}
+		const bullet = new RegExp((forms && forms.tick_bullet_pattern) || cfg.bullet_pattern || "^\\s*[•●▪‣◦]\\s*");
 		const quiz = new RegExp(cfg.quiz_opener_pattern ?? "auto\\s*-?\\s*check|correct|answer|mark", "i");
+		const repeated = !!forms && forms.repeated_opener === true
+			&& (bundle?.memberItems ?? []).filter((m) => m && m.type === "tag" && (cfg.opener_tags ?? ["checklist"]).includes(m.parse?.primary?.tag ?? "")
+				&& this.#cellText(m.blackAfter ?? "").trim()).length >= (cfg.min_items ?? 2);
 		const openers = cfg.opener_tags ?? ["checklist"];
 		const media = cfg.media_tags ?? ["image", "video", "audio"];
 		const lead = [], items = [];
@@ -17267,7 +17294,13 @@ class InteractiveBuilder {
 					if (quiz.test(String(m.text ?? ""))) return null;
 					opened = true;
 					const own = this.#cellText(m.blackAfter ?? "").replace(/\*\*\s*\*\*/g, "").trim();
-					if (own && /[\p{L}\p{N}]/u.test(own)) lead.push(own);
+					if (own && /[\p{L}\p{N}]/u.test(own)) (repeated ? items : lead).push(repeated ? own.replace(bullet, "").trim() : own);
+					continue;
+				}
+				if (repeated && opened && tag && openers.includes(tag)) {
+					if (quiz.test(String(m.text ?? ""))) return null;
+					const own = this.#cellText(m.blackAfter ?? "").replace(/\*\*\s*\*\*/g, "").trim();
+					if (own) items.push(own.replace(bullet, "").trim());
 					continue;
 				}
 				if (tag && media.includes(tag)) continue;                 // left to the members rule

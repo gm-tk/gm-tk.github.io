@@ -173,7 +173,13 @@ class SkeletonBuilder {
 			&& !(typeof process !== "undefined" && process.env && process.env.LANGCOMBO_OFF);
 		if (coOn) {
 			const codeStr = String(run.moduleCode || "");
-			const coVal = coCfg.value ?? "combo";
+			// the Level 1 Languages modules take the NCEA theme: the combo rule covers Phases 1 to 4 only
+			// (cohort_overrides.level_one; env LEVELONENCEA_OFF)
+			const l1 = coCfg.level_one;
+			const l1On = !!l1 && l1.enabled !== false
+				&& !(typeof process !== "undefined" && process.env && process.env[l1.env ?? "LEVELONENCEA_OFF"])
+				&& new RegExp(l1.code_pattern).test(codeStr);
+			const coVal = l1On ? l1.value : (coCfg.value ?? "combo");
 			if ((coCfg.prefixes ?? []).some((p) => codeStr.startsWith(p))
 				&& coVal !== phaseForAttr) {
 				if (!run._tppNoted) {
@@ -287,7 +293,7 @@ class SkeletonBuilder {
 
 		const head = Utils.FillTemplate(tpl.skeleton.head, {
 			title: Utils.EscapeHtml(title),
-			idocScript: run.stickyNavGlossary ? `${tpl.skeleton.sticky_nav_glossary.head_html}\n${idocScript}` : idocScript,
+			idocScript: run.stickyNavGlossary || run.stickyNavAsked?.length ? `${tpl.skeleton.sticky_nav_glossary.head_html}\n${idocScript}` : idocScript,
 		});
 
 		// ---- header -----------------------------------------------------------
@@ -888,8 +894,19 @@ class SkeletonBuilder {
 		const tts = tpl.header.title_trailing_stop;
 		const ttsOn = !!tts && tts.enabled !== false
 			&& !(typeof process !== "undefined" && process.env && process.env[tts.env ?? "TITLESTOP_OFF"]);
+		// a lesson's own number typed in front of its title is already in the page's number chip (header.title_lead_label;
+		// env TITLELEAD_OFF)
+		const tll = tpl.header.title_lead_label;
+		const tllOn = !!tll && tll.enabled !== false && pageType !== "overview"
+			&& !(typeof process !== "undefined" && process.env && process.env[tll.env ?? "TITLELEAD_OFF"]);
 		for (const t0 of phTail.titles) {
-			const t = ttsOn ? String(t0).replace(new RegExp(tts.pattern), "") : t0;
+			const t1 = ttsOn ? String(t0).replace(new RegExp(tts.pattern), "") : t0;
+			const t2 = tllOn ? String(t1).replace(new RegExp(tll.pattern, "i"), "") : t1;
+			// the same number typed with a colon («1.2: Common types …») (header.title_lead_label.colon; env TITLENUMCOLON_OFF)
+			const tlc = tll?.colon;
+			const t = tlc && tlc.enabled !== false && pageType !== "overview"
+				&& !(typeof process !== "undefined" && process.env && process.env[tlc.env ?? "TITLENUMCOLON_OFF"])
+				? String(t2).replace(new RegExp(tlc.pattern), "") : t2;
 			if (pairCapsSet && t !== t0 && pairCapsSet.has(t0)) pairCapsSet.add(t);
 			if (firstTitle && pageType === "overview" && content.titleBar?.phonicsLead
 				&& tpl.header.title_h1_phonics) {

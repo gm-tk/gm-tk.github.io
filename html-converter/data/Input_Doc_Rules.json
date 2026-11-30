@@ -442,6 +442,28 @@
 				"env": "HEADLABEL_OFF",
 				"label_pattern": "\\([^()\\[\\]]{1,30}\\)"
 			},
+			"red_button_name": {
+				"_doc": "A button's name typed in red brackets inside a sentence, before the word «button», is part of the sentence and keeps its words. Env REDBTNWORDS_OFF.",
+				"enabled": true,
+				"env": "REDBTNWORDS_OFF",
+				"pattern": "\\u{1f534}\\[RED TEXT\\]\\s*\\((Go to [^()\\[\\]]+)\\)\\s*\\[/RED TEXT\\]\\u{1f534}\\s*(?=button\\b)"
+			},
+			"link_echo_tag": {
+				"_doc": "A RED «[URL: x]» THAT ONLY REPEATS THE HYPERLINK ON THE SENTENCE'S OWN WORDS, with the sentence going on after it, is not a link element: it is dropped so the sentence stays one paragraph. Env URLECHO_OFF.",
+				"enabled": true,
+				"env": "URLECHO_OFF",
+				"tag_pattern": "\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*url:\\s*([^\\]\\s]+)\\s*\\]\\s*\\[/RED TEXT\\]\\u{1f534}\\s*"
+			},
+			"hover_marker_word_definition": {
+				"_doc": "THE MARKER, THE WORD, THEN THE DEFINITION IN RED BRACKETS: «[Mouseover definition] sprite [A picture that moves around the screen.]» is the hover word with its pop-up, never a split sentence and a picture request. The definition's brackets may sit inside one red run or around black words. Env MOUSEOVERDEF_OFF.",
+				"enabled": true,
+				"env": "MOUSEOVERDEF_OFF",
+				"marker_hint": "mouse\\s*-?\\s*over definition",
+				"patterns": [
+					"\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*mouse\\s*-?\\s*over definition\\s*\\]\\s*\\[/RED TEXT\\]\\u{1f534}\\s*([^\\u{1f534}\\[\\]]{1,60}?)\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*\\[/RED TEXT\\]\\u{1f534}\\s*([^\\u{1f534}]{3,250}?)\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\]\\s*\\[/RED TEXT\\]\\u{1f534}",
+					"\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*mouse\\s*-?\\s*over definition\\s*\\]\\s*\\[/RED TEXT\\]\\u{1f534}\\s*([^\\u{1f534}\\[\\]]{1,60}?)\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*([^\\]\\u{1f534}]{3,250}?)\\s*\\]\\s*\\[/RED TEXT\\]\\u{1f534}"
+				]
+			},
 			"bracketless_request": {
 				"_doc": "A WIDGET REQUEST TYPED WITH NO BRACKETS AT ALL. A writer may type a request in red and forget both brackets («Embed interactive true/False quiz», GEO1005 3.0), so no reader sees a tag: the request ships as a red note and the widget's own lines — a true/false quiz's questions with their answer letters — print as page text. A paragraph that opens with a red span holding no bracket, of at most max_words words, which reads as a request of one of the listed directives, gets its brackets back. Env BRACKETLESSREQ_OFF. A request opens with a request verb or the widget's own name; a note about a widget already open does not.",
 				"enabled": true,

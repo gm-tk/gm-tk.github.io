@@ -719,7 +719,8 @@ class MediaBuilder {
 				// frame shell (elements.video_login_wall and its document_hosts; env VIDLOGINWALL_OFF / VIDLOGINWALLDOC_OFF)
 				const lw = tpl.elements.video_login_wall;
 				out.push(this.MediaListRowFlag(it, run, url, undefined, this.#loginWall(url).flag ?? lw.flag));
-				out.push(lw.shell ?? '<div class="videoSection ratio ratio-16x9">\n<iframe></iframe>\n</div>');
+				const shell = lw.shell ?? '<div class="videoSection ratio ratio-16x9">\n<iframe></iframe>\n</div>';
+				out.push(this.#loginWall(url).icon ? this.#applyVideoIcon(shell, run) : shell);
 				builtVideoEmbed = true;   // the line's own words (the video's name, its link) are the flag's; the shell stands for the frame
 			} else if (url) {
 				out.push(this.#applyVideoIcon(Utils.FillTemplate(tpl.video.generic_iframe, { url: Utils.EscapeHtml(url) }), run));
@@ -1453,6 +1454,15 @@ class MediaBuilder {
 		if (d && d.enabled !== false && d.host_pattern
 			&& !(typeof process !== "undefined" && process.env && process.env[d.env ?? "VIDLOGINWALLDOC_OFF"])
 			&& new RegExp(d.host_pattern, "i").test(u)) return d;
+		// an address that is no video player or video file is an ordinary web page: the same empty frame and a note naming
+		// it (video_login_wall.web_pages; env VIDWEBPAGE_OFF)
+		const w = c.web_pages;
+		if (w && w.enabled !== false && w.player_pattern && /^https?:\/\//i.test(u)
+			&& !(typeof process !== "undefined" && process.env && process.env[w.env ?? "VIDWEBPAGE_OFF"])
+			&& !new RegExp(w.player_pattern, "i").test(u)) {
+			const t = w.tiktok;
+			return t && new RegExp(t.host_pattern, "i").test(u) ? t : w;
+		}
 		return null;
 	}
 

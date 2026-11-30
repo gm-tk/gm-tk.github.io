@@ -473,12 +473,31 @@ class BilingualBuilder {
 		if (!rows.length || !Array.isArray(rows[0]) || rows[0].length < 2) return null;
 		const re = new RegExp(lcfg.pattern || "\\[\\s*h2\\s*\\]\\s*(?:lesson|hei\\s*mahi|ngohe)\\s+(\\d+)", "i");
 		const strip = (s) => String(s ?? "").replace(/🔴|\[\/?RED TEXT\]/g, "").replace(/\*/g, "");
-		const start = this.bilingualHeader(block) ? 1 : 0;
+		const start = this.lessonRowIndex(block);
 		for (const c of (rows[start] || [])) {
 			const m = strip(c).match(re);
 			if (m) return parseInt(m[1], 10);
 		}
 		return null;
+	};
+
+	/**
+	 * The row of a lesson table that carries the lesson heading: the first content row, or the one after the writer's
+	 * course-code row (data section_grouping.lesson_heading.after_code_row; env LESSONCODEROW_OFF).
+	 *
+	 * @param {Object} block - a table block
+	 * @returns {number} the row index to read the lesson heading from
+	 */
+	static lessonRowIndex(block) {
+		const start = this.bilingualHeader(block) ? 1 : 0;
+		const c = DataService.Data.EmitTemplates.elements?.dual_language?.section_grouping?.lesson_heading?.after_code_row;
+		if (!c || c.enabled === false
+			|| (typeof process !== "undefined" && process.env && process.env[c.env ?? "LESSONCODEROW_OFF"])) return start;
+		const rows = block?.rows ?? [];
+		const cells = Array.isArray(rows[start]) ? rows[start] : [];
+		const strip = (s) => String(s ?? "").replace(/🔴|\[\/?RED TEXT\]/g, "").replace(/\*/g, "");
+		const re = new RegExp(c.code_cell_pattern, "i");
+		return cells.length >= 2 && rows.length > start + 1 && cells.slice(0, 2).every((x) => re.test(strip(x))) ? start + 1 : start;
 	};
 
 	/**
@@ -628,7 +647,7 @@ class BilingualBuilder {
 		// itself is gathered starting from the row AFTER the title row (openerFromRow).
 		let titleHtml = "", openerFromRow;
 		if (openedByLesson) {
-			const tstart = this.bilingualHeader(it0.block) ? 1 : 0;
+			const tstart = this.lessonRowIndex(it0.block);
 			titleHtml = this.bilingualLessonTitleHtml(it0.block, tstart, run, norm);
 			openerFromRow = tstart + 1;
 		}

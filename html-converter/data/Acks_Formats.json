@@ -79,6 +79,23 @@
   "adapted_keywords": ["adapted", "edited", "modified", "cropped and edited"]
  },
 
+ "drawing_from_address": {
+  "_doc": "A stock library's address under /image-vector/ or /image-illustration/ is a drawing, credited «Illustration» even when the Media List calls it a photo or image. Env STOCKDRAWING_OFF.",
+  "enabled": true,
+  "env": "STOCKDRAWING_OFF",
+  "from": "Photo",
+  "to": "Illustration",
+  "url_pattern": "shutterstock\\.com/(?:[a-z-]+/)?(?:image-vector|image-illustration|illustration-vector)/"
+ },
+
+ "empty_lead": {
+  "_doc": "A Media List row with neither a kind nor a title is a visible to-do naming the missing title, never a credit that opens with «: ,». Env EMPTYACKLEAD_OFF.",
+  "enabled": true,
+  "env": "EMPTYACKLEAD_OFF",
+  "pattern": "^<p>: , (?:, )?",
+  "form": "<p class=\"ackTodo\">❗ Image: [TITLE REQUIRED], "
+ },
+
  "type_prefix_map": {
   "photo": "Photo", "photograph": "Photo", "image": "Photo", "stock photo": "Photo",
   "illustration": "Illustration", "vector": "Illustration", "stock illustration": "Illustration",

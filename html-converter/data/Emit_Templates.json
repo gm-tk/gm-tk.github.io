@@ -930,6 +930,12 @@
 						"_doc": "KB 07D's MTK lesson skeleton (`<h2 reo>{MAORI_LESSON_HEADING}</h2>`) and the gold put bilingual lesson titles at h2. bilingualLessonTitleHtml forces title_level, but ContentConverter.#relevelHeadings would otherwise rank the title as the page's shallowest free heading and map it to h3. So the title's tags carry the transient writer-digit marker data-wd=title_level; the re-level pass pins it (and still counts it in the rank pool — the page's other headings keep their levels) and strips the marker. Env LESSONPIN_OFF turns the pin off."
 					},
 					"pattern": "\\[\\s*h2\\s*\\]\\s*(?:lesson|hei\\s*mahi|ngohe)\\s+(\\d+)",
+					"after_code_row": {
+						"enabled": true,
+						"env": "LESSONCODEROW_OFF",
+						"code_cell_pattern": "^\\s*(?:\\[\\s*h1\\s*\\])?\\s*[A-Z]{2,6}\\d{3}\\s*$",
+						"_doc": "The lesson table opened by the writer's course-code row («[H1] TRR900» in both columns): the lesson heading sits on the next row, so that row opens the lesson (the code row is a heading the page never prints). Env LESSONCODEROW_OFF restores the first-row-only reading."
+					},
 					"_note_lesson_form": "Extends the section box to the `[H2] Lesson N` lesson form (the TRR108/114/203/301 family). The section box (`_note_section_nesting`) groups a `[H1] N.M` decimal section; `ContentConverter.#bilingualSection` ALSO opens on a `[H2] (Lesson|Hei Mahi|Ngohe) N` first-content-row table (via `#bilingualLessonNum`, this pattern) when there is no `[H1] N.M`, with TWO differences: (1) the lesson TITLE renders as a BARE `row>col-md-8><h2 reo/eng>` OUTSIDE the box (the human keeps the lesson title at h2, ungrouped), and the activity content gathers into the box from the row AFTER the title; (2) the box `number=` is RESEQUENCED to `{lessonNum}{letter}` with the letter A,B,C,D assigned sequentially within each lesson — the human DISCARDS the writer's irregular letters (TRR203 WT 1A/1E/1H -> human 1A/1B/1C). Everything else is shared: the gather stops at the next `[H2] Lesson N` (a new activity) AND at `#isCalloutTable`, so the `[Alert]`/`Finished` tail falls OUTSIDE the box (the human never puts those alerts inside a box); SELECTIVE boxing keeps a shell lesson with no widget (TRR107) as a bare col-md-8. Disjoint from the `[H1] N.M` family by the marker + reoMode-gated, so standard modules are unaffected. env REOLESSON_OFF (independent of REONEST_OFF). The later 'dipthong-tail' pages of TRR114 / TRR107 ('Oro tōpū', 'Kete Kupu', 'Silly Sentences') are developer-authored shells with no WT source (spec §7), so they are not generated (Framework C)."
 				},
 				"section_id_number": {
@@ -2229,10 +2235,33 @@
 			],
 			"_doc": "THE BARE URL AS A HEADING: the bare-URL passes (bare_stock_url_image, bare_video_url_embed, bare_link_url_note) read a block whose whole content is one URL; with this flag they read a HEADING of these tags the same way as the <p> form. A heading whose whole text is a URL (D2L pages, iStock pictures, a YouTube link, Google docs — reached via a merged-item line, an [activity N image] co-tag whose title is the URL, a heading co-tag on an [Image], an instruction naming a heading) is never shown as a heading in the human build. Env HEADURL_OFF (the three passes read <p> only)."
 		},
+		"table_cell_italic": {
+			"_doc": "Italics over the whole of a table cell are dropped, as published tables have it. Italics on part of a cell stay. Env CELLITALWHOLE_OFF.",
+			"enabled": true,
+			"env": "CELLITALWHOLE_OFF"
+		},
+		"table_cell_bold": {
+			"_doc": "Bold over the whole of a table cell is dropped in every row below the first and every column after the first, as published tables have it. The first column's bold labels and the heading row stay. Env CELLBOLDWHOLE_OFF.",
+			"enabled": false,
+			"env": "CELLBOLDWHOLE_OFF"
+		},
+		"heading_question_split": {
+			"_doc": "A heading that is a question followed by an instruction to the learner («… reliable? Flip the cards to find out.») is the question as the heading and the instruction as a paragraph, as published pages have it. Env HDGQSPLIT_OFF.",
+			"enabled": true,
+			"env": "HDGQSPLIT_OFF",
+			"pattern": "([ \\t]*)<(h[2-6])(\\b[^>]*)>([^<.?!]+\\?)\\s+((?:Read|Flip|Click|Watch|Listen|Look|Drag|Select|Choose|Explore|Find out|Complete|Match|Use)\\b[^<]*[.!])\\s*</\\2>"
+		},
 		"redundant_bold": {
 			"_doc": "THE REDUNDANT BOLD IN A HEADER CELL OR HEADING. A header cell and a heading already render bold; the writer's bold over the WHOLE text (`<th><b>Livestock Group</b></th>`, `<h4><b>Rumen</b></h4>`) is redundant, and the human build almost always renders these plain (the few exceptions — some MXFU / JPFUN header cells, some TRR headings — have no derivable signal). An element of a listed tag whose whole content (whitespace aside) is ONE bare <b> run loses the <b>; the words stay. A partly-bold cell or heading is untouched. Env REDUNDANTBOLD_OFF.",
 			"enabled": true,
 			"env": "REDUNDANTBOLD_OFF",
+			"heading_part": {
+				"_doc": "A writer's bold on part of a heading is dropped, as published headings have it. Kept: a lead label ending in a colon, a single studied word in lower case, and every heading of a two-language page. Env HDGPARTBOLD_OFF.",
+				"enabled": true,
+				"env": "HDGPARTBOLD_OFF",
+				"keep_bold_pattern": "^[\\p{Ll}'’-]+$|:$",
+				"two_language_pattern": "<(?:p|h[1-6])\\s+(?:reo|eng)\\b"
+			},
 			"tags": [
 				"th",
 				"h1",
@@ -2386,6 +2415,12 @@
 			"_doc": "THE BARE VIDEO URL IS THE EMBED — KB 01E ([video] → videoSection). A body paragraph whose whole content is one YouTube / Vimeo URL is embedded by the human build (the same reading as external_link_video_embed's seam A for a url-only [link] line). Outside the un-built hand-off boxes the paragraph becomes video.youtube (the group's host convention) or video.generic_iframe (Vimeo's player URL); the page's icon pass adds `icon`; when the page already embeds that video the line is dropped. Env VIDEOURLEMBED_OFF.",
 			"enabled": true,
 			"env": "VIDEOURLEMBED_OFF",
+			"www_host": {
+				"_doc": "A video address typed from «www.» with no «https://» is the same bare video address and is embedded. Env VIDWWW_OFF.",
+				"enabled": true,
+				"env": "VIDWWW_OFF",
+				"pattern": "www\\.(?:youtube\\.com|youtu\\.be|vimeo\\.com)\\/[^\\s<\"]+"
+			},
 			"host_pattern": "youtube\\.com/(?:watch\\?|shorts/|embed/|live/)|youtu\\.be/|vimeo\\.com/(?:video/)?\\d"
 		},
 		"bare_url_link": {
@@ -2894,6 +2929,19 @@
 			"host_pattern": "sharepoint\\.com/(?::v:|[^\"'\\s]*stream\\.aspx)",
 			"flag": "{label} — the video's address is on a login wall the page cannot embed; re-host it: {url}",
 			"shell": "<div class=\"videoSection ratio ratio-16x9\">\n<iframe></iframe>\n</div>",
+			"web_pages": {
+				"_doc": "A VIDEO ADDRESS THAT IS NOT A VIDEO PLAYER. An address that is neither a YouTube or Vimeo player nor a video file (a news, library or museum web page) cannot play in a frame: the page gets the empty video frame and a note asking the developer to find a playable copy. Env VIDWEBPAGE_OFF.",
+				"enabled": true,
+				"env": "VIDWEBPAGE_OFF",
+				"icon": true,
+				"player_pattern": "youtube(?:-nocookie)?\\.com|youtu\\.be/|vimeo\\.com|\\.(?:mp4|webm|mov|m4v|ogv|m3u8)(?:$|[?#])|/embed\\b|\\bplayer\\.|loom\\.com|edpuzzle\\.com|sharepoint\\.com",
+				"flag": "{label} — this address is a web page, not a video player — find a playable copy and embed it here: {url}",
+				"tiktok": {
+					"icon": true,
+					"host_pattern": "tiktok\\.com",
+					"flag": "{label} — TikTok embeds are no longer allowed — find a playable copy and embed it here: {url}"
+				}
+			},
 			"document_hosts": {
 				"enabled": true,
 				"env": "VIDLOGINWALLDOC_OFF",
@@ -3668,6 +3716,13 @@
 				"min_words": 5,
 				"end_pattern": "(?<!\\.)\\.[\"”’')]*$"
 			},
+			"colon": {
+				"_doc": "An opening line of four or more words ending in a colon is the activity's instruction, not its title: it stays a paragraph under the box's title. Shorter labels («Activity instructions:») stay headings. Env COLONLEAD_OFF.",
+				"enabled": true,
+				"env": "COLONLEAD_OFF",
+				"min_words": 4,
+				"end_pattern": ":[\"”’')]*$"
+			},
 			"min_words": 13,
 			"end_pattern": "[.?!:][\"”’')]*$",
 			"flag": "This activity has no title in the Writers Template: its first line is a sentence, so it stays a paragraph. Ask the writer for the title, or use the matching journal task's title.",
@@ -4235,6 +4290,12 @@
 		"button_download": {
 			"enabled": true,
 			"word_download": {
+				"file_tail": {
+					"_doc": "«Download <words> – <the linked file's name>» keeps the writer's words and loses the file name, which opens with a module code. Env BTNFILETAIL_OFF.",
+					"enabled": true,
+					"env": "BTNFILETAIL_OFF",
+					"pattern": "^([Dd]ownload\\s+\\S.*?\\S)(?:\\s+[–—-]\\s+[A-Z]{3,5}\\d{3,4}\\b.*|(?<=Task)\\s+[A-Z]{3,5}\\d{3,4}\\s+Lesson\\b.*)$"
+				},
 				"_doc": "A «Download …» button whose link is a document is coded as the download button, as published pages code it; a label that only repeats the worksheet's file name reads «Download journal». Env DLWORDBTN_OFF.",
 				"enabled": true,
 				"env": "DLWORDBTN_OFF",
@@ -4972,6 +5033,11 @@
 				"box_class_mark": "<div class=\"activity\""
 			},
 			"button_html": "<a href=\"#\" target=\"_blank\"><div class=\"button\">Go to quiz</div></a>",
+			"flush_at_page_end": {
+				"enabled": true,
+				"env": "QUIZPAGEEND_OFF",
+				"_doc": "A quiz marker that is the last item on its page must still print its 'Go to quiz' shell: the quiz-content omit holds the marker back until the quiz content ends, and the page end is such an end. Env QUIZPAGEEND_OFF restores the old silent loss."
+			},
 			"todo_note": "Create this quiz in MTK and wire the button's D2L quicklink (the href is intentionally blank). Writer's quiz spec: {spec}",
 			"button_label_pattern": "^(go to (the )?quiz|quiz)[.!]?$",
 			"marker_span_pattern": "^\\[?\\s*go to (the )?quiz\\s*\\]?\\s*(\\[?\\s*triggers? engagement\\s*\\.?\\s*\\]?)?$",
@@ -5749,6 +5815,18 @@
 			}
 		},
 		"speechBubble": {
+			"whole_italic": {
+				"_doc": "Italics over a whole bubble paragraph are dropped, as published bubbles have it. Italics on part of a paragraph stay. Env SBITALIC_OFF.",
+				"enabled": true,
+				"env": "SBITALIC_OFF"
+			},
+			"line_slash": {
+				"_doc": "A line break typed inside a table cell's bubble reaches the page as « / ». After a finished sentence, a bold run or an italic run, or before one, it is a line break again. A slash between two plain words stays as typed. Env SBSLASH_OFF.",
+				"enabled": true,
+				"env": "SBSLASH_OFF",
+				"pattern": "(?:(?<=[.?!”\"]|</b>|</i>) / | / (?=<(?:b|i)>))",
+				"form": "<br>"
+			},
 			"activity_request": {
 				"_doc": "A speech-bubble request whose own words ask the answers to be mixed up is an activity, not the standard speech bubble: it goes to the developer hand-off page with a placeholder on the lesson page. Env SBACTIVITY_OFF.",
 				"enabled": true,
@@ -7212,6 +7290,14 @@
 				"table_rows": { "enabled": true, "env": "SELBOXTABLE_OFF", "_doc": "The same checklist typed in a one-column table, one statement to a row (bulleted or not): every row is a tick item. Env SELBOXTABLE_OFF leaves the placeholder." },
 				"opener_tags": ["checklist"],
 				"media_tags": ["image", "video", "audio"],
+				"forms": {
+					"_doc": "TWO MORE WRITER FORMS OF THE SAME CHECKLIST: lines opening with a drawn tick box («☐ I used an adverbial phrase»), and a «[checkbox]» tag typed before each statement. Env SELBOXFORMS_OFF.",
+					"enabled": false,
+					"env": "SELBOXFORMS_OFF",
+					"tick_bullet_pattern": "^\\s*[•●▪‣◦☐❑□]\\s*",
+					"repeated_opener": false,
+					"answer_mark_pattern": "✅"
+				},
 				"bullet_pattern": "^\\s*[•●▪‣◦]\\s*",
 				"quiz_opener_pattern": "auto\\s*-?\\s*check|correct|answer|mark",
 				"min_items": 2,
@@ -7815,6 +7901,13 @@
 				"_doc": "THE LANGUAGES COMBO RULE (Change Ledger CL-0033): every page of a Languages-cohort module ships template=\"combo\" on <html> (the sub-type still comes from the <body> class). The prefixes are doc-14 §14.1's six languages × FUN + non-FUN code forms (data/Subject_Global_Parameters.json family '14.1 Languages P1-4' scope.cohort_prefixes — listed here VERBATIM so the engine never reads SGP at runtime; SGP stays inert, master_enabled:false), plus the code forms actually in circulation, CHFUN and JPNFUN (the Languages Audiovisual Package; JPNFUN05 is the designer's language-05 structural reference); doc-14's draft spellings CHIFUN/JAPFUN stay in the list for safety, and the list stays EXPLICIT full prefixes (no 2-letter shortenings). UNCONDITIONAL within the cohort: outranks sibling inheritance AND the by_level_digit preset (preserve_values does not apply — absolute-override semantics); applied AFTER prefix_overrides (no key overlap exists; no non-Languages code starts CHI/FRE/SAM/GER/JAP/SPA). Kept SEPARATE from prefix_overrides so each fix reverses independently (§2): LANGCOMBO_OFF turns off Languages alone, TPLPREFIX_OFF turns off BLL2 alone. Without it a new Languages code would ship an EMPTY attribute (no registry row, no sibling). Env LANGCOMBO_OFF.",
 				"enabled": true,
 				"value": "combo",
+				"level_one": {
+					"_doc": "NCEA Level 1 Languages modules (the language's letters and four digits) take the NCEA colour theme: the knowledge base scopes the combo rule to Phases 1 to 4. Env LEVELONENCEA_OFF.",
+					"enabled": true,
+					"env": "LEVELONENCEA_OFF",
+					"code_pattern": "^(?:CHI|GER|JPN|SAM|SPA)\\d{4}$",
+					"value": "NCEA"
+				},
 				"prefixes": [
 					"CHIFUN",
 					"FREFUN",
@@ -7847,6 +7940,19 @@
 			"stickyNav.js",
 			"embedded_css/inline style blocks"
 		],
+		"sticky_nav_asked": {
+			"_doc": "THE FLOATING MENU WHERE THE WRITER ASKS (KB 05A and the Languages, Maths, Technology and PE entries): a «[floating nav]» or «[sticky nav]» tag, any spelling, puts the js/stickyNav.js line in every page's head and ONE Designer To Do at the top of the first page listing the writer's menu lines; the converter's per-line copies of the request go. No tag, no menu. Env STICKYNAVASKED_OFF.",
+			"enabled": true,
+			"env": "STICKYNAVASKED_OFF",
+			"tag_pattern": "\\[[^\\]]{0,60}?(?:floating|sticky)[ -]?nav(?:igation)?[^\\]]{0,60}\\]",
+			"max_item_chars": 160,
+			"copy_note_pattern": "<p class=\"cv2-note\"[^>]*>(?:(?!</p>)[\\s\\S])*?\\[[^\\]<]{0,60}?(?:floating|sticky)[ -]?nav(?:(?!</p>)[\\s\\S])*?</p>\\s*",
+			"note_prefix_pattern": "^(?:writers note|designer to do|red flag)\\s*:\\s*",
+			"todo": "The writer asks for a floating (sticky) menu. Every page carries the js/stickyNav.js line; set up the menu in that file with the writer's items: {items}",
+			"first_column_pattern": "^\\s*<div class=\"row\">\\s*<div class=\"col-[^\"]*\">",
+			"row_open": "<div class=\"row\">\n<div class=\"col-md-8 col-12\">",
+			"row_close": "</div>\n</div>"
+		},
 		"sticky_nav_glossary": {
 			"enabled": true,
 			"env": "GLOSSNAV_OFF",
@@ -8024,6 +8130,18 @@
 			"pattern": "(?<![.…])\\.\\s*$",
 			"_doc": "A page title never ends in a full stop; a run of dots is the writer's ellipsis and stays."
 		},
+		"title_lead_label": {
+			"_doc": "A lesson page title loses the lesson number typed in front of it («Lesson No. 4», «2.1», «3.»), which the page's number chip already shows, as published titles do. Env TITLELEAD_OFF.",
+			"enabled": true,
+			"env": "TITLELEAD_OFF",
+			"colon": {
+				"_doc": "The same lesson number typed with a colon («1.2: Common types …») leaves the page title too. Env TITLENUMCOLON_OFF.",
+				"enabled": true,
+				"env": "TITLENUMCOLON_OFF",
+				"pattern": "^\\d+\\.\\d+\\s*:\\s*(?=\\S{2})"
+			},
+			"pattern": "^(?:lesson\\s*(?:no\\.?\\s*)?\\d+[a-z]?\\s*[:.–-]?\\s+|\\d+\\.\\d+\\s+|\\d+\\.\\s+)(?=\\S{2})"
+		},
 		"title_h1": "<h1><span>{title}</span></h1>",
 		"title_h1_lowercase": "<h1><span style=\"text-transform:lowercase;\">{title}</span></h1>",
 		"title_h1_phonics": "<h1><span>{lead} {sep} <span style=\"text-transform:lowercase;\">{tail}</span></span></h1>",
@@ -8190,6 +8308,21 @@
 		"rule": "A preconfigured menu/section heading with NO content before the next heading (or the menu end) is OMITTED — human developers almost never render an empty scaffolding heading ('What do I need to get started?' is nearly always filled when kept; Connections/Assessment/Planning your time are never empty). Applies to ALL menu archetypes."
 	},
 	"menu": {
+		"success_title_half": {
+			"_doc": "The template's heading «Paearu Angitu | How will I know …» keeps only the English question, as published pages outside the two-language modules have it. Env SUCCESSTITLE_OFF.",
+			"enabled": true,
+			"env": "SUCCESSTITLE_OFF",
+			"two_language_pattern": "<(?:p|h[1-6])\\s+(?:reo|eng)\\b",
+			"pattern": "(<h[1-6][^>]*>\\s*(?:<span>)?\\s*)Paearu Angitu\\s*\\|\\s*(?=How will I know)"
+		},
+		"proverb_to_body": {
+			"_doc": "A writer who tags the module's proverb among the first page's menu words still means it for the page: the published pages put it in the proverb box in the body. Env MENUPROVERB_OFF.",
+			"enabled": true,
+			"env": "MENUPROVERB_OFF",
+			"tags": ["whakatauki"],
+			"max_lines": 4,
+			"max_words": 60
+		},
 		"heading_soft_break": {
 			"_doc": "A MENU HEADING'S SOFT-BROKEN TEXT IS THE MENU'S OWN LINES. The writer typed a menu label, pressed Shift+Enter and went on typing the block in the same paragraph («[H4] How will I know I have learned it?⏎I can:⏎• …», ENWJ206's lesson menus, GEO1004's overview): the whole run shipped inside one <h5>; the body's own rule (elements.heading.soft_break_body) never reached the menu. A menu heading item whose text runs on past a soft break (at least min_tail_words words after it) becomes the heading (its first line) and one plain line item per following line. Env MENUHEADSOFT_OFF.",
 			"enabled": true,
@@ -8479,6 +8612,13 @@
 				"_doc": "An alert / important box INSIDE a lesson's `[Lesson Overview]` block whose own text opens with a learning-intentions lead (lead_pattern: 'In this lesson you are reviewing your understanding of the UNDHR…' — HIS1003 / HIS1004's `[Lesson Overview] <title>` → `[Alert box] <sentence>` → `[Lesson content]`) is the lesson MENU's content, not a body callout: KB 01B / 01E make the lesson page's menu that lesson's own `[Lesson Overview]` block, and the human places such an alert's sentence in the menu (MXFL203's `coloured box` is a named exception), while every OTHER alert in such a block (CED's `[alert.top]` printable resources — the reason this section-stop ends at an alert — RHS asides, …) stays in the body or is dropped, never the menu. ON: such an alert is menu-safe in section A (the LO intro run) and joins the menu as a plain black-text item — its sentence as the human's `<p>`, no alert wrapper. Every other alert still ends the section. Env LOWALTALERT_OFF turns it off."
 			},
 			"body_ends_section": {
+				"keep_label": {
+					"_doc": "A [Body] tag whose own first line is only the success-criteria label «I can:» opens the menu's list, not the lesson's body: the lesson menu goes on. In the pool one lesson types it. Env MENUBODYLABEL_OFF.",
+					"enabled": true,
+					"env": "MENUBODYLABEL_OFF",
+					"pattern": "^i can\\s*:$",
+					"drop_pattern": "^learning outcome/intentions for the lesson$"
+				},
 				"enabled": true,
 				"env": "MENUBODY_OFF",
 				"tags": [
@@ -11883,6 +12023,17 @@
 			"glyph_pattern": "[•●▪◦‣]",
 			"min_run": 2
 		},
+		"join_same_link": {
+			"_doc": "Two text links to one address side by side on a line, with nothing but spaces, a dash or a full stop between them, are one link: the writer's line was linked in pieces. Buttons and two-language links are never joined. Env SAMELINKJOIN_OFF.",
+			"enabled": true,
+			"env": "SAMELINKJOIN_OFF",
+			"whole_page": {
+				"_doc": "The same join outside the lesson text: a module menu link broken into pieces by the Word document is one link. Env MENULINKJOIN_OFF.",
+				"enabled": true,
+				"env": "MENULINKJOIN_OFF"
+			},
+			"pattern": "<a (href=\"[^\"]+\"(?: target=\"_blank\")?)>((?:(?!</a>|<a |<div|<img).)*)</a>((?:[^\\S\\n]|&nbsp;|[–—\\-:|.,])*)<a \\1>((?:(?!</a>|<a |<div|<img).)*)</a>"
+		},
 		"adjacent_list_merge": {
 			"_doc": "ONE BULLETED LIST STAYS ONE LIST. Bullets the writer typed as separate paragraphs inside a speech bubble, a modal or another container were rendered one <ul> per bullet — `</ul><ul>` back to back, each list with its own spacing — where the human builds one list (adjacent lists are almost never the human form). A page post-pass joins a plain `</ul>` directly followed (whitespace only) by a plain `<ul>`; a numbered list is never touched (its start attribute is the writer's continuation). Env ADJLISTMERGE_OFF leaves the lists as built.",
 			"enabled": true,
@@ -12214,6 +12365,43 @@
 			},
 			"_note_alert_table": "Writers AUTHOR a side alert box as a 1x1 TABLE whose single cell leads with the positional tag '[Alert box on right hand side]' (also '[Alert box to the right]', ENGS302 lesson 2) then [H3] title + [Text] + bullets. Through #layoutTableGrid the [alert] tag would be DROPPED and the title/bullets rendered as PLAIN content in the page's default col — no alert box, no positioning. The human renders <div class=\"col-md-4\"><div class=\"alert top\">{h3 + p + ul}</div></div> (ENGS302_1.0). ContentConverter.#alertTable intercepts a single-cell table whose lead is a POSITIONAL [alert...] tag (positional_only) BEFORE the grid, parses the position/style keywords, and renders the rest of the cell via #renderCellParts wrapped in the alert callout + col. positional_only keeps the scope to this form; plain [alert]/[alert solid]-in-table and FREE-BODY positional alerts ('[Alert box to right]') are not handled here. The pairing with the main content's col-md-8 is side_pair. Env ALERTTBL_OFF uses the plain grid."
 		},
+		"journal_button_heading": {
+			"enabled": true,
+			"env": "JOURNALBTNHEAD_OFF",
+			"button_pattern": "(?:<a\\b[^>]*\\bhref=\"([^\"]*)\"[^>]*>\\s*)?<div class=\"externalButton\">\\s*(?:go\\s+to\\s+(?:(?:your|the|my)\\s+)?(?:learning\\s+)?journal)\\s*[.!]?\\s*</div>(?:\\s*</a>)?",
+			"heading_html": "<h4 class=\"goJournal\">Go to your journal</h4>",
+			"level": {
+				"_doc": "The journal heading is always a level-4 heading, also on a page whose other headings are re-levelled. Env JOURNALH4_OFF.",
+				"enabled": true,
+				"env": "JOURNALH4_OFF",
+				"pattern": "<h[1235] class=\"goJournal\">((?:(?!</h[1-6]>)[\\s\\S])*)</h[1235]>",
+				"form": "<h4 class=\"goJournal\">{inner}</h4>"
+			},
+			"plain_line": {
+				"_doc": "A paragraph that is only «Go to your journal» (or «Go to journal») is the journal heading, as the published pages that use the heading have it. Env JOURNALLINEHEAD_OFF.",
+				"enabled": true,
+				"env": "JOURNALLINEHEAD_OFF",
+				"pattern": "<p>\\s*(?:<b>\\s*)?Go to (?:your )?(?:learning )?[Jj]ournal\\s*[.!]?\\s*(?:</b>\\s*)?</p>"
+			},
+			"link_note": "The writer gave this address with the journal line: {url}",
+			"_doc": "A button whose words are only «Go to (your) journal» is the journal heading: the first journal button is already the download block, and every later one stays the heading (the project lead's ruling, kept 1 Dec 2026). Env JOURNALBTNHEAD_OFF."
+		},
+		"drawn_text_box": {
+			"enabled": true,
+			"env": "DRAWNTEXTBOX_OFF",
+			"line_pattern": "<p>\\s*Insert text box\\.\\s*No set answers? required\\.?\\s*</p>",
+			"box_html": "<textarea placeholder=\"Type here\" rows=\"3\" style=\"width: 100%; height: 100%;\"></textarea>",
+			"_doc": "The line typed inside a drawing's text box («Insert text box. No set answers required.») is the type-in box the published pages build. Env DRAWNTEXTBOX_OFF."
+		},
+		"lead_lines_list": {
+			"enabled": false,
+			"env": "LEADLINELIST_OFF",
+			"min_lines": 4,
+			"max_words": 12,
+			"end_pattern": "[.:?!…,;]$",
+			"skip_pattern": "<(?:a|br|img|span)\\b|✅|☐|^\\s*(?:<b>)?[^<]{0,40}:\\s*$",
+			"_doc": "Short lines typed one per paragraph after a lead-in ending in a colon are a list: the published pages make a bulleted list of them in 22 of 30 places with three or more lines (15 of 17 with four or more), across some twenty modules. Env LEADLINELIST_OFF keeps them paragraphs."
+		},
 		"layout_table_grid": {
 			"enabled": true,
 			"cell_video": {
@@ -12451,6 +12639,13 @@
 			]
 		},
 		"activity_close_before": {
+			"series_subheadings_stay": {
+				"_doc": "In the BLL series a sub-heading typed after an activity's title stays inside the activity box, with what follows it. Env SERIESSUBHEAD_OFF.",
+				"enabled": true,
+				"env": "SERIESSUBHEAD_OFF",
+				"prefixes": ["BLL"],
+				"tags": ["h3", "h4"]
+			},
 			"rendered_heading_max": 4,
 			"rendered_heading_max_legacy": 3,
 			"heading_closes_only_after_content": true,

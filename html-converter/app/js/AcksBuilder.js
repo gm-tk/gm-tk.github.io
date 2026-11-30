@@ -282,13 +282,24 @@ class AcksBuilder {
 				const id = item.url.match(/(\d{6,12})/)?.[1]
 					?? item.description.match(/\b(\d{8,10})\b/)?.[1] ?? "";
 				if (!id) { entry = this.#todo(item, "asset-id", { title: item.description }, run); break; }
+				// the library's own address says when a picture is a drawing (drawing_from_address; env STOCKDRAWING_OFF)
+				const dr = fmt.drawing_from_address;
+				const drawing = dr && dr.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[dr.env ?? "STOCKDRAWING_OFF"])
+					&& prefix === dr.from && new RegExp(dr.url_pattern, "i").test(item.url);
 				entry = this.#plain(Utils.FillTemplate(fmt.entry_templates.other_stock, {
-					TypePrefix: prefix, Title: item.description, AssetId: id,
+					TypePrefix: drawing ? dr.to : prefix, Title: item.description, AssetId: id,
 					LibraryName: item.source || "Shutterstock Images LLC", Adapted: adapted,
 				}), sourceClass, item); break;
 			}
 			default:         entry = this.#websiteEntry(item, prefix, run);
 		}
+
+		// a row with neither a kind nor a title never ships a line that opens «: ,»: it names what is missing
+		// (empty_lead; env EMPTYACKLEAD_OFF)
+		const el = fmt.empty_lead;
+		if (el && el.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[el.env ?? "EMPTYACKLEAD_OFF"])
+			&& entry?.html && new RegExp(el.pattern).test(entry.html))
+			entry = { ...entry, html: entry.html.replace(new RegExp(el.pattern), () => el.form) };
 
 		// UNKNOWN ITEM TYPE → visible ❗ flag.
 		// A writer's item type that isn't in

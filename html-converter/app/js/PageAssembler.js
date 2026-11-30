@@ -1131,6 +1131,59 @@ class PageAssembler {
 		if (n) run.AddNote("info", "PageAssembler", `${n} bare [Summary] tag${n > 1 ? "s" : ""} read as an alert titled '${cfg.title}' (callouts.bare_summary_alert).`);
 	}
 
+	/** The data block for a floating (sticky) menu the writer asks for, or null when it is switched off. */
+	static #stickyAskedCfg() {
+		const c = DataService.Data.EmitTemplates.skeleton?.sticky_nav_asked;
+		if (!c || c.enabled === false) return null;
+		if (typeof process !== "undefined" && process.env && process.env[c.env ?? "STICKYNAVASKED_OFF"]) return null;
+		return c;
+	}
+
+	/**
+	 * THE FLOATING MENU THE WRITER ASKS FOR: each «[floating nav]» / «[sticky nav]» tag in the template, with the words typed
+	 * after it, as one list of what the menu is to hold (skeleton.sticky_nav_asked; env STICKYNAVASKED_OFF).
+	 *
+	 * @returns {string[]} the writer's own menu lines (empty when the writer asks for no floating menu)
+	 */
+	static #stickyNavRequests(items) {
+		const c = PageAssembler.#stickyAskedCfg();
+		if (!c) return [];
+		const re = new RegExp(c.tag_pattern, "i");
+		const clean = (s) => String(s ?? "").replace(/\u{1f534}/gu, "").replace(/\[\/?RED TEXT\]/g, "").replace(/[*_]{2,}/g, "").replace(/\s+/g, " ").trim();
+		const out = [];
+		for (const it of items) {
+			const texts = it?.type === "table" ? (it.block?.rows ?? []).flat().map(clean) : [clean(`${it?.text ?? ""} ${it?.blackAfter ?? ""}`)];
+			for (const t of texts) if (re.test(t)) {
+				const line = t.length > c.max_item_chars ? `${t.slice(0, c.max_item_chars).trim()}…` : t;
+				if (!out.includes(line)) out.push(line);
+			}
+		}
+		return out;
+	}
+
+	/** One Designer To Do at the top of the first page for the writer's floating menu; the per-line copies of the request go. */
+	static #stickyNavTodo(pageProducts, run) {
+		const c = PageAssembler.#stickyAskedCfg();
+		if (!c || !run.stickyNavAsked?.length || !pageProducts.length) return;
+		const copy = new RegExp(c.copy_note_pattern, "gi");
+		// nothing a removed note says is lost: its own words join the one list
+		const words = (html) => html.replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/&quot;/g, "\"").replace(/&amp;/g, "&")
+			.replace(/\s+/g, " ").trim().replace(new RegExp(c.note_prefix_pattern, "i"), "");
+		const items = [...run.stickyNavAsked];
+		const seen = (t) => items.some((x) => x.includes(t) || t.includes(x));
+		for (const p of pageProducts) {
+			if (!p.content?.bodyHtml) continue;
+			p.content.bodyHtml = String(p.content.bodyHtml).replace(copy, (m) => { const t = words(m); if (t && !seen(t)) items.push(t); return ""; });
+		}
+		const first = pageProducts.find((p) => p.page?.isOverview) ?? pageProducts[0];
+		const note = NotesAndComments.redFlag(Utils.FillTemplate(c.todo, { items: items.join(" · ") }), run, "todo");
+		// the note goes at the top of the first column the page already has; a page with none gets a row of its own
+		const body = String(first.content.bodyHtml ?? "");
+		const open = new RegExp(c.first_column_pattern).exec(body);
+		first.content.bodyHtml = open ? `${body.slice(0, open.index + open[0].length)}\n${note}${body.slice(open.index + open[0].length)}`
+			: `${c.row_open}\n${note}\n${c.row_close}\n${body}`;
+	}
+
 	/** The data block for a glossary asked for in a floating nav, or null when it is switched off. */
 	static #stickyGlossaryCfg() {
 		const c = DataService.Data.EmitTemplates.skeleton?.sticky_nav_glossary;
@@ -1354,6 +1407,7 @@ class PageAssembler {
 		PageAssembler.#oneCellUnfold(items, run, normaliser);   // ONECELLUNFOLD_OFF — before the split and the scanner
 		PageAssembler.#frontMatterBody(items, run);   // FRONTMATTERBODY_OFF
 		PageAssembler.#templatePrompts(items, run);   // TEMPLATEPROMPT_OFF
+		run.stickyNavAsked = PageAssembler.#stickyNavRequests(items);   // STICKYNAVASKED_OFF
 		const floatingNavGlossary = PageAssembler.#floatingNavTable(items, run);   // FLOATNAVTABLE_OFF
 		run.stickyNavGlossary = PageAssembler.#stickyGlossaryAsked(items) || (floatingNavGlossary && !!PageAssembler.#stickyGlossaryCfg());   // GLOSSNAV_OFF
 		run.pages = PageSplitter.Split(items, run, normaliser);
@@ -1599,6 +1653,7 @@ class PageAssembler {
 		// {code}_{lesson}_{part}.html form; env PAGENAME_OFF = the dash form).
 		const filenames = PageAssembler.PageFileNames(run);
 		PageAssembler.#glossaryPage(pageProducts, filenames, run);   // GLOSSNAV_OFF
+		PageAssembler.#stickyNavTodo(pageProducts, run);   // STICKYNAVASKED_OFF
 		// Change Ledger CL-0044 (constraint 71): footer nav
 		// hrefs ship EMPTY — prev/next/home alike; D2L wires the real links at
 		// publish time. The gold library's hrefs are empty too (the populated
@@ -1716,6 +1771,20 @@ class PageAssembler {
 						// The superscript / subscript sentinels become <sup> / <sub> (the
 						// whole-phrase guard inside); data Input_Doc_Rules.formatting_markers.vert_align; env VERTALIGN_OFF.
 						withMath = DocxExtractor.VertReplace(withMath, false, DataService.Data.InputDocRules?.formatting_markers?.vert_align);
+						// the template's two-language success-criteria title is the English title alone outside two-language
+						// pages (menu.success_title_half; env SUCCESSTITLE_OFF)
+						const stH = DataService.Data.EmitTemplates.menu?.success_title_half;
+						if (stH && stH.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[stH.env ?? "SUCCESSTITLE_OFF"])
+							&& !new RegExp(stH.two_language_pattern).test(withMath))
+							withMath = withMath.replace(new RegExp(stH.pattern, "g"), "$1");
+						// the same join for links side by side outside the lesson text, in the module menu
+						// (body_region.join_same_link.whole_page; env MENULINKJOIN_OFF)
+						const jl = DataService.Data.EmitTemplates.body_region?.join_same_link;
+						const jlw = jl?.whole_page;
+						if (jlw && jlw.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[jlw.env ?? "MENULINKJOIN_OFF"])) {
+							const re = new RegExp(jl.pattern, "g"); let prev;
+							do { prev = withMath; withMath = withMath.replace(re, (m, attrs, a, sep, b) => `<a ${attrs}>${a}${sep}${b}</a>`); } while (withMath !== prev);
+						}
 						// The writer's in-sentence underline sentinels become <u> (plain inside headings, attributes and the
 						// <title>); data Input_Doc_Rules.formatting_markers.underline; env UNDERLINE_OFF (no sentinels are made).
 						withMath = DocxExtractor.UnderReplace(withMath, false, DataService.Data.InputDocRules?.formatting_markers?.underline);

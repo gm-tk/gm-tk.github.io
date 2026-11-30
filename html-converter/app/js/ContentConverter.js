@@ -2682,7 +2682,13 @@ class ContentConverter {
 					const sbsStay = h !== null && cfg.side_by_side_headings_stay === true && it.block
 						&& !(typeof process !== "undefined" && process.env && process.env.SBSHEAD_OFF)
 						&& sideBySideBlocks().has(it.block);
-					const headingCloses = h !== null && h <= actHeadMax && !sbsStay
+					// a series whose sub-headings sit inside the activity box: a listed heading tag does not close it
+					// (activity_close_before.series_subheadings_stay; env SERIESSUBHEAD_OFF)
+					const sss = cfg.series_subheadings_stay;
+					const sssStay = !!sss && sss.enabled !== false && !!primary && (sss.tags ?? []).includes(primary.tag)
+						&& !(typeof process !== "undefined" && process.env && process.env[sss.env ?? "SERIESSUBHEAD_OFF"])
+						&& (sss.prefixes ?? []).includes(String(DataService.Data.ModuleStructureIndex?.module_meta?.[String(run?.moduleCode || "")]?.prefix ?? ""));
+					const headingCloses = h !== null && h <= actHeadMax && !sbsStay && !sssStay
 						&& (!cfg.heading_closes_only_after_content || top.hasContent);
 					// a family dialect: in a listed family a title bar reaching a still-EMPTY box is that box's title
 					// (container_auto_close.activity_close_before.title_bar_title; env ACTTITLEBAR_OFF)
@@ -3680,7 +3686,11 @@ class ContentConverter {
 									&& ((title.split(/\s+/).length >= (_slCfg.min_words ?? 8) && new RegExp(_slCfg.end_pattern, "u").test(title))
 										|| (!!_slCfg.full_stop && _slCfg.full_stop.enabled !== false
 											&& !(typeof process !== "undefined" && process.env && process.env[_slCfg.full_stop.env ?? "SENTLEADSHORT_OFF"])
-											&& title.split(/\s+/).length >= (_slCfg.full_stop.min_words ?? 5) && new RegExp(_slCfg.full_stop.end_pattern, "u").test(title)))) {
+											&& title.split(/\s+/).length >= (_slCfg.full_stop.min_words ?? 5) && new RegExp(_slCfg.full_stop.end_pattern, "u").test(title))
+										// an instruction ending in a colon (sentence_lead.colon; env COLONLEAD_OFF)
+										|| (!!_slCfg.colon && _slCfg.colon.enabled !== false
+											&& !(typeof process !== "undefined" && process.env && process.env[_slCfg.colon.env ?? "COLONLEAD_OFF"])
+											&& title.split(/\s+/).length >= (_slCfg.colon.min_words ?? 4) && new RegExp(_slCfg.colon.end_pattern, "u").test(title)))) {
 									emit(NotesAndComments.redFlag(_slCfg.flag, run));
 									titleDone = true; actProse = true;
 									leadBuf.push(text);
@@ -5954,6 +5964,12 @@ class ContentConverter {
 			}
 		}
 
+		// a quiz marker that is the page's last item is still waiting for its quiz content: its shell (the button) is
+		// written before the containers close (interactive_builders.mtk_quiz.flush_at_page_end; env QUIZPAGEEND_OFF)
+		const qpe = tpl.interactive_builders?.mtk_quiz?.flush_at_page_end;
+		if (qpe && qpe.enabled !== false && mtk && !mtk.ghost
+			&& !(typeof process !== "undefined" && process.env && process.env[qpe.env ?? "QUIZPAGEEND_OFF"])) mtkFlush();
+
 		// unclosed containers at page end: close them and say so
 		while (stack.length) {
 			const open = stack.pop();
@@ -6146,7 +6162,7 @@ class ContentConverter {
 				levelRow: lvInfo?.row, levelLabels: lvInfo?.labels })), run), run), run);   // "run" is passed through for the newTabNav registry lookup; #titleIdEcho runs outermost, after the numbering
 		// one bulleted list stays one list (body_region.adjacent_list_merge; env ADJLISTMERGE_OFF)
 		const bodyHtml1 = this.#seriesBoxHeading(bodyHtml0, run);
-		const bodyHtml = this.#devInstructionParen(this.#captionLabelWord(this.#spentFormatNote(this.#adjacentListMerge(this.TypedBullets(this.#oneCellTableProse(bodyHtml1))))));
+		const bodyHtml = this.#devInstructionParen(this.#captionLabelWord(this.#spentFormatNote(this.#journalButtonHeading(this.#drawnTextBox(this.#joinSameLinks(this.#adjacentListMerge(this.#leadLinesList(this.TypedBullets(this.#oneCellTableProse(bodyHtml1)))))), run))));
 		// INQUIRY-mode wrapping also runs OUTERMOST: it turns the assembled body into
 		// "div.crumbs" + "div.inquiryPanel" elements at each "[Tab N]" sentinel position.
 		// inquiryActive then tells SkeletonBuilder whether to emit the inquiry page's body
@@ -6208,7 +6224,7 @@ class ContentConverter {
 		const menuOut0 = (flav && flav.lesson_menu === "none" && !page.isOverview && menu && menu.kind !== "none")
 			? { kind: "none" } : menu;
 		const menuOut = this.#tabListEcho(menuOut0, finalBody);   // the writer's tab list is not menu content (TABLISTECHO_OFF)
-		return { bodyHtml: this.#phaseOverviewNote(finalBody, run), menu: menuOut, titleBar, inquiryActive, inquiryFlavour,
+		return { bodyHtml: this.#tableCellBold(this.#headingQuestionSplit(this.#journalHeadingLevel(this.#phaseOverviewNote(finalBody, run)))), menu: menuOut, titleBar, inquiryActive, inquiryFlavour,
 			cedInquiry: cedInquiryMode && finalBody0 !== bodyHtml };
 	};
 
@@ -6686,6 +6702,107 @@ class ContentConverter {
 		return html.replace(/(<div class="alert(?: solid)?">\s*(?:<div class="row">\s*<div class="col[^"]*">\s*)?(?:<p class="cv2-note"(?:(?!<\/p>)[\s\S])*<\/p>\s*)*)<h[2-6](\b[^>]*)>([\s\S]*?)<\/h[2-6]>/g,
 			(m, pre, attrs, inner) => `${pre}<h${lv}${attrs}>${inner}</h${lv}>`);
 	}
+
+	/**
+	 * A JOURNAL LINE IS THE JOURNAL HEADING, NOT A BUTTON: a button whose words are only «Go to (your) journal» is the
+	 * «Go to your journal» heading (the first journal button the writer asked for is already the download block before this
+	 * step); an address the writer gave with it is kept in a developer note (body_region.journal_button_heading;
+	 * env JOURNALBTNHEAD_OFF).
+	 */
+	// a heading typed with the section's instruction after its question: the question stays the heading, the instruction
+	// becomes a paragraph (elements.heading_question_split; env HDGQSPLIT_OFF)
+	static #headingQuestionSplit(html) {
+		const q = DataService.Data.EmitTemplates.elements?.heading_question_split;
+		if (!q || q.enabled === false || (typeof process !== "undefined" && process.env && process.env[q.env ?? "HDGQSPLIT_OFF"])) return html;
+		return html.replace(new RegExp(q.pattern, "g"), (m, indent, tag, attrs, head, rest) => `${indent}<${tag}${attrs}>${head}</${tag}>\n${indent}<p>${rest.trim()}</p>`);
+	};
+
+	// bold over a whole table cell is dropped below the heading row and right of the first column, as published tables
+	// have it (elements.table_cell_bold; env CELLBOLDWHOLE_OFF)
+	static #tableCellBold(html0) {
+		// italics over a whole table cell are dropped (elements.table_cell_italic; env CELLITALWHOLE_OFF)
+		const it = DataService.Data.EmitTemplates.elements?.table_cell_italic;
+		const html = !it || it.enabled === false || (typeof process !== "undefined" && process.env && process.env[it.env ?? "CELLITALWHOLE_OFF"]) ? html0
+			: html0.replace(/(<td\b[^>]*>\s*(?:<p>\s*)?)<i>((?:(?!<\/?i>|<\/td>)[\s\S])*)<\/i>(?=\s*(?:<\/p>)?\s*<\/td>)/g, "$1$2");
+		const c = DataService.Data.EmitTemplates.elements?.table_cell_bold;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "CELLBOLDWHOLE_OFF"])) return html;
+		return html.replace(/<table\b[^>]*>(?:(?!<table\b)[\s\S])*?<\/table>/g, (table) => {
+			let row = 0;
+			return table.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/g, (tr) => {
+				if (row++ === 0) return tr;
+				let cell = 0;
+				return tr.replace(/(<t[dh]\b[^>]*>)([\s\S]*?)(<\/t[dh]>)/g, (m, open, inner, close) => {
+					if (cell++ === 0 || !open.startsWith("<td")) return m;
+					return open + inner.replace(/^(\s*(?:<p>\s*)?)<b>((?:(?!<\/?b>)[\s\S])*)<\/b>(\s*(?:<\/p>)?\s*)$/, "$1$2$3") + close;
+				});
+			});
+		});
+	};
+
+	static #journalHeadingLevel(html) {
+		const l = DataService.Data.EmitTemplates.body_region?.journal_button_heading?.level;
+		if (!l || l.enabled === false || (typeof process !== "undefined" && process.env && process.env[l.env ?? "JOURNALH4_OFF"])) return html;
+		return html.replace(new RegExp(l.pattern, "g"), (m, inner) => Utils.FillTemplate(l.form, { inner }));
+	};
+
+	// (called on the finished body, after any inquiry-page wrapping has re-levelled the headings: journal_button_heading.level)
+	static #journalButtonHeading(html, run) {
+		const c = DataService.Data.EmitTemplates.body_region?.journal_button_heading;
+		if (!c) return html;
+		// each part has its own flag and switch, so one can wait without holding the others
+		const on = (p, name) => p && p.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[p.env ?? name]);
+		let out = !on(c, "JOURNALBTNHEAD_OFF") ? html : html.replace(new RegExp(c.button_pattern, "gi"), (m, href) => {
+			const link = String(href ?? "").trim();
+			const note = link && link !== "#" ? `\n${NotesAndComments.redFlag(Utils.FillTemplate(c.link_note, { url: link }), run, "todo")}` : "";
+			return `${c.heading_html}${note}`;
+		});
+		// the same line left as a paragraph of its own (body_region.journal_button_heading.plain_line; env JOURNALLINEHEAD_OFF)
+		if (on(c.plain_line, "JOURNALLINEHEAD_OFF")) out = out.replace(new RegExp(c.plain_line.pattern, "g"), () => c.heading_html);
+		return out;
+	};
+
+	/**
+	 * THE DRAWN TEXT BOX'S OWN INSTRUCTION is the type-in box itself: the line the writer drew in a text box («Insert text
+	 * box. No set answers required.») becomes the box the learner types in (body_region.drawn_text_box; env DRAWNTEXTBOX_OFF).
+	 */
+	static #drawnTextBox(html) {
+		const c = DataService.Data.EmitTemplates.body_region?.drawn_text_box;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "DRAWNTEXTBOX_OFF"])) return html;
+		return html.replace(new RegExp(c.line_pattern, "gi"), () => c.box_html);
+	};
+
+	/**
+	 * SHORT LINES AFTER A LEAD-IN ARE A LIST: a paragraph ending «:» followed by at least min_lines bare paragraphs, each of
+	 * at most max_words words and ending in no sentence punctuation, makes those lines one bulleted list
+	 * (body_region.lead_lines_list; env LEADLINELIST_OFF).
+	 */
+	static #leadLinesList(html) {
+		const c = DataService.Data.EmitTemplates.body_region?.lead_lines_list;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "LEADLINELIST_OFF"])) return html;
+		const bare = (s) => s.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim();
+		const stop = new RegExp(c.end_pattern), skip = new RegExp(c.skip_pattern);
+		const item = (inner) => { const t = bare(inner); const w = t.split(/\s+/).filter(Boolean).length; return w >= 1 && w <= c.max_words && !stop.test(t) && !skip.test(inner); };
+		const re = /(<p>(?:(?!<\/p>)[\s\S])*:(?:\s*<\/(?:b|i|u)>)*\s*<\/p>)((?:\s*<p>(?:(?!<\/p>)[\s\S])*<\/p>)+)/g;
+		return html.replace(re, (all, lead, rest) => {
+			const lines = [...rest.matchAll(/(\s*)<p>((?:(?!<\/p>)[\s\S])*)<\/p>/g)];
+			let n = 0;
+			while (n < lines.length && item(lines[n][2])) n++;
+			if (n < c.min_lines) return all;
+			const list = lines.slice(0, n).map((m) => `<li>${m[2].trim()}</li>`).join("\n");
+			return `${lead}\n<ul>\n${list}\n</ul>${lines.slice(n).map((m) => m[0]).join("")}`;
+		});
+	};
+
+	// two text links to one address side by side become one link (body_region.join_same_link; env SAMELINKJOIN_OFF)
+	static #joinSameLinks(html) {
+		const c = DataService.Data.EmitTemplates.body_region?.join_same_link;
+		if (!c || c.enabled === false) return html;
+		if (typeof process !== "undefined" && process.env && process.env[c.env || "SAMELINKJOIN_OFF"]) return html;
+		const re = new RegExp(c.pattern, "g");
+		let out = html, prev;
+		do { prev = out; out = out.replace(re, (m, attrs, a, sep, b) => `<a ${attrs}>${a}${sep}${b}</a>`); } while (out !== prev);
+		return out;
+	};
 
 	static #adjacentListMerge(html) {
 		const cfg = DataService.Data.EmitTemplates.body_region?.adjacent_list_merge;
@@ -7975,6 +8092,11 @@ class ContentConverter {
 					if (["body", "sub head", "h3", "h4", "h5"].includes(p.tag) || (lhmTags && lhmTags.has(p.tag))) {
 						const lines = String(x.blackAfter || "").split(/\n/).map((l) => l.trim()).filter(Boolean);
 						const own = this.#norm.RenderText(x.text) || "";
+						// the template's own prompt line inside the block («Learning outcome/intentions for the lesson») is a member
+						// too, and prints nothing (lesson_menu_section_stop.body_ends_section.keep_label; env MENUBODYLABEL_OFF)
+						const kl = DataService.Data.EmitTemplates.menu?.lesson_menu_section_stop?.body_ends_section?.keep_label;
+						if (kl?.drop_pattern && kl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[kl.env ?? "MENUBODYLABEL_OFF"])
+							&& lines.length === 1 && new RegExp(kl.drop_pattern, "i").test(lines[0].replace(/[*_]/g, "").trim())) { x.blackAfter = ""; return true; }
 						return (isLeadLine(own) || !own.trim()) && lines.every((l) => isLeadLine(l) || isListLine(l));
 					}
 					return false;
@@ -8353,7 +8475,14 @@ class ContentConverter {
 				return safe.has(p.tag);
 			};
 			const textish = (x) => {
-				if (x.type === "tag" && _beTags.has(x.parse?.primary?.tag)) return false;   // `[Body]` ends the menu section
+				// a `[Body]` whose own first line is only a menu label («I can:») is the menu's list label, not the lesson's body
+				// (body_ends_section.keep_label; env MENUBODYLABEL_OFF)
+				const kl = _beCfg?.keep_label;
+				if (x.type === "tag" && _beTags.has(x.parse?.primary?.tag)) {
+					const first = String(x.blackAfter ?? "").replace(/[*_]/g, "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
+					return !!kl && kl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[kl.env ?? "MENUBODYLABEL_OFF"])
+						&& new RegExp(kl.pattern, "i").test(first);   // otherwise `[Body]` ends the menu section
+				}
 				return textishNoBodyStop(x);
 			};
 			// THE LESSON OVERVIEW'S WALT ALERT IS MENU CONTENT. An alert / important box inside the LO block whose
@@ -9001,8 +9130,33 @@ class ContentConverter {
 
 			bodyItems.push(it);
 		}
+		this.#menuProverbToBody(page, menuItems, bodyItems, run);   // MENUPROVERB_OFF
 		this.#emptyHeadingNextLine(bodyItems, run);
 		return { titleBar, menuItems, bodyItems };
+	};
+
+	/**
+	 * A PROVERB TAGGED AMONG THE OVERVIEW'S MENU WORDS BELONGS TO THE PAGE: the writer's «[Whakatauki]» tag on the first
+	 * page, with the black lines after it up to the next tag or table, opens the body as the proverb box and leaves the menu
+	 * (menu.proverb_to_body; env MENUPROVERB_OFF).
+	 */
+	static #menuProverbToBody(page, menuItems, bodyItems, run) {
+		const cfg = DataService.Data.EmitTemplates.menu?.proverb_to_body;
+		if (!cfg || cfg.enabled === false || !page?.isOverview) return;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "MENUPROVERB_OFF"]) return;
+		const tags = new Set(cfg.tags ?? ["whakatauki"]);
+		const at = menuItems.findIndex((x) => x?.type === "tag" && tags.has(x.parse?.primary?.tag) && x.consumedBy === undefined);
+		if (at < 0 || bodyItems.some((x) => x?.type === "tag" && tags.has(x.parse?.primary?.tag))) return;
+		// a proverb typed under one of the menu's own headings is that section's words: it stays
+		if (menuItems.slice(0, at).some((x) => x?.type === "tag" && /^h[2-6]$/.test(String(x.parse?.primary?.tag ?? "")))) return;
+		let end = at + 1;
+		const words = (s) => String(s ?? "").replace(/[*_]/g, "").split(/\s+/).filter(Boolean).length;
+		while (end < menuItems.length && menuItems[end]?.type === "black" && end - at <= (cfg.max_lines ?? 4)
+			&& words(menuItems[end].text) <= (cfg.max_words ?? 60)) end++;
+		if (end === at + 1 && !String(menuItems[at].blackAfter ?? "").trim()) return;   // a tag with no words of its own stays
+		const moved = menuItems.splice(at, end - at);
+		bodyItems.unshift(...moved);
+		run?.AddNote?.("info", "ContentConverter", "The writer's proverb, tagged among the overview's menu words, opens the first page's body (menu.proverb_to_body).");
 	};
 
 	/**
@@ -10946,7 +11100,19 @@ class ContentConverter {
 		const tags = (cfg.tags ?? ["th", "h1", "h2", "h3", "h4", "h5", "h6"]).filter((t) => /^[a-z0-9]+$/.test(String(t))).join("|");
 		const re = new RegExp(`<(${tags})(\\b[^>]*)>(\\s*)<b>((?:(?!</?b>)[\\s\\S])*?)</b>(\\s*)</\\1>`, "g");
 		let n = 0;
-		const out = html.replace(re, (m, t, attrs, ws1, inner, ws2) => { n++; return `<${t}${attrs}>${ws1}${inner}${ws2}</${t}>`; });
+		let out = html.replace(re, (m, t, attrs, ws1, inner, ws2) => { n++; return `<${t}${attrs}>${ws1}${inner}${ws2}</${t}>`; });
+		// bold on part of a heading goes too, except a lead label («Reflect:»), a single studied word («does») and
+		// two-language pages (redundant_bold.heading_part; env HDGPARTBOLD_OFF)
+		const hp = cfg.heading_part;
+		if (hp && hp.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[hp.env || "HDGPARTBOLD_OFF"])
+			&& !new RegExp(hp.two_language_pattern).test(out)) {
+			const keep = new RegExp(hp.keep_bold_pattern, "u");
+			out = out.replace(/<(h[2-6])(\b[^>]*)>((?:(?!<\/h[2-6]>)[\s\S])*)<\/\1>/g, (m, t, attrs, inner) => {
+				if (!inner.includes("<b>")) return m;
+				const plain = inner.replace(/<b>((?:(?!<\/?b>)[\s\S])*)<\/b>/g, (all, words) => keep.test(words.replace(/<[^>]+>/g, "").trim()) ? all : (n++, words));
+				return `<${t}${attrs}>${plain}</${t}>`;
+			});
+		}
 		if (n && run && typeof run.AddNote === "function")
 			run.AddNote("info", "ContentConverter", `${n} redundant bold run${n === 1 ? "" : "s"} dropped from header cells / headings (redundant_bold).`);
 		return n ? out : html;
@@ -11191,7 +11357,12 @@ class ContentConverter {
 		const btOn = !!bt && bt.enabled !== false
 			&& !(typeof process !== "undefined" && process.env && process.env[bt.env || "URLTRIM_OFF"]);
 		const pre = btOn ? "\\(?\\s*" : "", post = btOn ? "[).,;:!?]*\\s*" : "";
-		return new RegExp(`<(${tags})>\\s*${pre}(?:<a\\b[^>]*>)?\\s*(https?:\\/\\/[^\\s<"]+)\\s*(?:<\\/a>)?\\s*${post}<\\/\\1>`, "g");
+		// a video address typed from «www.» with no «https://» is the same bare address (elements.bare_video_url_embed.www_host;
+		// env VIDWWW_OFF)
+		const wc = DataService.Data.EmitTemplates.elements?.bare_video_url_embed?.www_host;
+		const www = wc && wc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[wc.env || "VIDWWW_OFF"])
+			? `|${wc.pattern}` : "";
+		return new RegExp(`<(${tags})>\\s*${pre}(?:<a\\b[^>]*>)?\\s*(https?:\\/\\/[^\\s<"]+${www})\\s*(?:<\\/a>)?\\s*${post}<\\/\\1>`, "g");
 	}
 
 	/** THE SOFT-BREAK SLASH NEVER OPENS A BLOCK. The parsed Writers Template writes a table cell's line break as « / »; a builder
@@ -14875,6 +15046,10 @@ class ContentConverter {
 			label = this.#buttonLabelBrackets(label, tpl);
 			// a file name is not a label: the document extension goes (buttons.label_file_name; env BTNFILE_OFF)
 			label = this.#buttonLabelFileName(label, tpl);
+			// a linked file's name after a dash is not part of «Download …» (button_download.word_download.file_tail; env BTNFILETAIL_OFF)
+			const ft = tpl.buttons.button_download?.word_download?.file_tail;
+			if (ft && ft.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ft.env ?? "BTNFILETAIL_OFF"]))
+				label = String(label).replace(new RegExp(ft.pattern), "$1");
 			// KB row 55: the writer's sentence full stop is not part of the label
 			label = this.#buttonLabelTrim(label, tpl);
 			// a link button whose label only says where it goes takes the topic as its label (kind_label_lead.topic_label)

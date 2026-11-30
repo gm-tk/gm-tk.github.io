@@ -2575,7 +2575,19 @@ class InteractiveScanner {
 						}
 					}
 				}
-				// A ONE-CELL TABLE OPENING WITH ITS OWN WIDGET TAG. The writer boxes a whole activity in a single cell, its tag first
+				// A VIDEO AND ITS REMINDER TYPED AS A TABLE after an interactive's data table are lesson content: the walk ends before the table.
+				// Data member_rule.video_alert_table_terminates; env VIDALERTTBL_OFF.
+				{
+					const vat = mrT.video_alert_table_terminates;
+					if (vat && vat.enabled !== false && normaliser && bundle.tables.length > 0
+						&& !(typeof process !== "undefined" && process.env && process.env[vat.env ?? "VIDALERTTBL_OFF"])
+						&& this.#isVideoAlertTable(next.block, normaliser, vat)) {
+						run?.AddNote?.("info", "InteractiveScanner", `${bundle.type}: a video-and-reminder table is the writer's own page content — the capture ends before it.`);
+						next.block._videoAlertGrid = vat.grid ?? null;
+						break;
+					}
+				}
+				// A ONE-CELL TABLE OPENING WITH ITS OWN WIDGET TAG.The writer boxes a whole activity in a single cell, its tag first
 				// («[Multichoice [autocheck]] 1B: Check your understanding / [Body] Choose the correct answer …»): that table is the next
 				// widget, never a member of the capture before it. The walk ends before it and the main loop's #interactiveInTable opens
 				// it. Fenced on captured content, so a bare opener keeps the table the writer put under it.
@@ -3161,7 +3173,17 @@ class InteractiveScanner {
 				}
 			}
 
-			// THE ONE-STATEMENT WIDGET ENDS AT THE NEXT HEADING. A slider typed as its opener's own statement («[slider] I know
+			// A BUTTON AFTER A TICK LIST IS THE PAGE'S, NEVER THE LIST'S: a checklist that holds its own lines ends before the
+			// next button («[Button: Submit Learning]»), so the list can be built and the button too.
+			// Data member_rule.selection_list_button_ends {env SELBOXFORMS_OFF}.
+			{
+				const slb = _mrB.selection_list_button_ends;
+				if (slb && slb.enabled !== false && bundle.type === "selectionBox" && (slb.tags ?? ["button"]).includes(p?.tag)
+					&& !(typeof process !== "undefined" && process.env && process.env[slb.env ?? "SELBOXFORMS_OFF"])
+					&& bundle.memberItems.some((m) => m && m.type === "black" && new RegExp(slb.list_line_pattern, "m").test(String(m.text ?? "")))) break;
+			}
+
+			// THE ONE-STATEMENT WIDGET ENDS AT THE NEXT HEADING.A slider typed as its opener's own statement («[slider] I know
 			// about Te Wheke») plus a red scale note holds no table and no member of its own, so neither the table-data
 			// section break below nor the lone-heading rule (which waits for a captured member, and keeps a heading followed by a
 			// picture) can end it — and the whole next section («[H3] What is Te Wheke?», its picture request, its paragraphs)
@@ -5541,6 +5563,16 @@ class InteractiveScanner {
 	 *
 	 * @returns {string|null} the box tag, or null
 	 */
+	static #isVideoAlertTable(block, normaliser, cfg) {
+		const rows = Array.isArray(block?.rows) ? block.rows : [];
+		if (rows.length !== 1 || !Array.isArray(rows[0])) return false;
+		const first = String(rows[0][0] ?? "").trim();
+		if (!/^\u{1f534}\[RED TEXT\]/u.test(first)) return false;
+		const tags = [...first.matchAll(/\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu)]
+			.map((m) => normaliser.Parse(m[1]).primary?.tag ?? "");
+		return tags[0] === cfg.first_tag && tags.slice(1).includes(cfg.with_tag);
+	}
+
 	static #oneCellCalloutTable(block, normaliser, cfg) {
 		const cells = (Array.isArray(block?.rows) ? block.rows : []).flatMap((row) => (Array.isArray(row) ? row : []))
 			.map((c) => String(c ?? "").trim()).filter(Boolean);

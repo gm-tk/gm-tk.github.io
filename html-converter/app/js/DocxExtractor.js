@@ -2264,6 +2264,9 @@ class DocxExtractor {
 		this.#pastedDevNotes(blocks, cfg.pasted_developer_notes);
 		this.#typedColourLabel(blocks, cfg.typed_colour_label);
 		this.#quizTagAfterTitle(blocks, cfg.quiz_tag_after_title);
+		this.#markerWordDefinition(blocks, cfg.hover_marker_word_definition);
+		this.#linkEchoTag(blocks, cfg.link_echo_tag);
+		this.#redButtonName(blocks, cfg.red_button_name);
 		for (const b of blocks) {
 			if (b.kind === "table" && cellsOn) {
 				if (Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map((c) => (typeof c === "string" && c.indexOf("]") >= 0 ? fix(c) : c)) : r));
@@ -2531,6 +2534,49 @@ class DocxExtractor {
 	 * @param {Object|undefined} c - the bracketless_request block
 	 * @returns {string} the text, its opening span bracketed when the rule applies
 	 */
+	static #linkEchoTag(blocks, c) {
+		// a red «[URL: x]» that only repeats a hyperlink the same paragraph already carries on its words, with the sentence
+		// going on, is dropped so the sentence stays whole (env URLECHO_OFF)
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "URLECHO_OFF"])) return;
+		const re = new RegExp(c.tag_pattern, "giu");
+		const key = (u) => String(u ?? "").trim().replace(/\/+$/, "").toLowerCase();
+		for (const b of blocks) {
+			if (b.kind !== "para" || typeof b.text !== "string" || !(b.links ?? []).length) continue;
+			const urls = new Set((b.links ?? []).map((l) => key(l?.target ?? l)));
+			b.text = b.text.replace(re, (m, url, offset, whole) => (urls.has(key(url)) && whole.slice(0, offset).trim() && whole.slice(offset + m.length).trim() ? " " : m));
+		}
+	};
+
+	static #redButtonName(blocks, c) {
+		// a button's name typed in red brackets inside a sentence («Click on the (Go to journal) button») is the sentence's
+		// own words (env REDBTNWORDS_OFF)
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "REDBTNWORDS_OFF"])) return;
+		const re = new RegExp(c.pattern, "gu");
+		const fix = (s) => (typeof s === "string" ? s.replace(re, "$1 ") : s);
+		for (const b of blocks) {
+			if (typeof b.text === "string") b.text = fix(b.text);
+			if (Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(fix) : r));
+		}
+	};
+
+	static #markerWordDefinition(blocks, c) {
+		// «[Mouseover definition]» then the hovered words then the definition in its own red brackets: rewritten to the form
+		// the hover weaving reads, «words [hover definition: …]» (env MOUSEOVERDEF_OFF)
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "MOUSEOVERDEF_OFF"])) return;
+		const res = (c.patterns ?? []).map((p) => new RegExp(p, "giu"));
+		const open = "\u{1f534}[RED TEXT]", close = "[/RED TEXT]\u{1f534}";
+		const fix = (s) => {
+			if (typeof s !== "string" || !new RegExp(c.marker_hint, "i").test(s)) return s;
+			let t = s;
+			for (const re of res) t = t.replace(re, (m, words, def) => `${words.trim()}${open} [hover definition: ${def.replace(/\s+/g, " ").trim()}] ${close}`);
+			return t;
+		};
+		for (const b of blocks) {
+			if (typeof b.text === "string") b.text = fix(b.text);
+			if (Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(fix) : r));
+		}
+	};
+
 	static #bracketlessRequest(text, normaliser, c) {
 		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && (process.env[c.env ?? "BRACKETLESSREQ_OFF"] || process.env[c.verb_start_env ?? "BRACKETLESSVERB_OFF"]))) return text;
 		const m = /^(\s*)\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/u.exec(String(text));

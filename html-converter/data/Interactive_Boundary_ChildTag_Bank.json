@@ -630,6 +630,25 @@
 				"tags": ["alert", "side alert", "important"],
 				"residue_keeps_capture": "^(?:to the )?(?:left|right|lhs|rhs)[.]?$"
 			},
+			"video_alert_table_terminates": {
+				"_doc": "A one-row table whose first cell opens with a [video] tag and also holds an [alert] tag is a lesson video with the writer's own reminder box, typed as a table after an interactive's data table: never the interactive's data. A widget already holding a data table ends its capture before it, and the table takes the page path. Env VIDALERTTBL_OFF.",
+				"enabled": true,
+				"env": "VIDALERTTBL_OFF",
+				"first_tag": "video",
+				"with_tag": "alert",
+				"grid": {
+					"col_classes": ["col-md-8 col-12", "col-md-4 col-12"],
+					"box_open": "<div class=\"alert\">\n<div class=\"row\">\n<div class=\"col-12\">",
+					"box_close": "</div>\n</div>\n</div>"
+				}
+			},
+			"selection_list_button_ends": {
+				"_doc": "A tick list that already holds its listed lines ends before the next button: the button is the page's own («Submit Learning»), and the list then builds. Env SELBOXFORMS_OFF.",
+				"enabled": false,
+				"env": "SELBOXFORMS_OFF",
+				"tags": ["button"],
+				"list_line_pattern": "^\\s*[•●▪‣◦☐❑□]\\s*\\S"
+			},
 			"widget_table_terminates": {
 				"_doc": "A table holding one non-empty cell that opens with a widget tag is that widget: the capture before it ends there, so the next activity is not swallowed into the previous hand-off box. Fenced on captured content.",
 				"enabled": true,
