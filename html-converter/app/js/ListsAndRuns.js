@@ -682,6 +682,12 @@ class ListsAndRuns {
 		// Data elements.info_trigger_anchor.long_run; env HOVERLONGRUN_OFF.
 		const _lr = DataService.Data.EmitTemplates.elements?.info_trigger_anchor?.long_run;
 		const _lrOn = !!_lr && _lr.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_lr.env ?? "HOVERLONGRUN_OFF"]);
+		// a word marked both bold and italic arrives as one pair inside the other: it anchors as the bold word does
+		// (elements.info_trigger_anchor.nested_pair; env HOVERNESTED_OFF)
+		const _np = DataService.Data.EmitTemplates.elements?.info_trigger_anchor?.nested_pair;
+		if (_np && _np.enabled !== false && s.includes(_it0) && !(typeof process !== "undefined" && process.env && process.env[_np.env ?? "HOVERNESTED_OFF"])) {
+			s = s.replace(new RegExp(`<b><i>([^<]*)</i></b>(?=${_it0})`, "g"), "<b>$1</b>");
+		}
 		s = s.replace(new RegExp(`<(b|i)>([^<]*)</\\1>${_it0}([^${_it0}${_it1}]*)${_it1}`, "g"),
 			(m, tag, inner, def) => {
 				if (_lrOn && !(_lr.skip_def_pattern && new RegExp(_lr.skip_def_pattern, "u").test(def))) {

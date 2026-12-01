@@ -47,6 +47,13 @@
 			"line_pattern": "speech bubble text",
 			"note": "A label line left in the Writers Template was taken out of the lesson text: {labels}"
 		},
+		"doubled_default_button": {
+			"_doc": "ONE BUTTON, NOT TWO. A writer types a button with its words and then the link tag that carries its address («[Button] External link. [Link:] https://…», «[button] Unions [hyperlink: https://…]»). The link tag built a second button with only the stock words and the same address, straight after the first. That second button is dropped. Two buttons that both carry only stock words, or two different addresses, are left as they are. Env DUPGOBTN_OFF.",
+			"enabled": true,
+			"env": "DUPGOBTN_OFF",
+			"default_labels": ["Go to website", "Go to video"],
+			"red_link_pattern": "\\[\\s*(?:hyper)?link\\s*:\\s*(https?://[^\\]\\s\\u{1f534}]+)\\s*\\]"
+		},
 		"stray_writer_codes": {
 			"_doc": "A working code the writer left in the lesson text («What is good about this work? [TIB]», TRR304) is not learner text: it leaves the lines, and one red note on the page names it and how often. Only the listed codes. Env STRAYCODE_OFF.",
 			"enabled": true,
@@ -1731,6 +1738,11 @@
 			}
 		},
 		"info_trigger_anchor": {
+			"nested_pair": {
+				"_doc": "A HOVER AFTER A WORD MARKED BOTH BOLD AND ITALIC KEEPS ITS DEFINITION. The word arrives as an italic run inside a bold one; it is read as the bold word before it, so the word takes the definition span as a bold word does. Env HOVERNESTED_OFF.",
+				"enabled": true,
+				"env": "HOVERNESTED_OFF"
+			},
 			"highlight_phrase": {
 				"_doc": "THE HOVER'S ANCHOR IS THE WRITER'S HIGHLIGHTED PHRASE. The writer highlights the words a hover trigger annotates («Kia kaha, kia māia [HInfo trigger: be strong, be confident]» with «Kia kaha, kia māia» highlighted) and the human's infoTrigger span covers that whole phrase; the anchor rule took only the last word («māia»). The extractor records each highlighted phrase of a paragraph (block.marks, kind hl); when the hover's anchor text ENDS with one such phrase of two to max_words words, typed plain, the whole phrase is the span's anchor (a phrase the writer also bolded or italicised is the bold-run rule's anchor already). A one-word highlight is already the last word, so it is left alone.",
 				"enabled": true,
@@ -5164,7 +5176,7 @@
 				"opener_description": {
 					"enabled": true,
 					"env": "MODALOPENERDESC_OFF",
-					"min_words": 1,
+					"min_words": 8,
 					"_doc": "THE SET'S DESCRIPTION IS ITS OPENER EVEN WITH A NUMBER IN IT. A leading marker that arrives before the first set, with no text after it, is the widget's opener; one typed as a description that counts its tiles («[3 Click modal XL with a graphic on the front of the tile. On click, modal pops out …]») carried a digit, so it opened an empty «set 3» ahead of set 1 and the finished widget had a set with no trigger and no content — the whole build declined. A leading marker whose own bracket runs to min_words words or more is read as the opener, numbered or not."
 				},
 				"bold_lead_label": true,

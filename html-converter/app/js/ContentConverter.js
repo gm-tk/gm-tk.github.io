@@ -1163,6 +1163,34 @@ class ContentConverter {
 
 	/** A writer's working code left in the lesson text («What is good about this work? [TIB]») leaves it; one red note per
 	 *  page names the code and how often. Data red_flag.stray_writer_codes; env STRAYCODE_OFF. */
+	// the link tag after a labelled button builds a second, stock-worded button with the same address: dropped when it follows
+	// that button directly (red_flag.doubled_default_button; env DUPGOBTN_OFF)
+	static #doubledDefaultButton(parts, tpl) {
+		const c = tpl.red_flag?.doubled_default_button;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "DUPGOBTN_OFF"])) return;
+		const stock = new Set((c.default_labels ?? []).map((l) => l.toLowerCase()));
+		const button = /<a href="([^"]+)" target="_blank"><div class="(?:externalButton|button)">([^<]*)<\/div><\/a>/g;
+		let prev = null;
+		for (let i = 0; i < parts.length; i++) {
+			if (typeof parts[i] !== "string") { prev = null; continue; }
+			if (!parts[i].trim()) continue;
+			let out = "", at = 0, m;
+			button.lastIndex = 0;
+			while ((m = button.exec(parts[i]))) {
+				const between = parts[i].slice(at, m.index);
+				if (between.trim()) prev = null;
+				const label = m[2].trim().toLowerCase();
+				const twin = !!prev && prev.url === m[1] && stock.has(label) && !stock.has(prev.label);
+				out += between + (twin ? "" : m[0]);
+				if (!twin) prev = { url: m[1], label };
+				at = m.index + m[0].length;
+			}
+			const tail = parts[i].slice(at);
+			if (tail.trim()) prev = null;
+			parts[i] = out + tail;
+		}
+	}
+
 	static #strayCodes(parts, tpl, run) {
 		const c = tpl.red_flag?.stray_writer_codes;
 		if (!c || c.enabled === false || !tpl.red_flag?.cs_form) return;
@@ -6002,6 +6030,7 @@ class ContentConverter {
 		}
 		this.#teamAddressLines(parts, tpl, run);
 		this.#strayCodes(parts, tpl, run);
+		this.#doubledDefaultButton(parts, tpl);
 		this.#strayLabelLines(parts, tpl, run);
 		this.#inlineDevNotes(parts, tpl, run);
 		this.#alongsidePictures(parts, tpl, run);
@@ -12885,6 +12914,15 @@ class ContentConverter {
 	 * variant WITH its link keeps the linked button) without a second copy of the
 	 * discriminator to drift.
 	 */
+	// the one address typed inside a link tag in the button's own paragraph (red_flag.doubled_default_button.red_link_pattern;
+	// env DUPGOBTN_OFF)
+	static #redLinkAddress(it, tpl) {
+		const c = tpl.red_flag?.doubled_default_button;
+		if (!c || c.enabled === false || !c.red_link_pattern || (typeof process !== "undefined" && process.env && process.env[c.env ?? "DUPGOBTN_OFF"])) return "";
+		const found = [...String(it?.block?.text ?? "").matchAll(new RegExp(c.red_link_pattern, "giu"))];
+		return found.length === 1 ? found[0][1] : "";
+	}
+
 	static #followingButtonUrl(nxt) {
 		const tpl = DataService.Data.EmitTemplates;
 		const auRule = tpl.buttons.absorb_following_url;
@@ -14934,6 +14972,14 @@ class ContentConverter {
 			// by the main loop's usual "_consumed" check.
 			// Data flags: buttons.absorb_following_url, buttons.button_linked
 			// Env toggle: BTNURL_OFF
+			// the address typed inside the red link tag on the button's own line («[Link: https://…]», all of it red)
+			if (key === "button" && !dropboxFired && !url) {
+				const own = this.#redLinkAddress(it, tpl);
+				if (own) {
+					url = own;
+					form = tpl.buttons.button_linked.form;
+				}
+			}
 			if (key === "button" && !dropboxFired && !url) {
 				const nxt = bodyItems[i + 1];
 				const nurl = this.#followingButtonUrl(nxt);   // "" unless the rule is on (BTNURL_OFF)

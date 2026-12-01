@@ -1,4 +1,10 @@
 {
+	"alert_link_brackets": {
+		"_doc": "AN ALERT TAG WITH ITS ADDRESSES IN BRACKETS KEEPS ITS SENTENCE. A course writer types «[alert.top.] (address) (address) Not sure about a word? Visit the Collins Dictionary …», where the sentence's own words already carry the two links. Read as written, the box closed over the bracketed addresses and the sentence fell outside it. When every bracketed address is also linked in the paragraph, the bracketed copies leave the tag's line. Env ALERTLINKPARENS_OFF.",
+		"enabled": true,
+		"env": "ALERTLINKPARENS_OFF",
+		"pattern": "^(\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[(?:alert|important|side alert)[^\\]]*\\]\\s*)\\.?\\s*\\(\\s*((?:\\[/RED TEXT\\]\\u{1f534}\\s*https?://\\S+?\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\)\\s*(?:\\(\\s*)?)+)(\\[/RED TEXT\\]\\u{1f534})"
+	},
 	"_meta": {
 		"title": "Input Document Rules — reading the writer-provided .docx files",
 		"purpose": "Machine-readable form of 00_Input_WordDoc_Interpretation_Rules.md: which parts of the Writers Template + Media List are real content, which are boilerplate to discard, how the docx is turned into the marker-text intermediate form, and how the media table's columns are recognised. DocxExtractor.js and MediaListParser.js read this file; nothing about input shapes is hard-coded.",
@@ -598,6 +604,11 @@
 		"italic": "*",
 		"bullet_prefix": "• ",
 		"preserve_leading_space": true,
+		"edge_tab_space": {
+			"_doc": "A bold or italic run that ends (or starts) in a tab keeps a space there, so the next word is not glued to it («Ich» + tabs + «habe» printed «Ichhabe»). Env STYLETABSPACE_OFF.",
+			"enabled": true,
+			"env": "STYLETABSPACE_OFF"
+		},
 		"wrap_per_line": {
 			"enabled": true,
 			"env": "STYLEPERLINE_OFF",
@@ -730,6 +741,11 @@
 		"self_closed_skip": {
 			"enabled": true,
 			"rule": "Word writes an EMPTY paragraph as a SELF-CLOSED <w:p w14:paraId=\"..\"/> (often in empty table cells inside a textbox, as in CHFUN01's Section A). If DocxExtractor.#findClose counted each as an OPEN with no matching close, the depth would ratchet up and a textbox-carrying paragraph's scan would run to end-of-body — the WHOLE module would collapse into ONE giant block: the front matter leaking into the output, every paragraph boundary lost (bullets glued, [tags] fused into prose), and IsContentStart never seeing the real [TITLE BAR]. When true, a self-closed <w:p .../> contributes NOTHING to the depth scan and is skipped as a top-level block (it has no content). A module with no self-closed paragraphs is unaffected BY CONSTRUCTION. Env toggle: SELFCLOSEP_OFF counts them as opens."
+		},
+		"join_link_runs": {
+			"_doc": "Neighbouring pieces of one link (same address, only spaces between) are one link, so each word keeps its own address even when the same word stands in another link nearby. Env LINKRUNJOIN_OFF.",
+			"enabled": true,
+			"env": "LINKRUNJOIN_OFF"
 		},
 		"textbox_lift": {
 			"enabled": true,

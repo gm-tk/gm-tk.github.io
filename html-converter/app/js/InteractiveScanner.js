@@ -1877,6 +1877,35 @@ class InteractiveScanner {
 	 * @param {Object} p      - item.parse.primary
 	 * @returns {boolean} true → swallow as a member; false → normal terminator handling
 	 */
+	// in a slide that has its own [Title], two things that read as a second paragraph are not one: a hover
+	// definition typed inside the slide's paragraph, and the slide's first [Body] after a stray line under its picture
+	static #titledSlideBody(bundle, item) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.member_rule?.slide_heading_member;
+		if (!cfg || cfg.enabled === false || !(cfg.types ?? []).includes(bundle?.type)) return false;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "SLIDEHEADMEM_OFF"]) return false;
+		const slide = [];
+		for (let k = bundle.memberItems.length - 1; k >= 0; k--) {
+			const m = bundle.memberItems[k];
+			if (m.type === "tag" && (cfg.after_tags ?? []).includes(m.parse?.primary?.tag)) break;
+			slide.push(m);
+		}
+		const typed = (f) => slide.some((m) => m.type === "tag" && String(m.parse?.folded ?? "").trim().toLowerCase() === f);
+		if (!typed(String(cfg.folded ?? "[title]"))) return false;
+		if (cfg.hover_pattern && new RegExp(cfg.hover_pattern, "iu").test(String(item?.parse?.folded ?? ""))) return true;
+		return !typed("[body]");
+	};
+
+	static #slideHeadingMember(bundle, item) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.member_rule?.slide_heading_member;
+		if (!cfg || cfg.enabled === false || !(cfg.types ?? []).includes(bundle?.type)) return false;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "SLIDEHEADMEM_OFF"]) return false;
+		const last = [...(bundle.memberItems ?? [])].reverse().find((m) => m?.type === "tag");
+		if (!(cfg.after_tags ?? []).includes(last?.parse?.primary?.tag)) return false;
+		if (String(item?.parse?.folded ?? "").trim().toLowerCase() !== String(cfg.folded ?? "[title]")) return false;
+		const black = String(item?.blackAfter ?? "").trim();
+		return !!black && black.split(/\s+/).length <= (cfg.max_words ?? 14);
+	};
+
 	static #hintTitleMember(bundle, item, p) {
 		if (typeof process !== "undefined" && process.env && process.env.HINTTITLE_OFF) return false;
 		const cfg = DataService.Data.BoundaryBank?._meta?.member_rule?.hint_title_member;
@@ -3010,7 +3039,7 @@ class InteractiveScanner {
 					if (isBody) sawBodySince = true;
 					if (["image", "video", "audio"].includes(mp?.tag) && sawBodySince) postImageBody = true;
 				}
-				if (reachedSlide && postImageBody) break;   // 2nd post-image body → free body resumes after the carousel
+				if (reachedSlide && postImageBody && !this.#titledSlideBody(bundle, next)) break;   // 2nd post-image body → free body resumes after the carousel
 			}
 
 			// MEDIA-SERIES SECTION BREAK (as in ENGS404-00). A carousel authored as a
@@ -3825,6 +3854,12 @@ class InteractiveScanner {
 			// The accordion/clickDrop/flipCard title-stops are untouchable BY CONSTRUCTION
 			// through the `types` gate. Data member_rule.hint_title_member; env HINTTITLE_OFF.
 			if (p && absolute.has(p.tag) && this.#hintTitleMember(bundle, next, p)) {
+				this.#collectMember(bundle, next, run);
+				continue;
+			}
+			// a slide's own [Title], directly after its slide tag, is the slide's title
+			// (member_rule.slide_heading_member; env SLIDEHEADMEM_OFF)
+			if (p && absolute.has(p.tag) && this.#slideHeadingMember(bundle, next)) {
 				this.#collectMember(bundle, next, run);
 				continue;
 			}

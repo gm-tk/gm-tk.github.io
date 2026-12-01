@@ -670,6 +670,16 @@
 				"cell_tag_pattern": "\\[\\s*(image|video)\\s*\\]",
 				"_note": "(As in CHFUN01.) The CHFUN family authors a slideshow as ONE table whose every cell is a media cell ([image]/[video] red tag + URL, optional [caption]); the table IS the whole widget, so the member walk ENDS right after capturing it — the following [dropquiz] quiz section becomes its OWN bundle instead of being swallowed into the carousel's hand-off box. Cell test is all-or-nothing (a caption-only / text / tag-less-URL cell fails), so the rotate-banner and image|caption-table families never match. The media-cell table form occurs only in CHFUN01/04/05/06/07. Env toggle: CARMEDTBL_OFF (also turns off the matching carousel media_table BUILD in Emit_Templates)."
 			},
+			"slide_heading_member": {
+				"_doc": "A SLIDE'S OWN [Title] STAYS IN THE SLIDESHOW. A writer lays a slideshow out as [Slide 1:] then [Title], [Image], [Body] and [Web link]. [Title] reads as the page's title bar, a section end, so the slideshow closed on its first slide and every slide shipped loose. Directly after a slide tag, a short [Title] is the slide's title. Env SLIDEHEADMEM_OFF.",
+				"enabled": true,
+				"env": "SLIDEHEADMEM_OFF",
+				"types": ["carousel"],
+				"after_tags": ["slide n"],
+				"folded": "[title]",
+				"max_words": 14,
+				"hover_pattern": "^\\[\\s*(?:rollover|roll over|hover|mouse ?over)"
+			},
 			"hint_title_member": {
 				"enabled": true,
 				"types": [

@@ -1348,6 +1348,7 @@ class DocxExtractor {
 
 		// A tag the writer typed in BLACK at the head of a paragraph is re-marked red (see PromoteBlackLeadTags).
 		result = this.PromoteBlackLeadTags(result, normaliser, run);
+		result = this.#alertLinkBrackets(result, run);
 		// a button the writer asked for in black words, with its address (see ReadBlackButtonRequests).
 		result = this.ReadBlackButtonRequests(result, run);
 		// a plain «Knowledge» / «Practices» line in the overview heads its menu tab (see HeadOverviewTabs).
@@ -1595,6 +1596,28 @@ class DocxExtractor {
 			i++; n++;
 		}
 		if (n) run?.AddNote("info", "DocxExtractor", `${n} button request(s) typed in black read as the writer's [Button], left unwired (black_button_request).`);
+		return blocks;
+	};
+
+	// «[alert.top.] (link) (link) The sentence …»: the bracketed addresses repeat links the sentence's own words carry; they
+	// leave the tag's line, so the sentence stays the alert's (alert_link_brackets; env ALERTLINKPARENS_OFF)
+	static #alertLinkBrackets(blocks, run = null) {
+		const c = DataService.Data.InputDocRules.alert_link_brackets;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "ALERTLINKPARENS_OFF"])) return blocks;
+		const re = new RegExp(c.pattern, "iu");
+		const bare = (u) => String(u ?? "").trim().replace(/\/+$/, "").toLowerCase();
+		let n = 0;
+		for (const b of blocks) {
+			if (!b || b.kind !== "para" || !b.text) continue;
+			const m = b.text.match(re);
+			if (!m) continue;
+			const typed = m[2].match(/https?:\/\/[^\s)\u{1f534}]+/gu) ?? [];
+			const linked = new Set((b.links ?? []).map((l) => bare(l?.target)));
+			if (!typed.length || !typed.every((u) => linked.has(bare(u)))) continue;
+			b.text = m[1] + m[3] + b.text.slice(m[0].length);
+			n++;
+		}
+		if (n) run?.AddNote("info", "DocxExtractor", `${n} box tag(s) followed by bracketed addresses the sentence already links: the addresses leave the tag's line (alert_link_brackets).`);
 		return blocks;
 	};
 
@@ -3617,10 +3640,37 @@ class DocxExtractor {
 					pieces[pieces.length - 1].text += text;
 					continue;
 				}
-				if (currentLink) links.push({ text, target: currentLink });
+				if (currentLink) {
+					// the next piece of the same link, with only spaces between, is one link: its words are matched together
+					// (paragraph.join_link_runs; env LINKRUNJOIN_OFF)
+					const jl = rules.paragraph?.join_link_runs;
+					const last = links[links.length - 1];
+					const between = last && last.target === currentLink && last._to !== undefined
+						? pieces.slice(last._to).map((p) => p.text).join("") : null;
+					const entry = { text, target: currentLink };
+					Object.defineProperty(entry, "_to", { value: pieces.length + 1, writable: true, enumerable: false });
+					Object.defineProperty(entry, "_fmt", { value: `${!!bold}${!!italic}`, enumerable: false });
+					if (between !== null && !between.trim() && jl && jl.enabled !== false
+						&& !(typeof process !== "undefined" && process.env && process.env[jl.env ?? "LINKRUNJOIN_OFF"]))
+						Object.defineProperty(entry, "_gap", { value: between, enumerable: false });
+					links.push(entry);
+				}
 				pieces.push(vert ? { text, red, bold, italic, mark, markColor, hyper: hyperRed, vert } : { text, red, bold, italic, mark, markColor, hyper: hyperRed });
 				if (under) pieces[pieces.length - 1].under = true;
 			}
+		}
+
+		// a link broken into word and punctuation pieces («ENFUN09» «–» «Writing process») is one link: a piece that is only
+		// punctuation would be matched to another link's same mark (paragraph.join_link_runs; env LINKRUNJOIN_OFF)
+		for (let end = links.length - 1; end >= 2; end--) {
+			let start = end;
+			while (start > 0 && links[start]._gap !== undefined) start--;
+			const chain = links.slice(start, end + 1);
+			const mark = (l) => !!l.text.trim() && !/[\p{L}\p{N}]/u.test(l.text);
+			// pieces formatted differently stay apart: their words cannot be matched across a bold or italic edge
+			if (chain.length >= 3 && chain.slice(1, -1).some(mark) && chain.every((l) => l._fmt === chain[0]._fmt))
+				links.splice(start, chain.length, { text: chain.map((l, j) => (j ? l._gap : "") + l.text).join(""), target: chain[0].target });
+			end = start;
 		}
 
 		// THE BRACKET SPLIT ACROSS COLOURS. A writer sometimes types a tag's opening "[" in BLACK and the rest red
@@ -3894,8 +3944,12 @@ class DocxExtractor {
 					// restored, not the leading one)
 					const keepLead = rules.formatting_markers.preserve_leading_space
 						&& !(typeof process !== "undefined" && process.env && process.env.BOLDSPACE_OFF);
-					const lead = (keepLead && blackText.startsWith(" ")) ? " " : "";
-					const tail = blackText.endsWith(" ") ? " " : "";
+					// a tab at the run's edge separates words as a space does («Ich» + tabs + «habe»); formatting_markers
+					// .edge_tab_space, env STYLETABSPACE_OFF
+					const tabCfg = rules.formatting_markers.edge_tab_space;
+					const tabOn = !!tabCfg && tabCfg.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tabCfg.env ?? "STYLETABSPACE_OFF"]);
+					const lead = (keepLead && (blackText.startsWith(" ") || (tabOn && blackText.startsWith("\t")))) ? " " : "";
+					const tail = (blackText.endsWith(" ") || (tabOn && blackText.endsWith("\t"))) ? " " : "";
 					// A STYLED RUN ACROSS A SOFT LINE BREAK: a run that holds the writer's soft break ("\n") is wrapped line
 					// by line, so the per-line split downstream never leaves "**Strong g" / "Soft g**" with the markers
 					// shown. Data formatting_markers.wrap_per_line {bold, italic}; env STYLEPERLINE_OFF (the single wrap).
