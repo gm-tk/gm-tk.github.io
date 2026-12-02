@@ -1109,6 +1109,8 @@
 					"ENGR",
 					"ENGS"
 				],
+				"keep_series": ["BLLR", "HPRE"],
+				"_doc_keep_series": "THE SERIES WHOSE PUBLISHED HEADINGS KEEP THE WRITER'S ITALICS. Of the pool's 24 headings with part of the words in italics («Previewing *Land of Lizards*»), the published pages keep the italics in 7 and drop them in 17; the seven sit in two series, BLLR (4 of 4) and HPRE (2 of 2), and WJFUN (1 of 2). The two series keep their headings' italics. Env HEADITALICSER_OFF.",
 				"exclude_reo": true,
 				"_note": "The human ships BODY headings PLAIN (every template, almost every subject), so a whole-heading *italic* the writer typed (a section heading like '[H3] *What is online harassment or abuse?*') is stripped rather than rendered as <h3><i>…</i></h3>. The exception is the ENGLISH-READING families (ENGS / ENGC / ENGR / ENGJ / ENGI), where a kept italic is a NAMED WORK (book/story title, e.g. 'The Three Billy Goats Gruff') with no derivable difference from a section heading -> excluded by subject prefix; reo/bilingual modules are excluded via MenuBuilder.isReoModule (never mtkFlag). Strips via MenuBuilder.stripTextItalic (FA icons guarded). env HEADITALIC_OFF turns it off."
 			},
@@ -3684,6 +3686,13 @@
 				"title_heading": "<h3>{title}</h3>",
 				"min_title_chars": 2,
 				"strip_trailing_note": true,
+				"inside_tag": {
+					"_doc": "A TITLE TYPED INSIDE THE ACTIVITY TAG IS THE BOX TITLE. A writer types «[Interactive Activity 1A: Drag and Drop. Title: Renewable and Non-Renewable Resources]» (or «[Interactive: Flip Card. Title: Ways we can help]») with the title inside the red brackets and nothing after them; the human opens the box with the h3 of that title. Read as written, the tag's words became a red writer's note beside the box and the box had no title. With this on, a tag that is its own box's opener and ends in «Title: <words>» opens the box with the title as its h3 and prints no note for the tag's words. A tag with no «Title:» is unchanged. Env TAGINNERTITLE_OFF.",
+					"enabled": true,
+					"env": "TAGINNERTITLE_OFF",
+					"pattern": "^\\[[^\\]]*?\\bTitle\\s*:\\s*([^\\]]*[^\\]\\s])\\s*\\]?$",
+					"max_words": 12
+				},
 				"sentence_tail": {
 					"_doc": "THE ACTIVITY TAG'S SENTENCE TAIL IS THE BOX'S PROSE. The same widget-typed activity tag with a tail that is the learner's instruction rather than a title — «[Activity 3C Wordfind] Can you find these compound words in this word find?» (ENGS101), «[Activity drag and drop sorting] Formal or informal texts …», «[activity - drag and drop] Complete the following drag-and-drop activity …» — is not taken by the title rule, so the tail rode into the hand-off box with the widget's data; the human shows it as the activity's paragraph above the widget (the rendered boxes' first lines with an activity tag: 24 outside the human widget, 1 inside). With this on, when the widget is not built, the hand-off box renderer releases the tail of the bundle's own activity tag that the title rule left (an embedded activity id with no separate owner; at least min_words words, no bracket, no address, the tag's brackets closed) as page text just before the box, ahead of the lead_body_release lines; only when the box keeps other content. A built widget keeps the tail: its builder reads it (blanked, a true / false list built as flip cards). Env TAGSENTENCE_OFF.",
 					"enabled": true,
@@ -10860,6 +10869,19 @@
 		}
 	},
 	"body_region": {
+		"heading_instruction_tail": {
+			"_doc": "A WIDGET INSTRUCTION AFTER A DASH IN A HEADING LINE IS NOT THE HEADING. A writer types «[H4] A Year in a Kiwifruit Orchard – Drag and drop the images onto the correct season in the cycle.» (AGH1004 3.0) and the published page's heading is the words before the dash (the instruction sits in the interactive); the whole line became the heading. A heading line whose words after a dash or colon-dash open with a widget verb (drag, drop, click, match, select, choose, hover, tick, press) keeps the words before the dash as the heading and the instruction becomes a writer's note, so no word is lost. Env HDGINSTRTAIL_OFF.",
+			"enabled": true,
+			"env": "HDGINSTRTAIL_OFF",
+			"min_title_words": 2,
+			"pattern": "\\s[–—-]\\s+((?:drag|drop|click|match|select|choose|hover|tick|press)\\b.*)$"
+		},
+		"body_line_video": {
+			"_doc": "A BARE VIDEO ADDRESS TYPED IN A LEARNER'S LINE IS THE EMBEDDED VIDEO. A writer types «[body] Here are some tips for organising a dedicated space to do your work. https://www.youtube.com/watch?v=…» (OSOH401) or a line of two bare addresses (TWHK903); the address became a link to itself, where the published page shows the sentence and the video player under it. A paragraph holding bare YouTube addresses (the link's words are the address itself) keeps its other words as the paragraph and a player follows for each address. A titled link (words that are not the address) stays a link. Env BODYLINEVID_OFF.",
+			"enabled": true,
+			"env": "BODYLINEVID_OFF",
+			"id_pattern": "(?:youtu\\.be/|youtube\\.com/watch\\?v=)([\\w-]{11})"
+		},
 		"gathered_links": {
 			"enabled": true,
 			"env": "GATHERLINKS_OFF",
@@ -12282,6 +12304,17 @@
 					],
 					"_note": "THE ONE-LEVEL SHIFT UNDER A BODY [H1]: where a body [H1] sits above them, the rank rule would push the page's [H2] / [H3] TWO levels down while the human shifts them ONE: ARFUN [H2] → h3, ARFUN [H3] → h4, TWHT [H3] → h4 — a family dialect (§1d exception 1). EXPFUN [H2] is not listed (EXPFUN02 / 04 / 05 follow the rank). pin_levels pins the listed digit at digit + 1 (the level rides in the emitter's data-wd marker). Env HKEEPFAM3_OFF turns off this block only."
 				},
+				"digits_by_prefix_families_ced3": {
+					"enabled": true,
+					"env": "HKEEPCED3_OFF",
+					"3": [
+						"CEDO2",
+						"CEDO4",
+						"CEDO501",
+						"CEDR4"
+					],
+					"_note": "A WRITER'S [H3] STAYS LEVEL 3 IN THE CEDO2, CEDO4, CEDO501 AND CEDR4 INQUIRY SERIES (CEDO502 follows the shift: its pages scored worse with the pin). The writer's [H3] is built at the digit plus the body shift and the page's headings are then ranked from level 3, so under a page's [H2] the heading came out at h4 while the human keeps it at h3: in the pool's matched headings the human keeps [H3] at h3 in 16 of 17 CEDO ones (CEDO201, CEDO204, CEDO402) and 10 of 11 CEDR ones (CEDR401, CEDR203), and PageForge built 4 of the 16 and none of the 10 there. The Standard and Fundamentals pin does not reach them (the Inquiry template is not listed there, and CEDO is in its exclusion list). This block pins the digit by series. CEDK and TWHK / TWHR are already pinned in the families_2 block. Env HKEEPCED3_OFF turns off this block only."
+				},
 				"digits_by_prefix_families_2": {
 					"enabled": true,
 					"env": "HKEEPFAM2_OFF",
@@ -12933,6 +12966,19 @@
 				"env": "LESSONNOTE_OFF",
 				"pattern": "\\b(?:comic|outro|in\\s*development|indevelopment)\\b",
 				"_doc": "A LESSON TAG THAT IS A MEDIA NOTE IS NOT A PAGE BOUNDARY. A writer who names a lesson inside a placeholder note — «[lesson 1 outro comic in development]», «[outro comic lesson 3]», «[Lesson 4 intro comic in development]» — has written a note about a picture still to come, not a new lesson: the bracket parses as a [LESSON N] page boundary and splits the lesson in two (an empty page, a page holding only the note). A lesson-tag span whose folded text matches `pattern` is a writer instruction (the red note the developer sees), the lesson continuing on its page. OFF: every lesson-tag span is a page boundary."
+			},
+			"lesson_overview_title": {
+				"_doc": "A SHORT TITLE TYPED AFTER «[Lesson Overview]» IS THE LESSON'S TITLE. A writer types «[Lesson Overview] Steps to Strengthening my Hauora» (CEDW501, five lessons of six) and the published page's h1 is those words; the marker is a section marker, so the words stayed page text and the page took a later heading as its title. A tag whose words are a short title (nine words or fewer, no closing punctuation, one line) is read as the lesson's title bar. Env LOTITLE_OFF.",
+				"enabled": true,
+				"env": "LOTITLE_OFF",
+				"max_words": 9,
+				"deny_pattern": "[.:!?]\\s*$"
+			},
+			"note_page_tag": {
+				"_doc": "A PAGE TAG THAT IS A LAYOUT NOTE IS NOT A PAGE BOUNDARY. A writer who describes the pages of a pictured diary inside the lesson, «[Page 2 of diary]», «[Page 3 of diary]», has written a note about a picture, not a page: read as page marks they cut the lesson into three pages where the published module keeps it whole (CEDW501 lesson 7). A page tag whose words are «Page N of …» is taken out as a writer's instruction. Env PAGENOTE_OFF.",
+				"enabled": true,
+				"env": "PAGENOTE_OFF",
+				"pattern": "^\\s*\\[?\\s*page\\s*\\d+\\s+of\\b"
 			},
 			"front_matter_fold": {
 				"enabled": true,

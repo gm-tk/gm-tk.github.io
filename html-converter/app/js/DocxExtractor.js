@@ -2290,6 +2290,8 @@ class DocxExtractor {
 		this.#markerWordDefinition(blocks, cfg.hover_marker_word_definition);
 		this.#linkEchoTag(blocks, cfg.link_echo_tag);
 		this.#redButtonName(blocks, cfg.red_button_name);
+		this.#linkStandardTitle(blocks, cfg.standard_title_link);
+		this.#closeAnswerNote(blocks, cfg.unclosed_answer_note);
 		for (const b of blocks) {
 			if (b.kind === "table" && cellsOn) {
 				if (Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map((c) => (typeof c === "string" && c.indexOf("]") >= 0 ? fix(c) : c)) : r));
@@ -2567,6 +2569,44 @@ class DocxExtractor {
 			if (b.kind !== "para" || typeof b.text !== "string" || !(b.links ?? []).length) continue;
 			const urls = new Set((b.links ?? []).map((l) => key(l?.target ?? l)));
 			b.text = b.text.replace(re, (m, url, offset, whole) => (urls.has(key(url)) && whole.slice(0, offset).trim() && whole.slice(offset + m.length).trim() ? " " : m));
+		}
+	};
+
+	/** AN ANSWER NOTE TYPED WITH ITS BRACKET LEFT OPEN IS STILL THE WRITER'S NOTE. A writer types «[Correct order: Ko tōku matua ia.» in red
+	 *  and closes the bracket in the next run or not at all (TRR304 lesson 3); read as text, the answer printed in the learner's lines. A red
+	 *  span that opens with the pattern and holds no «]» gets its closing bracket, so the line leaves the lesson text as a note.
+	 *  Data red_runs.repair_missing_bracket.unclosed_answer_note; env UNCLOSEDANS_OFF. */
+	static #closeAnswerNote(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "UNCLOSEDANS_OFF"])) return;
+		const open = new RegExp(c.pattern, "iu");
+		const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
+		const fix = (s) => (typeof s !== "string" ? s : s.replace(RED, (whole, inner) => (open.test(inner) && inner.indexOf("]") < 0
+			? "\u{1f534}[RED TEXT]" + inner.replace(/\s*$/, "") + "] [/RED TEXT]\u{1f534}" : whole)));
+		for (const b of blocks) {
+			if (typeof b.text === "string") b.text = fix(b.text);
+			if (Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(fix) : r));
+		}
+	};
+
+	/** A STANDARD'S TITLE IS LINKED TO THE ADDRESS THE WRITER TYPED IN RED BESIDE ITS NUMBER. The standards block types «28088 [pdf link]
+	 *  [URL: https://www.nzqa.govt.nz/…standardNumber=28088] (Version 3)» and, on the next line, the standard's title in bold or italics;
+	 *  the published page links that title to the red address (CEDO502, CEDO501, CEDT501). The title's emphasised words get the address as
+	 *  their link. Data red_runs.repair_missing_bracket.standard_title_link; env STDTITLELINK_OFF. */
+	static #linkStandardTitle(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "STDTITLELINK_OFF"])) return;
+		const urlRe = new RegExp(c.url_pattern, "i");
+		for (let i = 0; i < blocks.length; i++) {
+			const b = blocks[i];
+			if (b.kind !== "para" || typeof b.text !== "string") continue;
+			const m = urlRe.exec(b.text);
+			if (!m) continue;
+			let j = i + 1;
+			while (j < blocks.length && blocks[j].kind === "para" && !String(blocks[j].text ?? "").trim()) j++;
+			const nb = blocks[j];
+			if (!nb || nb.kind !== "para" || typeof nb.text !== "string" || nb.text.indexOf("[LINK:") >= 0) continue;
+			const tm = /^(\s*)(\*{1,2}|__)([^*_\n]{4,200}?)\2/.exec(nb.text);
+			if (!tm) continue;
+			nb.links = [...(nb.links ?? []), { text: tm[3].trim(), target: m[1] }];
 		}
 	};
 
@@ -3113,9 +3153,10 @@ class DocxExtractor {
 		// Data: Input_Doc_Rules.paragraph.textbox_lift   Env toggle: TXBXLIFT_OFF
 		const _tbl = rules.paragraph?.textbox_lift;
 		const _bodyXml = xml.slice(xml.indexOf("<w:body>") + 8, xml.lastIndexOf("</w:body>"));
-		const body = _tbl && _tbl.enabled !== false
+		const _liftedBody = _tbl && _tbl.enabled !== false
 			&& !(typeof process !== "undefined" && process.env && process.env[_tbl.env ?? "TXBXLIFT_OFF"])
 			? this.#liftTextBoxes(_bodyXml, _tbl) : _bodyXml;
+		const body = this.#unwrapProofTables(_liftedBody, rules);
 
 		// walk top-level elements: tables first (they contain paragraphs,
 		// so we must not double-read their inner w:p as body paragraphs)
@@ -3245,7 +3286,41 @@ class DocxExtractor {
 					}
 				}
 				ops.push({ at: s, end: e, text: "" });
-				ops.push({ at: c < 0 ? body.length : c + 6, end: null, text: inner });
+				// THE WORDS DRAWN ON A PICTURE ARE THE PICTURE'S, NOT THE PAGE'S (textbox_lift.picture_words): a text box whose anchoring
+				// paragraph also holds a picture, or that follows a paragraph opening with the writer's [Image] request, is the label or
+				// the equation drawn over the picture; printed as loose paragraphs it is text the human page does not have. Its words
+				// are kept in one red note naming them, so no writer's word is lost.
+				let liftedInner = inner;
+				const pw = cfg.picture_words;
+				if (pw && pw.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[pw.env ?? "TBOXPICNOTE_OFF"])) {
+					const boxWords = [...inner.matchAll(/<w:p\b[\s\S]*?<\/w:p>/g)]
+						.map((pm) => [...pm[0].matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map((m) => m[1]).join("").replace(/\s+/g, " ").trim())
+						.filter(Boolean);
+					if (boxWords.length && !boxWords.some((w) => w.includes("[") || w.includes("]")) && boxWords.join(" ").length <= (pw.max_chars ?? 200)) {
+						let p0 = Math.max(body.lastIndexOf("<w:p ", s), body.lastIndexOf("<w:p>", s));
+						const anchorXml = p0 >= 0 && c > e ? body.slice(p0, c + 6) : "";
+						let bare = anchorXml;
+						for (const [x, y] of this.#topSpans(bare, "mc:AlternateContent").reverse()) bare = bare.slice(0, x) + bare.slice(y);
+						const anchorHasPicture = /<w:drawing\b|<w:pict\b|<pic:pic\b|<v:imagedata\b/.test(bare);
+						// the paragraph before the anchor: the writer's [Image] request
+						let prevImage = false;
+						// walking back over empty and picture-only paragraphs, the first paragraph with words is the writer's [Image] request
+						let cur = p0;
+						for (let hop = 0; hop < (pw.look_back ?? 6) && cur > 0; hop++) {
+							const pe = body.lastIndexOf("</w:p>", cur);
+							const ps = pe > 0 ? Math.max(body.lastIndexOf("<w:p ", pe), body.lastIndexOf("<w:p>", pe)) : -1;
+							if (ps < 0) break;
+							const w = words(body.slice(ps, pe));
+							if (w) { prevImage = new RegExp(pw.prior_image_pattern ?? "^\\s*\\[\\s*image\\b", "i").test(w); break; }
+							cur = ps;
+						}
+						if ((pw.anchor_has_picture !== false && anchorHasPicture) || prevImage) {
+							const note = `[${pw.note_lead ?? "Words drawn on the picture:"} ${boxWords.join(" / ")}]`.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+							liftedInner = `<w:p><w:r><w:rPr><w:color w:val="FF0000"/></w:rPr><w:t xml:space="preserve">${note}</w:t></w:r></w:p>`;
+						}
+					}
+				}
+				ops.push({ at: c < 0 ? body.length : c + 6, end: null, text: liftedInner });
 			}
 			// apply in position order (a cut always starts inside its anchor, before the anchor's close)
 			ops.sort((x, y) => x.at - y.at || (x.end === null) - (y.end === null));
@@ -4082,6 +4157,66 @@ class DocxExtractor {
 		// render the words the writer typed inside the same hyperlink as the tag.
 		if (pieces.some((p) => p.hyper)) blk.hyperTag = true;
 		return blk;
+	};
+
+	/**
+	 * A LESSON TYPED INSIDE A PROOFREADING-COLUMN TABLE IS THE PAGE'S OWN CONTENT. Some writers wrap each lesson in a table whose
+	 * header row names the proofreading columns after the lesson's («English / Te Reo ║ PR1 ║ PR2») and whose one content row holds the
+	 * whole lesson in its first cell, every other cell empty; the tags in that cell then read as a table's cell, not as the page (the
+	 * accordion tag took the whole lesson into its hand-off box). The table is the writer's page wrapper, not a widget: its header row
+	 * is dropped and the first cell of each content row is read in its place, paragraphs and nested tables as they stand. Only a
+	 * top-level table whose header cells after the first all match header_cell_pattern, and whose content rows hold nothing outside
+	 * their first cell, is read this way; every other table (an answer-space sort table keeps its empty columns) is left whole.
+	 * Data: Input_Doc_Rules.proof_column_tables   Env toggle: PROOFTBL_OFF
+	 *
+	 * @param {string} bodyXml - the body's XML
+	 * @param {Object} rules - Input_Doc_Rules.json
+	 * @returns {string} the body XML with each such table replaced by its content rows' first cells
+	 */
+	static #unwrapProofTables(bodyXml, rules) {
+		const cfg = rules?.proof_column_tables;
+		if (!cfg || cfg.enabled === false || !bodyXml) return bodyXml;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "PROOFTBL_OFF"]) return bodyXml;
+		const headRe = new RegExp(cfg.header_cell_pattern ?? "^\\s*PR\\s?\\d\\s*$", "i");
+		const plain = (x) => [...x.matchAll(/<w:t(?: [^>]*)?>([\s\S]*?)<\/w:t>/g)].map((m) => m[1]).join("").replace(/\s+/g, " ").trim();
+		// the direct children of an element: its open and close tags, then each child named `tag` by depth
+		const children = (xml, tag) => {
+			const out = [];
+			let pos = xml.indexOf(">") + 1;
+			while (pos < xml.length) {
+				const m = new RegExp(`<${tag}[ >]`, "g");
+				m.lastIndex = pos;
+				const f = m.exec(xml);
+				if (!f) break;
+				const end = this.#findClose(xml, f.index, tag);
+				out.push(xml.slice(f.index, end));
+				pos = end;
+			}
+			return out;
+		};
+		let out = "";
+		let pos = 0;
+		while (pos < bodyXml.length) {
+			const at = bodyXml.indexOf("<w:tbl>", pos);
+			if (at < 0) break;
+			const end = this.#findClose(bodyXml, at, "w:tbl");
+			const tbl = bodyXml.slice(at, end);
+			let repl = null;
+			const rows = children(tbl, "w:tr");
+			if (rows.length >= 2) {
+				const cellsOf = (r) => children(r, "w:tc");
+				const head = cellsOf(rows[0]);
+				if (head.length >= 2 && head.slice(1).every((c) => headRe.test(plain(c)))) {
+					const body = rows.slice(1).map(cellsOf);
+					if (body.every((cs) => cs.length === head.length && cs.slice(1).every((c) => plain(c) === ""))) {
+						repl = body.map((cs) => cs[0].replace(/^<w:tc\b[^>]*>(?:\s*<w:tcPr\b[\s\S]*?<\/w:tcPr>)?/, "").replace(/<\/w:tc>\s*$/, "")).join("");
+					}
+				}
+			}
+			out += bodyXml.slice(pos, at) + (repl ?? tbl);
+			pos = end;
+		}
+		return out + bodyXml.slice(pos);
 	};
 
 	/**

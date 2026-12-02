@@ -696,6 +696,13 @@
 				"env": "JOURNALTABLEEND_OFF",
 				"cell_pattern": "^\\[\\s*(?:learning\\s+)?journal\\s*\\]"
 			},
+			"alert_table_ends": {
+				"_doc": "A FOLLOWING ONE-ROW TABLE OF A PICTURE BESIDE THE WRITER'S ALERT IS THE PAGE'S OWN LAYOUT. A writer types «[Image] <address> ║ [alert] …» straight after a word-highlighter (or other widget) table; the widget took it as more data, so the alert and its picture went into the widget's hand-off box (OSAI101 lesson 2: the human builds the alert beside the picture on the page). With this on, a widget that already holds a table ends its capture before a two-cell one-row table with an alert cell and a picture cell. Env ALERTTBLEND_OFF.",
+				"enabled": true,
+				"env": "ALERTTBLEND_OFF",
+				"alert_cell_pattern": "^\\[\\s*(?:alert|important)\\b[^\\]]*\\]",
+				"picture_cell_pattern": "^\\[\\s*(?:image|picture|photo)\\b[^\\]]*\\]|^image\\b"
+			},
 			"title_panel_member": {
 				"enabled": true,
 				"types": [
@@ -844,6 +851,12 @@
 					"enabled": true,
 					"env": "DBXLEAD_OFF",
 					"text_tags": ["body", "body text"],
+					"activity_tag_opener": {
+						"_doc": "THE DROPBOX TYPED AS THE ACTIVITY TAG'S SECOND BRACKET TAKES NO MEMBER. A writer opens an activity and its upload area in one line, «[Activity 6C][Dropbox activity] Building your script», then types the activity's instructions as [body] lines and an accordion; the upload area's capture took every one of them as a member and the upload box released none, so the instructions, the accordion's pairs and the page's own words were lost from the page and from the hand-off page. With this on, an upload area opened by such a line takes no member: the lines after it are the page's and the box builds only its button. Env DBXACTLEAD_OFF.",
+						"enabled": true,
+						"env": "DBXACTLEAD_OFF",
+						"opener_pattern": "^\\s*\\[\\s*(?:[\\w ]*\\s)?activity\\s*[\\w.]*\\s*\\]\\s*\\[\\s*drop\\s*-?\\s*box\\b"
+					},
 					"follower_aliases": ["check in", "check-in"],
 					"opener_takes_no_members": true,
 					"_note_opener_takes_no_members": "An upload area OPENED by one of `follower_aliases` takes no following item as a member: the template types its whole request inside the red bracket, so what follows («[insert text] Congratulations! You've mastered the sounds …») is the page's own content and renders on the page, not inside a declined upload area's hand-off box."

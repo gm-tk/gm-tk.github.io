@@ -3602,6 +3602,7 @@ class ContentConverter {
 						// (TEFUN04 gold 1A,-,-,-,1B) — the synthetic box takes no letter there
 						const _pnPhasePage = typeof this.#pageLessonNumber === "number" && !run._levelMenu
 							&& (tpl.activity_wrapper?.phase_numbering?.synthetic_unnumbered !== false);
+						if (embeddedAct && actOwner === it && !reoMode && ActivitiesBuilder.insideTagTitle(it)) it._innerTitleOwner = true;   // its title opens the box below (typed_tag_title.inside_tag)
 						emit(...ActivitiesBuilder.activityOpen(actOwner, stack, run, false, this.#phaseBareId(actOwner, bundle.activityId, tpl), forceInt, bSupNote, this.#pageLessonNumber, this.#lessonLetterMap, (actOwner === saOwner && !_pnPhasePage) || actOwner === lvOwner || (actOwner === dbOwner && !_pnPhasePage)));
 						if (bSupNote) bSupNote.consumedBy = "activity-super-content";
 						// The level-pages id-led box: the writer's own lead title —
@@ -3665,6 +3666,15 @@ class ContentConverter {
 									run.AddNote("info", "ContentConverter",
 										`Page ${page.lessonLabel}: [${it.text}] — the tag's tail "${_tail}" is the activity title (typed_tag_title).`);
 								}
+							}
+						}
+						// A TITLE TYPED INSIDE THE TAG opens the box it owns (typed_tag_title.inside_tag; env TAGINNERTITLE_OFF)
+						if (embeddedAct && actOwner === it && !it._typedTitle && !reoMode && it._innerTitleOwner) {
+							const _itTitle = ActivitiesBuilder.insideTagTitle(it);
+							if (_itTitle) {
+								emit(Utils.FillTemplate(eiaCfg?.typed_tag_title?.title_heading ?? "<h3>{title}</h3>", { title: Utils.EscapeHtml(_itTitle) }));
+								it._typedTitle = _itTitle;
+								run.AddNote("info", "ContentConverter", `Page ${page.lessonLabel}: [${it.text}] — the title typed inside the tag "${_itTitle}" opens the box (typed_tag_title.inside_tag).`);
 							}
 						}
 						let actProse = false;
@@ -7017,7 +7027,47 @@ class ContentConverter {
 		return out;
 	}
 
+	/**
+	 * A BARE VIDEO ADDRESS TYPED IN A LEARNER'S LINE IS THE EMBEDDED VIDEO. A writer types «[body] Here are some tips for organising a
+	 * dedicated space to do your work. https://www.youtube.com/watch?v=…» (OSOH401), or a line of two bare addresses (TWHK903); the
+	 * address became a link to itself where the published page embeds the video under the sentence. A paragraph holding one or more
+	 * bare YouTube addresses (the link's words are the address itself) keeps its other words as the paragraph and the player follows
+	 * for each address. Data body_region.body_line_video; env BODYLINEVID_OFF.
+	 * @param {string} html - the page body
+	 * @returns {string} the body with each such paragraph split into its words and its players
+	 */
+	static #bodyLineVideo(html, run) {
+		const cfg = DataService.Data.EmitTemplates.body_region?.body_line_video;
+		if (!cfg || cfg.enabled === false || !html) return html;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "BODYLINEVID_OFF"]) return html;
+		const idRe = new RegExp(cfg.id_pattern ?? "(?:youtu\\.be/|youtube\\.com/watch\\?v=)([\\w-]{11})", "i");
+		const anchorRe = /<a href="([^"]+)" target="_blank">([^<]+)<\/a>/g;
+		let n = 0;
+		const out = html.replace(/^([\t ]*)<p>((?:(?!<\/p>)[\s\S])*?)<\/p>[\t ]*$/gm, (whole, ind, inner) => {
+			if (inner.indexOf("<a href=") < 0 || /<(?!\/?a\b)[a-z]/i.test(inner)) return whole;
+			const ids = [];
+			const rest = inner.replace(anchorRe, (m, href, label) => {
+				const id = idRe.exec(href)?.[1];
+				if (!id || String(label).trim() !== href) return m;
+				ids.push(href);
+				return "\u0001";
+			});
+			if (!ids.length) return whole;
+			const words = rest.replace(/\u0001/g, " ").replace(/\s+/g, " ").trim();
+			// a title or caption beside the address belongs to another rule (the video's own title line): only a sentence the
+			// writer typed before the address, or nothing, is kept
+			if (words && !/[.:!?]$/.test(words)) return whole;
+			n += ids.length;
+			const players = ids.map((u) => MediaBuilder.CellVideo(u, run)).filter(Boolean).map((e) => ind + String(e).split("\n").join("\n" + ind));
+			if (players.length !== ids.length) return whole;
+			return (words ? ind + "<p>" + words + "</p>\n" : "") + players.join("\n");
+		});
+		if (n && run) run.AddNote("info", "ContentConverter", `${n} bare video address${n === 1 ? "" : "es"} in a learner's line embedded as a video (body_region.body_line_video).`);
+		return out;
+	};
+
 	static #relevelHeadings(html, run) {
+		html = this.#bodyLineVideo(html, run);
 		const cfg = DataService.Data.EmitTemplates.body_region?.heading_relevel;
 		if (!cfg || cfg.enabled === false) return html;
 		if (typeof process !== "undefined" && process.env && process.env.RELEVEL_OFF) return html;
@@ -14644,7 +14694,21 @@ class ContentConverter {
 				return hit;
 			});
 			const _kwdOn = _kwdTpl || _kwdPfx || _kwdFamOn;
-			let _hHtml = this.#stripHeadingItalic(`<h${shifted}>${ListsAndRuns.inlineMarkup(headInline)}</h${shifted}>`, run);
+			// A WIDGET INSTRUCTION AFTER A DASH IN A HEADING LINE IS NOT THE HEADING («A Year in a Kiwifruit Orchard – Drag and drop the
+			// images onto the correct season»): the heading keeps the words before the dash; the instruction becomes the writer's note
+			// (body_region.heading_instruction_tail; env HDGINSTRTAIL_OFF)
+			let _hdgInstr = null, _headUse = headInline;
+			{
+				const _hit = tpl.body_region?.heading_instruction_tail;
+				if (_hit && _hit.enabled !== false && _hit.pattern && !(typeof process !== "undefined" && process.env && process.env[_hit.env || "HDGINSTRTAIL_OFF"])) {
+					const _hm = new RegExp(_hit.pattern, "iu").exec(String(headInline));
+					if (_hm && _hm.index > 0 && String(headInline).slice(0, _hm.index).trim().split(/\s+/).length >= (_hit.min_title_words ?? 2)) {
+						_headUse = String(headInline).slice(0, _hm.index).trim();
+						_hdgInstr = _hm[1].trim();
+					}
+				}
+			}
+			let _hHtml = this.#stripHeadingItalic(`<h${shifted}>${ListsAndRuns.inlineMarkup(_headUse)}</h${shifted}>`, run);
 			if (_kwdOn) _hHtml = _hHtml.replace(/^<h(\d)>/, `<h$1 data-wd="${(!_kwdTpl && !_kwdPfx && _kwdFamLevel) ? _kwdFamLevel : digit}">`);
 			// INSIDE AN ACTIVITY BOX THE WRITER'S DIGIT HOLDS (keep_writer_digit.in_activity; env INBOXDIGIT_OFF): a transient
 			// data-wdb marker the re-leveller pins only when the heading sits inside an activity box, and drops elsewhere
@@ -14655,6 +14719,7 @@ class ContentConverter {
 					_hHtml = _hHtml.replace(/^<h(\d)>/, `<h$1 data-wdb="${digit}">`);
 			}
 			out.push(_hHtml);
+			if (_hdgInstr) out.push(NotesAndComments.redFlag(`${_hdgInstr}`, run, "todo"));
 			if (softTail) out.push(...ListsAndRuns.renderBlackText(softTail, run, it.block?.links));
 			// Part-3 "BOTH" case: an embedded heading whose span is followed
 			// by body text — the following text is the NEXT element's body
@@ -15559,6 +15624,8 @@ class ContentConverter {
 		const off = typeof process !== "undefined" && process.env && process.env.HEADITALIC_OFF;
 		const on = cfg && cfg.enabled !== false && !off
 			&& !(cfg.exclude_subjects ?? []).some((s) => (run.moduleCode ?? "").startsWith(s))
+			// the series whose published headings keep the writer's italics (strip_italic.keep_series; env HEADITALICSER_OFF)
+			&& !((cfg.keep_series ?? []).some((s) => (run.moduleCode ?? "").startsWith(s)) && !(typeof process !== "undefined" && process.env && process.env.HEADITALICSER_OFF))
 			&& !(cfg.exclude_reo !== false && MenuBuilder.isReoModule(run));
 		return on ? MenuBuilder.stripTextItalic(html) : html;
 	}

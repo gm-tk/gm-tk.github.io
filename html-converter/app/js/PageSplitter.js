@@ -380,6 +380,42 @@ class PageSplitter {
 				}
 			}
 		}
+		// A PAGE TAG THAT IS A LAYOUT NOTE («[Page 2 of diary]», the writer describing the page of a pictured diary) is a writer
+		// instruction, not a page boundary. Data page_split.lesson_boundary_guard.note_page_tag; env PAGENOTE_OFF.
+		{
+			const _lbg2 = DataService.Data.EmitTemplates.page_split?.lesson_boundary_guard;
+			const _npt = _lbg2?.note_page_tag;
+			if (_lbg2?.enabled !== false && _npt && _npt.enabled !== false && _npt.pattern
+				&& !(typeof process !== "undefined" && process.env && process.env[_npt.env || "PAGENOTE_OFF"])) {
+				const _nptRe = new RegExp(_npt.pattern, "i");
+				for (const it of items) {
+					if (it.type !== "tag" || it.parse?.primary?.tag !== "page" || it.parse.primary.directive !== "PAGE_BOUNDARY") continue;
+					if (!_nptRe.test(it.parse.folded ?? "")) continue;
+					it.parse = { ...it.parse, tags: [], primary: null, class: "instruction" };
+					run.AddNote("info", "PageSplitter", `«${it.parse.folded}» is a layout note, not a page boundary (page_split.lesson_boundary_guard.note_page_tag).`);
+				}
+			}
+		}
+		// A SHORT TITLE TYPED AFTER «[Lesson Overview]» IS THE LESSON'S TITLE: CEDW501 types «[Lesson Overview] Steps to Strengthening my
+		// Hauora» and the published page's h1 is those words; the marker kept them as page text. The item is read as the lesson's title
+		// bar, so the page title takes the words. Data page_split.lesson_boundary_guard.lesson_overview_title; env LOTITLE_OFF.
+		{
+			const _lot = DataService.Data.EmitTemplates.page_split?.lesson_boundary_guard?.lesson_overview_title;
+			if (_lot && _lot.enabled !== false && normaliser
+				&& !(typeof process !== "undefined" && process.env && process.env[_lot.env || "LOTITLE_OFF"])) {
+				const _tbParse = (() => { try { return normaliser.Parse("[Title bar]"); } catch { return null; } })();
+				const _denyRe = new RegExp(_lot.deny_pattern ?? "[.:!?]\\s*$");
+				if (_tbParse?.primary?.tag === "title bar") {
+					for (const it of items) {
+						if (it.type !== "tag" || it.parse?.primary?.tag !== "lesson overview") continue;
+						const _w = String(it.blackAfter ?? "").replace(/[*_]+/g, "").replace(/\s+/g, " ").trim();
+						if (!_w || _w.split(" ").length > (_lot.max_words ?? 9) || _denyRe.test(_w) || /\n/.test(String(it.blackAfter ?? "").trim())) continue;
+						it.parse = { ..._tbParse, folded: it.parse.folded };
+						run.AddNote("info", "PageSplitter", `«[Lesson Overview] ${_w}» — the words are the lesson's title (page_split.lesson_overview_title).`);
+					}
+				}
+			}
+		}
 		// AR-3: single-document modules never split. THE REGISTRY DECIDES
 		// (its page_model is validated per level): 'single-file' = one file
 		// regardless of page tags; 'multi-file' = [LESSON]/[PAGE]/[end page]

@@ -2364,6 +2364,17 @@ class InteractiveScanner {
 				&& (rl.follower_aliases ?? []).includes(String(op.parse?.primary?.alias ?? "").toLowerCase())
 				&& !(typeof process !== "undefined" && process.env && process.env[rl.env || "DBXLEAD_OFF"])) return startJ;
 		}
+		// THE DROPBOX TYPED AS THE ACTIVITY TAG'S SECOND BRACKET TAKES NO MEMBER («[Activity 6C][Dropbox activity] Building your script»):
+		// the dropbox is the activity's modifier, so the activity's own [body] lines and widgets after it are the page's, not the upload
+		// area's (member_rule.dropbox_never_merges.release_lead.activity_tag_opener; env DBXACTLEAD_OFF)
+		{
+			const rl = DataService.Data.BoundaryBank?._meta?.member_rule?.dropbox_never_merges?.release_lead;
+			const at = rl?.activity_tag_opener;
+			const op = bundle?.memberItems?.[0];
+			if (at && at.enabled !== false && at.opener_pattern && op?.type === "tag"
+				&& !(typeof process !== "undefined" && process.env && process.env[at.env || "DBXACTLEAD_OFF"])
+				&& new RegExp(at.opener_pattern, "i").test(String(op.text ?? ""))) return startJ;
+		}
 		// a page boundary the splitter consumed (a single-file page's [End page]) still ends the capture: the first content
 		// item after it carries the boundary (opener_rule.page_boundary_stop; env OPENERPAGE_OFF)
 		const _pbsM = DataService.Data.BoundaryBank?._meta?.opener_rule?.page_boundary_stop;
@@ -2464,6 +2475,22 @@ class InteractiveScanner {
 						const first = String(next.block?.rows?.[0]?.[0] ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").trim();
 						if (new RegExp(jte.cell_pattern, "i").test(first)) {
 							run?.AddNote?.("info", "InteractiveScanner", `${bundle.type}: a following table opens with the writer's journal tag — the capture ends before it (journal_table_ends).`);
+							break;
+						}
+					}
+				}
+				// A FOLLOWING ONE-ROW TABLE OF A PICTURE BESIDE THE WRITER'S ALERT IS THE PAGE'S OWN LAYOUT, not more of this widget's
+				// data: «[Image] <address> ║ [alert] …» typed straight after a word-highlighter or other widget table was swallowed into
+				// its hand-off box (OSAI101 lesson 2); the human builds the alert beside the picture on the page. A widget that already
+				// holds a table ends its capture before it. Data member_rule.alert_table_ends; env ALERTTBLEND_OFF.
+				{
+					const ate = DataService.Data.BoundaryBank?._meta?.member_rule?.alert_table_ends;
+					if (ate && ate.enabled !== false && bundle.tables.length > 0
+						&& !(typeof process !== "undefined" && process.env && process.env[ate.env || "ALERTTBLEND_OFF"])
+						&& next.block?.rows?.length === 1 && (next.block.rows[0] ?? []).length === 2) {
+						const cellsA = next.block.rows[0].map((c) => String(c ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").trim());
+						if (cellsA.some((c) => new RegExp(ate.alert_cell_pattern, "i").test(c)) && cellsA.some((c) => new RegExp(ate.picture_cell_pattern, "i").test(c))) {
+							run?.AddNote?.("info", "InteractiveScanner", `${bundle.type}: a following one-row table pairs a picture with an alert — the capture ends before it (alert_table_ends).`);
 							break;
 						}
 					}

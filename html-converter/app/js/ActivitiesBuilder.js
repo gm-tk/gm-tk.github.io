@@ -296,6 +296,25 @@ class ActivitiesBuilder {
 	 * @param {ConversionRun} run - the current run (needed to emit a flagged note)
 	 * @returns {{modifiers: string, flags: string[]}} the resolved modifier CSS classes (as one appended string) and any flagged notes to render
 	 */
+	/**
+	 * THE TITLE TYPED INSIDE AN ACTIVITY TAG. «[Interactive Activity 1A: Drag and Drop. Title: Renewable resources]» — the words after
+	 * «Title:» inside the red brackets, with nothing after the closing bracket, are the box's title. Null when the item's own text
+	 * is not such a tag. Data activity_wrapper.embedded_interactive_activity.typed_tag_title.inside_tag; env TAGINNERTITLE_OFF.
+	 * @param {Object} it - the tag item
+	 * @returns {string|null} the title
+	 */
+	static insideTagTitle(it) {
+		const c = DataService.Data.EmitTemplates.activity_wrapper?.embedded_interactive_activity?.typed_tag_title?.inside_tag;
+		if (!c || c.enabled === false || !c.pattern) return null;
+		if (typeof process !== "undefined" && process.env && process.env[c.env ?? "TAGINNERTITLE_OFF"]) return null;
+		if (String(it?.blackAfter ?? "").trim()) return null;
+		const text = String(it?.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\s+/g, " ").trim();
+		const m = text.match(new RegExp(c.pattern, "i"));
+		const title = m ? String(m[1]).replace(/[*_]+/g, "").trim() : "";
+		if (!title || title.split(/\s+/).length > (c.max_words ?? 12)) return null;
+		return title;
+	};
+
 	static containerModifiers(it, map, run) {
 		const remainder = (it.parse.tags.map((t) => t.remainder ?? "").join(" ")).trim();
 		let modifiers = "";
@@ -305,7 +324,7 @@ class ActivitiesBuilder {
 			if (typeof cls === "string") modifiers += cls;
 			else leftover.push(word);
 		}
-		const flags = leftover.length >= 2
+		const flags = leftover.length >= 2 && !(it?._innerTitleOwner && this.insideTagTitle(it))
 			? [NotesAndComments.redFlag(`${it.parse.primary.tag} note: ${this.#asTyped(this.#noteWords(it, leftover, map), it)}`, run, "cs")] : [];
 		return { modifiers, flags };
 	};
