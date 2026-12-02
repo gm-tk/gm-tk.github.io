@@ -1733,8 +1733,8 @@ class PageAssembler {
 						// The picture the writer pasted under a note goes straight after that note (MediaBuilder.PlaceNotePictures;
 						// pasted_pictures.files_only.include_after_red.place_on_page; env PASTEDAFTERREDPLACE_OFF) — before the note tidy, so the picture
 						// follows its own note and the notes after it stay a separate note.
-						const tidied = NotesAndComments.FlagBlankPage(NotesAndComments.TidyDeveloperNotes(MediaBuilder.PlaceNotePictures(BilingualBuilder.LangSwapLists(
-							NotesAndComments.OmitTemplateSample(NotesAndComments.OmitPlaceholderResidue(html))), run)), run, filenames[i]);
+						const tidied = NotesAndComments.FlagBlankPage(NotesAndComments.TidyDeveloperNotes(MediaBuilder.PlaceNotePictures(BilingualBuilder.LangSwapLists(BilingualBuilder.TickPairLists(
+							NotesAndComments.OmitTemplateSample(NotesAndComments.OmitPlaceholderResidue(html)))), run)), run, filenames[i]);
 						// Adjacent sibling lists join into one (body_region.merge_adjacent_lists; env ULMERGE_OFF) — after TypedNumberList, before the link-text pass.
 						// A bare list-number paragraph leaves the page (body_region.lone_list_number; env LONENUM_OFF) — after TypedNumberList.
 						// An orphan punctuation block merges onto the text before it or leaves (ListsAndRuns.OrphanPunctuation;

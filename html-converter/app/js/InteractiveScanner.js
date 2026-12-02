@@ -173,6 +173,8 @@ class InteractiveScanner {
 					if (peek.type === "table" && InteractiveScanner.#calloutTable(peek)) continue;
 					// a table whose first cell opens with a widget's own tag («[Accordion]») is that widget — the normal path owns it
 					if (peek.type === "table" && InteractiveScanner.#calloutTable(peek, "widget_lead_pattern")) break;
+					// the same for a picture-and-bubble table: the bubble's own tag opens a later cell of the first row
+					if (peek.type === "table" && InteractiveScanner.#widgetCellTable(peek)) break;
 					if (peek.type === "table") { tableAhead = true; break; }
 					if (peek.type !== "tag") continue;
 					const pp = peek.parse.primary;
@@ -5420,6 +5422,23 @@ class InteractiveScanner {
 		const c = item?.block?.rows?.[0]?.[0];
 		const first = String(typeof c === "string" ? c : c?.text ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ").replace(/\s+/g, " ").trim();
 		return new RegExp(cfg[key], "i").test(first);
+	}
+
+	/** A table whose first row has a later cell opening with a widget's own tag («picture ║ [speechbubble] …»): the widget's
+	 *  table, owned by the normal path. Data interactive_builders.unclassified.callout_table_is_layout.widget_cell_lead; env SPEECHCELL_OFF. */
+	static #widgetCellTable(item) {
+		const cfg = DataService.Data.EmitTemplates?.interactive_builders?.unclassified?.callout_table_is_layout?.widget_cell_lead;
+		if (!cfg || cfg.enabled === false || !cfg.pattern
+			|| (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "SPEECHCELL_OFF"])) return false;
+		const row = item?.block?.rows?.[0];
+		if (!Array.isArray(row)) return false;
+		const re = new RegExp(cfg.pattern, "i");
+		for (let k = 1; k < row.length; k++) {
+			const c = row[k];
+			const t = String(typeof c === "string" ? c : c?.text ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ").replace(/\s+/g, " ").trim();
+			if (re.test(t)) return true;
+		}
+		return false;
 	}
 
 	static #freeQuestionRun(items, i, fr) {

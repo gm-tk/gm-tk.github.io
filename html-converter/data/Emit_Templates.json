@@ -565,6 +565,13 @@
 					"_doc": "THE HEADING WORD THAT PLAYS ITS AUDIO (KB 01E: audio in a table cell is the audioButton). The TRR writer opens a unit as «[AudioHover]», then types the word as a HEADING part («[H2] **Haere rā**») and the audio as the next part — the bare «[Item 8] [Audio] haere rā [LINK: …]» marker with the word nowhere before it, so audio_word's lead test finds no word: the heading rendered as a doubled h3 pair and the audio parked as an empty player at the activity's end, 0 audio buttons on nine modules against the gold's 323. Measured over the nine TRR templates' 171 [AudioHover] units: 75 take this form (TRR116 45, TRR111 8, TRR113 7, TRR112 6, TRR110 5, TRR109 4); 31 type the word in the marker's part (audio_word builds them), 12 are picture units (audio_image_tag). A heading part of at most max_words words whose NEXT part is a bare marker (marker_pattern, and audio_word finds no word in it) becomes this line — the speaker button beside the word at heading size, the gold's own form in TRR116 and TRR111 («<p class='sassoonI-text center-text'><span class='audioButton' audioName='haere mai'></span> <span style='font-size: 3em;'>haere mai</span></p>»; TRR113 puts the button under an h5, TRR112 inside a drop grid — named differences) — and the marker part renders nothing; the name as audio_word names it (the word, spaces as underscores). Env REOAUDIOHEAD_OFF."
 				}
 			},
+			"tick_pair_lists": {
+				"_doc": "TICK-BOX LINES TYPED IN TWO LANGUAGES ARE ONE LIST PER LANGUAGE. A bilingual page's run of paragraphs the writer opened with a tick box (the ballot-box mark), one language and the other in turn, is two bulleted lists as the published pages build it: the te reo list, then the English list, each item without its box mark. Needs two or more items in each language. Env TICKPAIRLIST_OFF.",
+				"enabled": true,
+				"env": "TICKPAIRLIST_OFF",
+				"marks": "☐",
+				"min_items": 2
+			},
 			"lang_swap_lists": {
 				"_doc": "THE LIST IN THE OTHER LANGUAGE TAKES THAT LANGUAGE'S TAG. A bilingual page's tagged list pair — '<ul reo>…</ul><ul eng>…</ul>' (or the other order) — takes each list's tag from the column it was typed in; when the writer typed the Māori list in the English column and the English list in the Māori column (the TRR overview's Connections lists: '<ul reo>' holding «Sounds / Consonants / Dipthongs …», '<ul eng>' «Ngā Oro / Ngā Orokati …»), the language toggle showed each reader the other language. A pair whose reo-tagged list reads as English (at most reo_max of its words of min_letters letters or more are te reo words by the orthography in maori_word_pattern) and whose eng-tagged list reads as te reo (at least eng_min) swaps its two tags; a list with fewer than min_words such words is never judged, and a pair that reads as its tags (or mixed) is left as it is. Lists only — a paragraph pair is not judged.",
 				"enabled": true,
@@ -7197,6 +7204,12 @@
 				"_doc": "A table whose first cell opens with a callout tag — «[Supervisor button] RHS», «[Alert RHS]», «[Important]» — is a box the writer typed as a table: page layout, not widget data. It does not make an activity with no widget keyword a build task, so the activity's own text, pictures and lists render as ordinary content. Env CALLOUTTABLE_OFF.",
 				"enabled": true,
 				"env": "CALLOUTTABLE_OFF",
+				"widget_cell_lead": {
+					"_doc": "A picture-and-bubble table: the first cell holds the picture and the SECOND cell opens with the speech bubble's own tag («[speechbubble]»). It is the widget's table, not widget data of an unbuilt activity, so the activity's heading and the bubble stay in one box. Env SPEECHCELL_OFF.",
+					"enabled": true,
+					"env": "SPEECHCELL_OFF",
+					"pattern": "^\\[\\s*speech\\s*bubble\\b"
+				},
 				"widget_lead_pattern": "^\\[\\s*(?:accordion|flip\\s*cards?|carousel|slide\\s*show|tabs?|hint\\s*sliders?|speech\\s*bubble|click\\s*drops?|drag\\s*(?:and|&|n)\\s*drop|drop\\s*downs?|modal|pop\\s*-?\\s*(?:up|out))\\b",
 				"lead_pattern": "^\\[\\s*(?:supervisor(?:'s)?\\s+(?:button|note)|alert|important|side\\s+alert|right[\\s-]*hand\\s+alert)\\b"
 			},
@@ -12412,6 +12425,14 @@
 			"max_words": 12,
 			"end_pattern": "[.:?!…,;]$",
 			"skip_pattern": "<(?:a|br|img|span)\\b|✅|☐|^\\s*(?:<b>)?[^<]{0,40}:\\s*$",
+			"box_only": {
+				"_doc": "THE LIST ONLY INSIDE A BOX. The whole-page rule above stays off (it lowered the layout score on ordinary body text); with this block on, the same reading applies only where the lead-in and its short lines sit inside an alert or an activity box, which is where the published pages list them. Env BOXLEADLIST_OFF.",
+				"enabled": true,
+				"env": "BOXLEADLIST_OFF",
+				"box_open_pattern": "<div class=\"(?:alert|activity)\\b",
+				"pair_pattern": "\\s[=→]\\s",
+				"lead_skip_pattern": "^(?:tick|circle|select|choose|underline|highlight)\\b"
+			},
 			"_doc": "Short lines typed one per paragraph after a lead-in ending in a colon are a list: the published pages make a bulleted list of them in 22 of 30 places with three or more lines (15 of 17 with four or more), across some twenty modules. Env LEADLINELIST_OFF keeps them paragraphs."
 		},
 		"layout_table_grid": {

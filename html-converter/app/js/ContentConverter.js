@@ -6807,12 +6807,31 @@ class ContentConverter {
 	 */
 	static #leadLinesList(html) {
 		const c = DataService.Data.EmitTemplates.body_region?.lead_lines_list;
-		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "LEADLINELIST_OFF"])) return html;
+		const envOn = (k) => typeof process !== "undefined" && process.env && process.env[k];
+		const whole = !!c && c.enabled !== false && !envOn(c.env ?? "LEADLINELIST_OFF");
+		const bo = c?.box_only;
+		const boxOnly = !whole && !!bo && bo.enabled !== false && !envOn(bo.env ?? "BOXLEADLIST_OFF");
+		if (!whole && !boxOnly) return html;
+		// inside a box: an alert or activity box opened before this place and not yet closed (its <div>s counted)
+		const boxRe = boxOnly ? new RegExp(bo.box_open_pattern ?? "<div class=\"(?:alert|activity)\\b", "g") : null;
+		const insideBox = (offset) => {
+			const pre = html.slice(0, offset);
+			let at = -1, m; boxRe.lastIndex = 0;
+			while ((m = boxRe.exec(pre))) at = m.index;
+			if (at < 0) return false;
+			const tail = pre.slice(at);
+			return (tail.match(/<div\b/g) ?? []).length - (tail.match(/<\/div>/g) ?? []).length > 0;
+		};
 		const bare = (s) => s.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim();
 		const stop = new RegExp(c.end_pattern), skip = new RegExp(c.skip_pattern);
-		const item = (inner) => { const t = bare(inner); const w = t.split(/\s+/).filter(Boolean).length; return w >= 1 && w <= c.max_words && !stop.test(t) && !skip.test(inner); };
+		// in a box a line holding « = » is a pair of words (a word and its meaning), which the published pages keep as lines of one paragraph
+		const pairRe = boxOnly && bo.pair_pattern ? new RegExp(bo.pair_pattern) : null;
+		const item = (inner) => { const t = bare(inner); const w = t.split(/\s+/).filter(Boolean).length; return w >= 1 && w <= c.max_words && !stop.test(t) && !skip.test(inner) && !(pairRe && pairRe.test(t)); };
 		const re = /(<p>(?:(?!<\/p>)[\s\S])*:(?:\s*<\/(?:b|i|u)>)*\s*<\/p>)((?:\s*<p>(?:(?!<\/p>)[\s\S])*<\/p>)+)/g;
-		return html.replace(re, (all, lead, rest) => {
+		return html.replace(re, (all, lead, rest, offset) => {
+			if (boxOnly && !insideBox(offset)) return all;
+			// a lead-in that asks the learner to tick, circle or choose among the lines: they are the choices of a question, not a list
+			if (boxOnly && bo.lead_skip_pattern && new RegExp(bo.lead_skip_pattern, "i").test(bare(lead))) return all;
 			const lines = [...rest.matchAll(/(\s*)<p>((?:(?!<\/p>)[\s\S])*)<\/p>/g)];
 			let n = 0;
 			while (n < lines.length && item(lines[n][2])) n++;

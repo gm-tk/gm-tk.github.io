@@ -1481,6 +1481,34 @@ class BilingualBuilder {
 	};
 
 	/**
+	 * TICK-BOX LINES IN TWO LANGUAGES ARE ONE LIST PER LANGUAGE (a whole-page pass). A run of paragraphs the writer opened with
+	 * a tick box, tagged `reo` and `eng` by the row pairing, becomes the two lists the published pages build: the te reo list,
+	 * then the English list, each item without its box mark. A run needs two or more items in each language.
+	 * Data flag: elements.dual_language.tick_pair_lists   Env toggle: TICKPAIRLIST_OFF
+	 *
+	 * @param {string} html - the assembled page
+	 * @returns {string} the page with each such run built as a `<ul reo>` and a `<ul eng>`
+	 */
+	static TickPairLists(html) {
+		const c = DataService.Data.EmitTemplates?.elements?.dual_language?.tick_pair_lists;
+		if (!c || c.enabled === false || typeof html !== "string" || html.indexOf(" reo>") < 0
+			|| (typeof process !== "undefined" && process.env && process.env[c.env ?? "TICKPAIRLIST_OFF"])) return html;
+		const marks = c.marks ?? "☐", min = c.min_items ?? 2;
+		const one = new RegExp(`<p (reo|eng)>\\s*[${marks}]\\s*((?:(?!</p>)[\\s\\S])*)</p>`, "g");
+		const run = new RegExp(`(?:<p (?:reo|eng)>\\s*[${marks}](?:(?!</p>)[\\s\\S])*</p>\\s*){${min * 2},}`, "g");
+		return html.replace(run, (all) => {
+			const items = { reo: [], eng: [] };
+			const order = [];
+			for (const m of all.matchAll(one)) { items[m[1]].push(m[2].trim()); order.push(m[1]); }
+			// only a run the row pairing built in step (te reo line, English line, te reo line, …); a run that starts on the
+			// English line or breaks the turn has lost a partner, so it stays as it is
+			if (items.reo.length < min || items.reo.length !== items.eng.length || order.some((l, k) => l !== (k % 2 ? "eng" : "reo"))) return all;
+			const ul = (lang) => `<ul ${lang}>\n${items[lang].map((x) => `<li>${x}</li>`).join("\n")}\n</ul>`;
+			return `${ul("reo")}\n${ul("eng")}\n`;
+		});
+	}
+
+	/**
 	 * THE LIST IN THE OTHER LANGUAGE TAKES THAT LANGUAGE'S TAG (a whole-page pass). A tagged list pair — `<ul reo>…</ul>`
 	 * then `<ul eng>…</ul>`, either order — whose reo-tagged list reads as English and whose eng-tagged list reads as te reo
 	 * (the share of its words that fit the te reo orthography, data maori_word_pattern) was typed in the other columns: the
