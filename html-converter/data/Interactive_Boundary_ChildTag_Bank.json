@@ -27,6 +27,12 @@
 				"_doc": "THE ID-CARRYING HEADING IS THE ACTIVITY OPENER. The Mathematics MXDI / MXFU family (and SSFUN01, CEDT104, ART1003 / 1005, CEDO202, EXPFUN04 / 05, MXFL201 …) never types `[Activity 1A] Title`: it types a HEADING whose text starts with the activity id — `[H3] 1A Spot the place value`, `[h3] 1B Ordering the months`, `[H2] 2A Connecting with Others` — followed by the activity's prose and widget. The gold almost always builds `<div class=\"activity …\" number=\"1A\">` opening with `<h3>Title</h3>` (the id stripped) for such a heading. With this rule on, InteractiveScanner.ScanPage re-tags such a heading item IN PLACE as the activity opener it is — `[Activity 1A]` with the id-stripped title as its tail (the normaliser's own parse, so the owner lookback, the unclassified-activity path, the activity numbering and ActivitiesBuilder's box all behave exactly as for a typed `[Activity 1A] Title`). Guards: heading_tags only; the id must be `\\d{1,2}[A-Z]` (an upper-case letter — the writer's `1a ___ is less than` answer rows never match); a title of at least min_title_chars must follow; skipped when an `[Activity]` opener with the SAME id sits within same_id_window items before or after it (both forms in one WT), on bilingual (reoMode) pages (their number lives in a table row — the reo_bundle_activity rule) and when the heading is already consumed. Known outliers: SSOG301 (its `[H3] 1B` headings are section titles) and EXPFUN03's repeated `[H2] 1A Designing your own Learning Goals`. Env IDHEAD_OFF turns the rule off.",
 				"enabled": true,
 				"env": "IDHEAD_OFF",
+				"not_dimension_ids": {
+					"_doc": "A DIMENSION WORD IS NOT AN ACTIVITY NUMBER. A heading that opens with «3D» or «2D» («[H2] 3D Shapes (solid)», MXEX105) read as an id-led heading made the heading an activity box numbered 3D and cut «3D» off its words; the published page keeps the heading as it is. A leading id in this list leaves the heading alone. Env DIMENSIONID_OFF.",
+					"enabled": true,
+					"env": "DIMENSIONID_OFF",
+					"ids": ["2D", "3D"]
+				},
 				"heading_tags": ["h2", "h3", "h4", "h5"],
 				"id_pattern": "^\\**\\s*(\\d{1,2}[A-Z])\\b[\\s.:–—-]*\\**\\s*(\\S.*)$",
 				"min_title_chars": 2,

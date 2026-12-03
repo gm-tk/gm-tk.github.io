@@ -363,6 +363,14 @@ class ListsAndRuns {
 		// KEEP leading indentation — it encodes the Word list NESTING level (2 spaces per
 		// w:ilvl, added by DocxExtractor). The extractor emits one block per paragraph,
 		// joined by "\n"; bullets arrive as consecutive lines and group into nested lists.
+		// an «Answer:» line typed straight under a bulleted question (no blank line between) is a second line of
+		// that item, as on the published page (list_nesting.answer_under_bullet; env ANSWERUNDER_OFF)
+		const _au = cfg.answer_under_bullet;
+		if (_au && _au.enabled !== false && stitch
+			&& !(typeof process !== "undefined" && process.env && process.env[_au.env || "ANSWERUNDER_OFF"])) {
+			text = text.replace(new RegExp("(^|\\n)([ \\t]*[•●▪][^\\n]*)\\n(" + (_au.pattern ?? "\\*\\*Answer:\\*\\*") + "[^\\n]*)", "g"),
+				(m, a, b, c) => a + b + "" + c);
+		}
 		let lines = text.split(/\n+/).filter((l) => l.trim());
 		// GLYPH-ONLY LINE DROP. A free-body line whose whole content is ONE punctuation
 		// glyph (a writer's stray "." / ",", a text-box bracket "[" / "]" left behind after an image,
@@ -399,9 +407,16 @@ class ListsAndRuns {
 			: null;
 		// a writer's TYPED bullet glyph («› text») is a bullet line like «• text» (body_region.typed_bullet_glyphs; env TYPEDBULLET_OFF)
 		const _tbg = tpl.body_region?.typed_bullet_glyphs;
-		const typedBulletRe = _tbg && _tbg.enabled !== false && (_tbg.glyphs ?? []).length
-			&& !(typeof process !== "undefined" && process.env && process.env[_tbg.env ?? "TYPEDBULLET_OFF"])
-			? new RegExp(`^[${_tbg.glyphs.map((g) => String(g).replace(/[\]\\^-]/g, "\\$&")).join("")}]\\s+(.*)$`, "u") : null;
+		// the writer's solid-dot glyph («● text»), italics or not, is a bullet too (body_region.typed_bullet_glyphs.dot_glyphs; env DOTBULLET_OFF)
+		const _dg = _tbg?.dot_glyphs;
+		const _dgOn = _tbg && _tbg.enabled !== false && _dg && _dg.enabled !== false && (_dg.glyphs ?? []).length
+			&& !(typeof process !== "undefined" && process.env && process.env[_dg.env ?? "DOTBULLET_OFF"]);
+		const _tbgGlyphs = [...((_tbg && _tbg.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_tbg.env ?? "TYPEDBULLET_OFF"])) ? (_tbg.glyphs ?? []) : []), ...(_dgOn ? _dg.glyphs : [])];
+		// the same line typed whole in italics («*● text*»): the italics wrap the whole bullet line and go with the glyph
+		const italicDotRe = _dgOn
+			? new RegExp(`^\\*{1,3}[${_dg.glyphs.map((g) => String(g).replace(/[\]\\^-]/g, "\\$&")).join("")}]\\s+(.*?)\\*{1,3}\\s*$`, "u") : null;
+		const typedBulletRe = _tbgGlyphs.length
+			? new RegExp(`^[${_tbgGlyphs.map((g) => String(g).replace(/[\]\\^-]/g, "\\$&")).join("")}]\\s+(.*)$`, "u") : null;
 		// the writer's typed hyphen bullets («- item» / «– item»), only inside a run of min_run or more such lines (blank lines
 		// between allowed), never before a digit (body_region.typed_bullet_glyphs.dash_runs; env DASHBULLET_OFF)
 		const _dr = _tbg?.dash_runs;
@@ -434,7 +449,7 @@ class ListsAndRuns {
 				else if (c.endsWith(emphB[1])) c = c.slice(0, -emphB[1].length);
 				bullet = [line, c.trim()];
 			} else {
-				bullet = line.match(/^•\s*(.*)$/) ?? (typedBulletRe ? line.match(typedBulletRe) : null)
+				bullet = line.match(/^•\s*(.*)$/) ?? (typedBulletRe ? line.match(typedBulletRe) : null) ?? (italicDotRe ? line.match(italicDotRe) : null)
 					?? (dashRun.has(li) ? line.match(dashRe) : null);
 			}
 			const numbered = line.match(/^(\d+)[.)]\s+(.*)$/);
@@ -598,7 +613,7 @@ class ListsAndRuns {
 		// inserted definition text gets HTML-escaped along with everything else, exactly like the
 		// self-closed marker form handled elsewhere in the pipeline.
 		if (stitch) line = this.hoverStitch(String(line ?? ""));
-		let s = Utils.EscapeHtml(line);
+		let s = Utils.EscapeHtml(line).replace(//g, "<br>");
 		// **bold** / *italic* use the HOUSE convention from data — <b>/<i>, not
 		// semantic <strong>/<em> (the human-built pages use <b>/<i>
 		// almost exclusively). A function replacer avoids $-escaping in content.
@@ -661,8 +676,13 @@ class ListsAndRuns {
 		const _imc = DataService.Data.EmitTemplates.elements?.info_trigger_anchor?.info_markup_clean;
 		const _imcOn = !!_imc && _imc.enabled !== false
 			&& !(typeof process !== "undefined" && process.env && process.env[_imc.env ?? "INFOTAGCLEAN_OFF"]);
+		// a bold word inside the definition's own words is plain in the pop-up (elements.info_trigger_anchor.info_markup_clean.balanced_bold;
+		// env INFOBOLDSTRIP_OFF): the published pop-ups of the seven modules that show it hold none (0 of 122)
+		const _bb = _imc?.balanced_bold;
+		const _bbOn = !!_bb && _bb.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_bb.env ?? "INFOBOLDSTRIP_OFF"]);
 		const infoOf = (d) => {
-			const v = String(d ?? "").trim();
+			let v = String(d ?? "").trim();
+			if (_bbOn) v = v.replace(/<(b|strong)>([^<]*)<\/\1>/g, "$2");
 			if (!_imcOn) return v;
 			return v.replace(/^(?:\s*<\/(?:b|i|u|strong|em)>)+/, "").replace(/(?:<(?:b|i|u|strong|em)>\s*)+$/, "")
 				.replace(/<a\b[^>]*>|<\/a>/g, "").replace(/"/g, "&quot;").trim();
@@ -819,7 +839,12 @@ class ListsAndRuns {
 				const href = String(lk?.target ?? "").trim();
 				if (!t || !href || /^https?:\/\//i.test(t)) continue;
 				const esc = Utils.EscapeHtml(t);
-				const idx = s.indexOf(esc);
+				const _bw = DataService.Data.EmitTemplates.elements.info_trigger_anchor?.info_markup_clean?.balanced_bold;
+				const _bwOn = !!_bw && _bw.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_bw.env ?? "INFOBOLDSTRIP_OFF"]);
+				// a phrase inside a pop-up's info="…" text stays plain (INFOBOLDSTRIP_OFF)
+				const inInfo = (i) => { const ia = s.lastIndexOf("info=\"", i); return ia >= 0 && s.indexOf("\"", ia + 6) >= i; };
+				let idx = s.indexOf(esc);
+				while (_bwOn && idx >= 0 && inInfo(idx)) idx = s.indexOf(esc, idx + esc.length);
 				if (idx < 0) continue;
 				const before = s.slice(0, idx);
 				if (before.lastIndexOf("<a ") > before.lastIndexOf("</a>")) continue;  // already inside a link
@@ -1812,7 +1837,9 @@ class ListsAndRuns {
 		// the module's language (longest code-prefix match)
 		const code = String(run?.moduleCode ?? "").toUpperCase();
 		let modLang = null, best = -1;
-		for (const [p, lang] of Object.entries(cfg.module_language ?? {})) {
+		// the Chinese Normal-series prefix (language_fonts.module_language_more; env LANGPREFIXMORE_OFF)
+		const _more = (typeof process !== "undefined" && process.env && process.env.LANGPREFIXMORE_OFF) ? {} : (cfg.module_language_more ?? {});
+		for (const [p, lang] of Object.entries({ ...(cfg.module_language ?? {}), ..._more })) {
 			const P = String(p).toUpperCase();
 			if (code.startsWith(P) && P.length > best) { best = P.length; modLang = lang; }
 		}
@@ -1875,6 +1902,11 @@ class ListsAndRuns {
 			}
 		}
 		if (i < s.length) out += inLang ? s.slice(i) : wrapSeg(s.slice(i));
+		// a heading's writer bar after the Chinese words goes (the published heading is «<span ch-text>…</span> English»;
+		// language_fonts.heading_bar_after; env LANGPREFIXMORE_OFF)
+		if (modLang === "ch" && cfg.heading_bar_after !== false && !(typeof process !== "undefined" && process.env && process.env.LANGPREFIXMORE_OFF)) {
+			out = out.replace(/(<h[2-5]>\s*<span class="ch-text">[^<]*<\/span>)\s*\|[ \t]*/g, (m, h) => h + " ");
+		}
 		return out;
 	};
 

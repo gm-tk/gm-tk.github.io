@@ -175,6 +175,12 @@
 		},
 		"note_tidy": {
 			"enabled": true,
+			"drop_tag_notes": {
+				"_doc": "A NOTE THAT ONLY NAMES A TAG THE PUBLISHED PAGE PRINTS AS PLAIN WORDS GOES. MXFU402 types «[hoverbubble]» in table cells; the published page prints the words plainly and PageForge printed them with the red note «Writers Note: [hoverbubble]» under each. Env TAGNOTEDROP_OFF.",
+				"enabled": true,
+				"env": "TAGNOTEDROP_OFF",
+				"pattern": "Writers Note:\\s*\\[hoverbubble\\]"
+			},
 			"coalesce_enabled": true,
 			"menu_relocate_enabled": true,
 			"prefixes": [
@@ -659,6 +665,12 @@
 				},
 				"_doc": "A RED NOTE INSIDE A BILINGUAL CELL IS THE WRITER'S NOTE, NOT LEARNER TEXT. The writer types a note to Creative Services in red inside a bilingual table cell ('Note to CS - Please use Sassoon font.', 'Background picture to draw over', 'Card 1 (match to)'); the cell splitter had no tag to read, so it stripped the red markers and shipped the note as learner paragraphs in both languages — the body path turns every red line that is not a tag into a Writers Note. Measured: 122 wholly-red prose parts of three or more words in 15 modules, 39 reaching the learner where the human pages show nothing (13 where the human kept the words). A cell part that is entirely red with no bracket tag and at least `min_words` words now renders as the retained Writers Note (NotesAndComments.redFlag, kind cs — the template-placeholder guard included), never as learner text; a shorter red part (a label, a single word) is left as it was. Env REOREDNOTE_OFF restores the old rendering."
 			},
+			"audio_label_drop": {
+				"_doc": "THE WRITER'S SOUND-FILE REQUEST IS NOT A LINE OF THE PAGE. A memory-game table of syllables types the sound for each card as the words «audio - ha» in a cell; the finished page builds a clickable sound on the syllable and shows no such words. A bilingual cell part that is only the word audio, a dash and one short word is the request for that sound and is dropped (the table itself stays on the module's hand-off page). Env REOAUDIOLABEL_OFF restores the line.",
+				"enabled": true,
+				"env": "REOAUDIOLABEL_OFF",
+				"pattern": "^audio\\s*[-\u2013\u2014]\\s*[\\p{L}\\p{M}]{1,12}$"
+			},
 			"widget_label_drop": {
 				"_doc": "THE WIDGET TAG'S OWN WORDS ARE NOT PROSE. A bilingual cell part typed as one red instruction — '[Interactive] Carousel', '[Interactive] Carousel pic with word/audio' — lost its bracket tag and kept the tag's words, so the learner read 'Carousel' in both languages. The human build shows nothing there (it builds the widget). A part whose words after a leading tag of lead_tag_pattern are only a widget name (label_pattern) is the tag's label: dropped.",
 				"enabled": true,
@@ -1031,6 +1043,7 @@
 				"_doc": "KB 07A §4 'Module Menu Tabs' + the 07D §19.1 / §19.2 skeletons (the TRR family). With Input_Doc_Rules.content_start.table_title_bar_opener keeping the table-cell [TITLE BAR], an MTK overview page holds the writer's overview TABLES: the title-bar table ([H2] Overview), then one table per menu role ([H1] Strand / Dispositions / Key objectives / Critical Point / Learning Intentions — or the [H2] Key objectives / Information dialect of TRR109–113), then the [H1] TRR900 / Module Introduction table, which is BODY (KB: 'Body content of overview page'). ContentConverter.#partitionItems captures the title-bar table and every following table whose first heading row matches a role (untagged black lines between them stay body; a tag item or a non-role table ends the run); MenuBuilder.#reoOverviewTabs composes one tab per role on the reo_tabs shell: the role heading is the nav label (the KB label below when given, else the writer's heading) and is not repeated in the pane (render_heading: the Learning Intentions <h4><span>); the KB 5-TAB DEFAULT merges a Critical Point table into the Key objectives pane before it ('When in doubt: default to 5 tabs'; the WT offers no discriminator — TRR107 / TRR304's six-tab golds are named overrides); heading rows → reo/eng pairs (section_heading_match → <h4><span>, else <h5>; the Overview pane keeps the writer's bold, KB 'h5 with b'); body rows → BilingualBuilder.bilingualSplit pairs; a pane with a two_column_match heading is the KB's two-column Learning Intentions layout, split at the first column_split_match heading once the left column has content (KB: right column = Planning / What do I need / Connections). Env REOOVTABS_OFF renders the tables as body.",
 				"roles": [
 					{ "role": "overview", "match": "^(overview|tirohanga whanui)\\b", "label": { "eng": "Overview", "reo": "Tirohanga whānui" } },
+					{ "role": "perspective", "env": "MTKROLEAFTER_OFF", "match": "^(perspective|tirohanga)\\b", "label": { "eng": "Perspective", "reo": "Tirohanga" } },
 					{ "role": "strand", "match": "^(nga )?(strands?|whenu)\\b", "label": { "eng": "Strand", "reo": "Whenu" } },
 					{ "role": "dispositions", "match": "^(dispositions|toi mokopuna)\\b", "label": { "eng": "Dispositions", "reo": "Toi mokopuna" } },
 					{ "role": "key_objectives", "match": "^(key objectives|nga whainga matua)\\b", "label": { "eng": "Key objectives", "reo": "Ngā whāinga matua" } },
@@ -1049,6 +1062,12 @@
 				"_doc_intro_match": "The table that ends the menu run is the overview's BODY introduction (KB 07A §2 'Module Introduction … Body content of overview page'); when its first heading row is the course code alone ([H1] TRR900) it has no English|Māori header row, so it is flagged _reoModuleContent and takes the header-less bilingual unfold (BilingualBuilder.bilingualTable forceNoHeader, as for the dropdown-menu modules) instead of the raw bilingual-unbuilt table dump with its literal [H1] / [Body] tags.",
 				"overview_label": { "eng": "Overview", "reo": "Tirohanga whānui" },
 				"overview_heading_inline": true,
+				"role_reopen_after": {
+					"_doc": "THE PERSPECTIVE PANE DOES NOT CLOSE THE LIST OF SECTIONS. PMT101 types its menu as one table of sections: Overview, Perspective (with its [H2] headings), Key Objectives, Learning Intentions and Success Criteria. The finished menu has a tab for each; a section heading only opened a tab while the pane before it was the Overview, so once a Perspective tab existed the Key Objectives heading was taken for one of its headings. A pane of a role listed here lets the next section heading open a tab of its own, as the Overview does. Env MTKROLEAFTER_OFF.",
+					"enabled": true,
+					"env": "MTKROLEAFTER_OFF",
+					"roles": ["perspective"]
+				},
 				"section_heading_match": "^(learning intentions|success criteria|nga whainga ako|paeru angitu)\\b",
 				"two_column_match": "^(learning intentions|success criteria|planning your time|what do i need|nga whainga ako|paeru angitu|whakamaheretia|he aha taku)",
 				"column_split_match": "^(planning your time|what do i need to get started|whakamaheretia|he aha taku hei timata)",
@@ -1340,6 +1359,13 @@
 			"form": "<a href=\"{url}\" target=\"_blank\"><div class=\"button externalButton\">{text}</div></a>",
 			"label_max_words": 10,
 			"note": "A LEADING [external link] tag (governs the paragraph — '[external link] __The Story of Mauao__ [LINK:url]', the tag FIRST, the linked resource title as the whole rest) is the human's external-resource BUTTON, not the inline <p><a> weave. DISCRIMINATOR = tag POSITION: a LEADING [external link]+phrase -> externalButton (as in ENGI302, ENGI303, ENGJ201); a TRAILING [external link] (appended after a phrase in a bullet/sentence — OSBY201 '...Complete an online contact form [LINK] [external link]', OSAH401) stays the inline weave, which the human never renders as a button. Trailing forms reach #inline's !text early-return; only a leading tag (the phrase in blackAfter) reaches this branch. The human's class is 'button externalButton'; the standalone-bare-URL form keeps its own 'externalButton'. The href is the WT [LINK:] URL (the human re-hosts PDFs / coins copy-doc links — non-derivable editorial). Guarded: primary.tag==='external link' (leading) + a short label (<=label_max_words, no end-punctuation) so a leading ext-link governing a prose sentence can never become a giant button. Env EXTBTNLABEL_OFF renders the inline <p><a> link."
+		},
+		"video_external_link_tag": {
+			"_doc": "THE WRITER'S «[VIDEO EXTERNAL LINK]» IS A BUTTON, NOT A PLAYER. WJLP01 types «[video external link]» above a Vimeo address and the published page gives an external-link button «Watch the video» (3 pages), where PageForge embedded a player. The tag's own words ask for the link; the label is the one the published page uses. Env VIDEXTTAG_OFF.",
+			"enabled": true,
+			"env": "VIDEXTTAG_OFF",
+			"tag_pattern": "video\\s+external\\s+link",
+			"label": "Watch the video"
 		},
 		"all_external_links_videos": {
 			"enabled": true,
@@ -1759,6 +1785,11 @@
 				"max_words": 6
 			},
 			"info_markup_clean": {
+				"balanced_bold": {
+					"_doc": "A BOLD WORD IN A POP-UP DEFINITION IS PLAIN. A definition typed with a bold word («<b>Chinese characters</b>.», «<b>Where</b> the story happens.») keeps the bold inside the info text; the published pop-ups of the seven modules that show it (BLL245, CHFUN06, CHNO901, ENGS101, PWY1006, PWY1009, SSFUN07) hold none of 122, so a balanced bold or strong pair loses its tags and keeps its words. Env INFOBOLDSTRIP_OFF.",
+					"enabled": true,
+					"env": "INFOBOLDSTRIP_OFF"
+				},
 				"enabled": true,
 				"env": "INFOTAGCLEAN_OFF",
 				"_doc": "THE HOVER DEFINITION CARRIES ITS WORDS, NOT THE SURROUNDING RUN’S TAGS. A definition the writer typed in the same bold run as its term («**First Act – exposition** [hover info ‘exposition’: **Setting up the story.**]», ENGJ403; «**decimal point (**definition: …», MXDI301) reached the weave as «</b>Setting up the story.<b>» — the run closing and re-opening around it — so the info attribute held unbalanced tags (the gold: info=\"Setting up the story.\"); a definition holding a link (SSFUN07 «dishonest» linked inside the definition) carried «<a href=\"…\">», whose quotes ended the attribute early and broke the page’s markup. At every info fill the leading closing tags and the trailing opening tags (the run’s own) leave the value, a link keeps its words without its tags, and a quote left in the value is escaped; a balanced tag inside («<br>», «<b>…</b>» — the gold uses «<br>» in info) stays. OFF = the definition as woven."
@@ -3439,6 +3470,13 @@
 			"picture_col": "col-3",
 			"text_col": "col-9"
 		},
+		"alert_text_below": {
+			"enabled": true,
+			"env": "ALERTTEXTBELOW_OFF",
+			"tag_pattern": "\\bto (?:the )?right of (?:the )?text below\\b",
+			"body_tags": ["body"],
+			"_doc": "THE BOX THAT SITS TO THE RIGHT OF THE TEXT BELOW IT. The writer types «[Alert] to right of text below [Audiovisual item N]» and the request document: the request is the box's animation, and the [Body] lines under the tag are the box's own words — the published page puts them inside the box, with the request kept as a developer's comment. A strict alert took only black text directly under its tag, so the box held the designer's note alone and its lines stood outside it as a separate list. With this rule the box takes the [Body] lines (and black lines) after it up to the first tag that is not a lone [Body]. Env ALERTTEXTBELOW_OFF restores the empty box."
+		},
 		"positional_side_alert": {
 			"enabled": true,
 			"env": "ALERTRHS_OFF",
@@ -3743,6 +3781,12 @@
 				"env": "SENTLEADSHORT_OFF",
 				"min_words": 5,
 				"end_pattern": "(?<!\\.)\\.[\"”’')]*$"
+			},
+			"standalone": {
+				"_doc": "THE SAME TEST FOR A STANDALONE ACTIVITY BOX. A whole sentence typed after an [Activity] tag that owns no widget («[Activity embedded] Click the flip-cards below to find out more.», ANZH301) took the box's title slot as a heading; the published page keeps it a paragraph. Only a red LABEL tag of this kind (tag_pattern: «[Activity embedded]»), not a title typed after a numbered activity tag, takes it. The line tests of full_stop apply to it, the box carries the same flag, and the sentence stays the box's first paragraph. Env SENTLEADSTAND_OFF.",
+				"enabled": true,
+				"env": "SENTLEADSTAND_OFF",
+				"tag_pattern": "^\\[\\s*activity\\s+embedded\\b"
 			},
 			"colon": {
 				"_doc": "An opening line of four or more words ending in a colon is the activity's instruction, not its title: it stays a paragraph under the box's title. Shorter labels («Activity instructions:») stay headings. Env COLONLEAD_OFF.",
@@ -5093,6 +5137,12 @@
 					"env": "MTKQBLOCK_OFF",
 					"opener_pattern": "^\\s*\\[\\s*quiz\\s+questions?\\s*\\]\\s*$",
 					"window": 4
+				},
+				"inside_marker": {
+					"_doc": "THE PAGE'S LINES BEFORE THE QUIZ'S OWN MARKER. A writer who types a second marker «[MTK inside quiz instructions]» after the box's first quiz marker says where the quiz's own content begins: the lines between the two markers (the activity's instruction paragraphs, its alert box and bullets, the links table) are the page's text, and the published page keeps them. They are built as ordinary content instead of being silenced with the quiz questions; the shell (note and button) then flushes at the second marker as before. Env MTKINSIDEQUIZ_OFF restores the silence.",
+					"enabled": true,
+					"env": "MTKINSIDEQUIZ_OFF",
+					"pattern": "\\binside\\s+quiz\\b"
 				},
 				"second_marker_same_box": {
 					"_doc": "THE QUIZ CONTENT'S OWN HEADER IS NOT A SECOND QUIZ. After the box's shell («[Activity 1C] [MTK quiz] [quickeval] [engage]» … «[button] Go to quiz») the writer often types the header of the quiz content that goes into MTK — a second marker, «[MTK Quiz] [quickeval] [engage]», «[MTKQuiz] Read each statement carefully …», «[MTK Quiz Written Response] [Quick Eval] …», «[MTKQuiz content]» — inside the same box. Any marker used to end the omit-quiz silence, so the second one built a second To Do and a second «Go to quiz» button (KB constraint 65 / CL-0082: the box holds one of each). With this on, a marker reaching the open box that holds the quiz the shell is for continues the silence: it builds nothing and its words stay out with the rest of the quiz content. Env MTKSECONDMARKER_OFF.",
@@ -8342,6 +8392,27 @@
 		"rule": "A preconfigured menu/section heading with NO content before the next heading (or the menu end) is OMITTED — human developers almost never render an empty scaffolding heading ('What do I need to get started?' is nearly always filled when kept; Connections/Assessment/Planning your time are never empty). Applies to ALL menu archetypes."
 	},
 	"menu": {
+		"goal_lead_bold": {
+			"_doc": "A BOLD LEAD-IN OF A MENU GOAL IS PLAIN. A writer who types a goal's opening words bold and italic («***to understand*** *key internet terms…*», CEDO501 and CEDO502) means the goal in the menu's own plain form: the finished menu lists it with no bold, but the bold-italic run lost only its italics in the build. A list item in the menu that opens with a bold run of a goal's lead («to understand», «to know how to») keeps the words and loses the bold. Env GOALLEADBOLD_OFF.",
+			"enabled": true,
+			"env": "GOALLEADBOLD_OFF",
+			"pattern": "<li>\\s*<b>(to\\s+[\\p{L}]+(?:\\s+[\\p{L}]+){0,2})<\\/b>"
+		},
+		"lesson_overview_own_menu": {
+			"_doc": "A LESSON THAT TYPES ITS OWN «[LESSON OVERVIEW]» BLOCK HAS A MENU, WHATEVER ITS GROUP'S USUAL FORM. The menu registry records a group's majority form per page kind; a group recorded as having no lesson menu (the MXDI 1-3 group, whose modules type no overview block) built none for MXDI104 either, though its writer types «[Lesson Overview]» with a «We are learning:» lead on every lesson and the finished page has the menu on all five: the goals and the «I can» lines printed in the page body. A lesson page whose registry form is none but which holds the tag followed within a few lines by a lead line (lead_pattern) and, in the same few lines, a goal line typed with the solid-dot glyph (item_pattern: the writer's own marker of a real goal list; the template's placeholder bullets are not) takes the simplified lesson menu. Env LESSONOVOWN_OFF restores the registry form.",
+			"enabled": true,
+			"env": "LESSONOVOWN_OFF",
+			"lead_pattern": "^(?:we are learning|i am learning|learning intentions?)",
+			"lead_max_words": 8,
+			"item_pattern": "^[*_]{0,3}\u25CF\\s",
+			"window": 4
+		},
+		"one_column_table_list": {
+			"_doc": "A ONE-COLUMN TABLE IN THE OVERVIEW MENU IS THE STATEMENTS' LIST. The writer types an overview's statements under a label («Understand:», «Know:», «Do:») inside a table of one column, one cell holding the statements one to a line or to a bullet; the published menu lists them under the label, where the menu kept a bordered table. Every statement of the column becomes one list item with its bullet or number dropped; a table of more than one column is left to the table builder. Env MENUTABLELIST_OFF restores the table.",
+			"enabled": true,
+			"env": "MENUTABLELIST_OFF",
+			"min_items": 1
+		},
 		"success_title_half": {
 			"_doc": "The template's heading «Paearu Angitu | How will I know …» keeps only the English question, as published pages outside the two-language modules have it. Env SUCCESSTITLE_OFF.",
 			"enabled": true,
@@ -9293,11 +9364,24 @@
 			"enabled": true,
 			"env": "REOMENUITALIC_OFF"
 		},
+		"plain_learning_labels": {
+			"_doc": "THE LESSON MENU'S LABELS ARE PLAIN LINES IN THE LANGUAGE SERIES THAT PUBLISH THEM SO. Counted in the pool, the German, Samoan, Japanese and German-Fundamentals series (GER, GEFUN, SMFUN, JPFUN) carry «I can:» as a paragraph in 26 of 26 places and PageForge builds a small heading; the other series are mixed and keep the heading. Env PLAINLABEL_OFF.",
+			"enabled": true,
+			"env": "PLAINLABEL_OFF",
+			"series": ["GER", "GEFUN", "SMFUN", "JPFUN"],
+			"labels": "We are learning(?: to| about)?:|I can:"
+		},
 		"standard_code_list": {
 			"_doc": "Two or more menu lines each opening with a standard number and its level are a list. Env STDCONNLIST_OFF.",
 			"enabled": true,
 			"env": "STDCONNLIST_OFF",
 			"line_pattern": "^(?:US\\s*)?\\d{4,5}\\s*\\(Level\\s*\\d\\)",
+			"short_codes": {
+				"_doc": "A TWO- OR THREE-DIGIT STANDARD NUMBER IS A STANDARD LINE TOO. «64 (Level 1) …» among «24709 (Level 1) …» lines (CEDO501, CEDO502) broke the list in two; the published menus keep all the lines in one list. Env STDCODESHORT_OFF.",
+				"enabled": true,
+				"env": "STDCODESHORT_OFF",
+				"line_pattern": "^\\d{2,3}\\s*\\(Level\\s*\\d\\)"
+			},
 			"min_items": 2
 		},
 		"unit_standard_prefix": {
@@ -10911,6 +10995,12 @@
 		},
 		"_black_leading_tag_strip_note": "Structural tags a writer mis-typed in BLACK text (not the red [tag] style the detector reads) would leak as literal content; #renderBlackText strips a leading one of these from each black line. 'body' is the safe, high-frequency case (OSBY201-02 '[body] A trusted adult…'). Env BLACKTAGSTRIP_OFF. Add a tag here only if it is NEVER legitimate body content.",
 		"typed_bullet_glyphs": {
+			"dot_glyphs": {
+				"_doc": "THE SOLID-DOT GLYPH IS A BULLET TOO. A writer who types «● » at the start of each goal (MXDI104's lesson overviews, every goal and «I can» line in italics) means a bulleted list, which the finished page ships as list items in the lesson menu; before, each goal printed as a paragraph that began with the dot. A line opening with a glyph of this list and a space is a bullet line, the glyph dropped, as a «• » line is. Env DOTBULLET_OFF.",
+				"enabled": true,
+				"env": "DOTBULLET_OFF",
+				"glyphs": ["\u25CF"]
+			},
 			"_doc": "A WRITER'S TYPED BULLET GLYPH. Word's own bullets reach the text as «• »; a writer who types a different glyph at the start of each line («› Use information provided in the module to create an itinerary …» — MXFL201's menu, MXFUN02) means the same list, which the human ships as <li>. A line opening with one of `glyphs` and a space is a bullet line (the glyph dropped), exactly as a «• » line is.",
 			"enabled": true,
 			"env": "TYPEDBULLET_OFF",
@@ -11348,6 +11438,12 @@
 					"_doc": "KB 10 §5 / 01B; a §1d family dialect on the `JPFUN|combo` row. THE LEVEL MENUS TYPED AS A [TABS] BLOCK: the JPFUN writer types each level's LI / SC as '[Tabs]' + '[Tab 1] Novice Learning Intentions' / '[Tab 2] Novice Success Criteria' / '[Tab 3] Emergent Learning Intentions' / '[Tab 4] Emergent Success Criteria', each followed by 'We are learning:' / 'I can:' + bullets. The tabs widget captures the block before the level pre-pass, so without this no LI / SC would be found, #levelTabs would return null and the generic Overview | Information menu would ship. For a registry row with level_menu_tabs: true, a tabs bundle whose EVERY labelled tab matches label_pattern is read into per-level menu buckets (#levelMenuLines — the lead, the bullets), seeds each level's menu when its marker opens it, and is dropped from the body and from run.interactives (no widget, no hand-off entry). The row's menu_omit_empty_overview drops the Overview tab when the module has no LI / SC of its own (the JPFUN human build: Novice | Emergent only). Env LEVELMENUTABS_OFF."
 				},
 				"_doc_level_first_marker_pattern": "The LEVEL-FIRST form of the level-page marker — JPFUN01 / 02 write '[Novice Page 1]' / '[Emergent Page 2]' where CHFUN writes '[PAGE 1 Novice]'; read the same way (the level word is the label). Env LEVELFIRST_OFF (with the JPFUN|combo registry row).",
+				"level_overview_openers": {
+					"_doc": "THE LEVEL OVERVIEWS TYPED AS TAGS OF THEIR OWN. A Languages Fundamentals writer types each proficiency level's «We are learning:» and «I can:» runs under a tag that names the level and says overview («[Novice Overview]», «[Emergent Overview]») beside the module's own «[Overview]» prose, instead of one «[Page Overview]» under each level page. The finished page's module menu holds those runs as one tab per level (First Steps, Next Steps); before, the menu stood as one empty Overview tab and both runs printed in the page body. Each run is read like a level page's overview run, kept for its level (the level's page markers seed from it) and leaves the body. Env LVLOVERVIEWTAB_OFF restores the empty menu.",
+					"enabled": true,
+					"env": "LVLOVERVIEWTAB_OFF",
+					"pattern": "^\\[\\s*(novice|emergent)\\s+overview\\s*\\]"
+				},
 				"min_markers": 2,
 				"page_content_pattern": "^\\[page content\\]$",
 				"page_overview_pattern": "^\\[page overview\\]$",
@@ -11733,6 +11829,10 @@
 				"ch": "ch-text",
 				"jp": "jp-text",
 				"pinyin": "pinyin"
+			},
+			"module_language_more": {
+				"_doc": "A MODULE SERIES THAT HOLDS CHINESE TAKES THE CHINESE FONT CLASS. CHNO901 (a Chinese module of the Normal series) shows no ch-text wrapper in PageForge where the published pages wrap every Han run in it (3 pages); the series prefix joins the Chinese ones. Env LANGPREFIXMORE_OFF.",
+				"CHNO": "ch"
 			},
 			"module_language": {
 				"CHI": "ch",
@@ -12532,6 +12632,12 @@
 				"form": "paragraphs",
 				"_doc": "A LEVEL JUMP IS NORMALISED. The writer's sub-bullets sometimes sit two or more indent levels under their parent ('• Both use metaphor to convey their messages.' at two spaces, then '      • In Firework, Katy Perry uses the metaphor …' at six; 'c. What is a perspective?' at four under a numbered item at none); the renderer nests a deeper run one level under the parent and its loop skipped every item deeper than that, so the page shipped '<li>Both use metaphor …<ul></ul></li>' — the sub-bullets gone, where the human pages show the words. With this block on, a jump is normalised in `form`: 'nested' (the next nesting), 'sibling' (the parent's own level) or 'paragraphs' (prose after the list — the form in use: the human pages show these runs as paragraphs or as the body of a widget built from them); no item is skipped. Where a human developer built an accordion from the same lines the restored paragraphs cost that page's structure score — the fix's named cost, the words outranking the number. Env LISTJUMP_OFF restores the silent skip."
 			},
+			"answer_under_bullet": {
+				"_doc": "AN «ANSWER:» LINE TYPED STRAIGHT UNDER A BULLETED QUESTION IS THAT ITEM'S SECOND LINE. GEFUN02 types «• **Question:** Was magst du?» and «**Answer:** Ich mag Musik.» on the next line with no blank line between, and the published page keeps both in one list item with a line break; PageForge split the answer into a paragraph of its own (5 places). Env ANSWERUNDER_OFF.",
+				"enabled": true,
+				"env": "ANSWERUNDER_OFF",
+				"pattern": "\\*\\*Answer:\\*\\*"
+			},
 			"ol_bold_parents": true,
 			"drop_empty_items": true,
 			"drop_empty_items_note": "A writer bullet whose ONLY content was a red instruction (e.g. '• Insert appropriate introductory video…', as in AGH1004-00) has its instruction lifted to a cv2-note, leaving a black '• ' that #renderBlackText would emit as an EMPTY <li> mixed into the populated 'In this module you will learn about:' list; the human never ships such strays. renderList drops an empty item ONLY when the list ALSO has >=1 real item; a list whose items are ALL empty is a deliberate blank-worksheet scaffold the human DOES ship (e.g. MXFUN03/PES1004/MXDB301) and is left intact. env EMPTYBULLET_OFF keeps the empty <li>.",
@@ -12855,6 +12961,12 @@
 		"intro_cluster_forms": {
 			"enabled": true,
 			"env": "INTROFORM_OFF",
+			"intro_heading_after_end": {
+				"enabled": true,
+				"env": "INTROH1PAGE_OFF",
+				"pattern": "^\\[?\\s*module introduction\\s*\\]?\\s*:?$",
+				"_doc": "A HEADING TAG WHOSE TEXT IS «[MODULE INTRODUCTION]», TYPED AFTER AN [END PAGE], STAYS ON THE OVERVIEW. The writer opens the module introduction as «[H1] [MODULE INTRODUCTION]» (a heading tag, the words in black after it) and closes the overview page just before it; the published module keeps that block on its overview page, the same as it does for the bare [MODULE INTRODUCTION] tag, so the page break is disregarded and the block continues the overview. Env INTROH1PAGE_OFF restores the page of its own."
+			},
 			"intro_page_label": {
 				"enabled": true,
 				"env": "INTROPAGE_OFF",

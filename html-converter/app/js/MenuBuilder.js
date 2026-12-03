@@ -160,7 +160,32 @@ class MenuBuilder {
 	}
 
 	static menuTypeFor(page, run) {
-		const base = this.#menuTypeForBase(page, run);
+		let base = this.#menuTypeForBase(page, run);
+		// A LESSON THAT TYPES ITS OWN «[Lesson Overview]» BLOCK HAS A MENU, WHATEVER THE GROUP'S USUAL FORM: the registry's «none» for a
+		// group is the majority's (the other modules type no overview block), the writer who types the tag and a «We are learning:» lead
+		// (MXDI104) gets the menu the finished page builds. Data menu.lesson_overview_own_menu; env LESSONOVOWN_OFF.
+		if (base === "none" && page && !page.isOverview) {
+			const c = DataService.Data.EmitTemplates?.menu?.lesson_overview_own_menu;
+			if (c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env ?? "LESSONOVOWN_OFF"])) {
+				const items = page.items ?? [];
+				const k = items.findIndex((x) => x.type === "tag" && x.parse?.primary?.tag === "lesson overview");
+				if (k >= 0) {
+					const leadRe = new RegExp(c.lead_pattern, "i");
+					const txt = (x) => (x.type === "black" ? String(x.text ?? "") : String(x.blackAfter ?? "")).replace(/[*_]/g, "").trim();
+					const itemRe = c.item_pattern ? new RegExp(c.item_pattern, "u") : null;
+					let _hasItem = !itemRe;
+					for (let j = k + 1; j < Math.min(items.length, k + 1 + (c.window ?? 4)); j++) {
+						if (items[j].type === "tag" && items[j].parse?.primary && !/^(?:body|sub head)$/.test(String(items[j].parse.primary.tag))) break;
+						if (itemRe && txt(items[j]).split("\n").some((l) => itemRe.test(l.trim()))) _hasItem = true;
+					}
+					for (let j = k + 1; _hasItem && j < Math.min(items.length, k + 1 + (c.window ?? 4)); j++) {
+						if (items[j].type === "tag" && items[j].parse?.primary && !/^(?:body|sub head)$/.test(String(items[j].parse.primary.tag))) break;
+						const _first = txt(items[j]).split("\n")[0];
+						if (leadRe.test(_first) && _first.split(/\s+/).filter(Boolean).length <= (c.lead_max_words ?? 8)) { base = "simplified"; break; }
+					}
+				}
+			}
+		}
 		// An Inquiry overview always carries its menu (KB 06 §3.4) — a registry 'none' verdict (CEDW101 / CEDW201 /
 		// CEDR204's no-evidence value) becomes the family's none_becomes ('simplified'); tabs and simplified pass through.
 		const inq = this.#inquiryFamilyFor(run, page);
@@ -808,7 +833,7 @@ class MenuBuilder {
 				if (it.text.trim()) { textBuf.push(it.text); bufLinks(it); }   // buffer (grouped at the next heading / table / end)
 				continue;
 			}
-			if (it.type === "table") { flushText(); push(TablesAndGrids.contentTable(it.block, run, false, norm)); continue; }
+			if (it.type === "table") { flushText(); push(this.#menuTableList(it.block, run) ?? TablesAndGrids.contentTable(it.block, run, false, norm)); continue; }
 
 			const primary = it.parse.primary;
 			const headingText = (norm.RenderText(it.text) || it.blackAfter)
@@ -2402,6 +2427,7 @@ class MenuBuilder {
 		const first = (s) => this.#mtkFold(TablesAndGrids.cellParts(s)[0] ?? "");
 		const e = first(engText), r = first(reoText);
 		for (const def of cfg.roles ?? []) {
+			if (def.env && typeof process !== "undefined" && process.env && process.env[def.env]) continue;   // a role with its own switch
 			const re = new RegExp(def.match, "i");
 			if ((e && re.test(e)) || (r && re.test(r))) return def;
 		}
@@ -2517,7 +2543,12 @@ class MenuBuilder {
 					continue;
 				}
 				if (isHeading) {
-					const def = (!tableLabelSeen || pane?.role === "overview") ? this.#mtkRole(E.text, R.text, cfg) : null;
+					const _rra = cfg.role_reopen_after;
+					// a pane of a role listed in role_reopen_after (the Overview, and the Perspective pane of the writer's own section list) still lets
+					// the next section heading open a pane of its own (overview_table_tabs.role_reopen_after; env MTKROLEAFTER_OFF)
+					const _reopen = pane?.role === "overview" || (_rra && _rra.enabled !== false && (_rra.roles ?? []).includes(pane?.role)
+						&& !(typeof process !== "undefined" && process.env && process.env[_rra.env ?? "MTKROLEAFTER_OFF"]));
+					const def = (!tableLabelSeen || _reopen) ? this.#mtkRole(E.text, R.text, cfg) : null;
 					const opening = def && (!tableLabelSeen || def.role !== "overview");
 					tableLabelSeen = true;
 					if (opening) {
@@ -2625,6 +2656,34 @@ class MenuBuilder {
 	 * its `menu` block; pane columns from the matched registry row).
 	 * Env toggle: LEVELPAGE_OFF (upstream — this method is never reached).
 	 */
+	/**
+	 * A ONE-COLUMN TABLE IN THE OVERVIEW MENU IS THE STATEMENTS' LIST. The writer types an overview's statements under a label («Understand:»,
+	 * «Know:», «Do:») inside a table of one column: one cell holds the statements, one to a line or to a «•», and a leading empty row may
+	 * stand over them. The published menu lists them under the label; before, the table stayed a bordered table in the menu. Every
+	 * statement of the column is one list item, its bullet or number dropped. A table of more than one column, an empty one, or one with a
+	 * cell that holds a nested table is left to the table builder (null).
+	 * Data menu.one_column_table_list; env MENUTABLELIST_OFF.
+	 * @param {Object} block - the table block
+	 * @param {ConversionRun} run - the current run
+	 * @returns {string|null} the list html, or null when the table is not this form
+	 */
+	static #menuTableList(block, run) {
+		const c = DataService.Data.EmitTemplates.menu?.one_column_table_list;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "MENUTABLELIST_OFF"])) return null;
+		const rows = block?.rows ?? [];
+		if (!rows.length || !rows.every((r) => Array.isArray(r) && r.length === 1)) return null;
+		const items = [];
+		for (const r of rows) {
+			for (const part of TablesAndGrids.cellParts(r[0])) {
+				const s = String(part ?? "").replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, "").replace(/^\s*(?:[\u2022\u25CF\u25AA\u25E6\-\u2013]|\d+[.)])\s*/u, "").replace(/\*\*/g, "").trim();
+				if (s && /[\p{L}\p{N}]/u.test(s)) items.push(s);
+			}
+		}
+		if (items.length < (c.min_items ?? 1)) return null;
+		run?.AddNote?.("info", "MenuBuilder", `A one-column table in the menu is its statements' list (${items.length} items; menu.one_column_table_list).`);
+		return "<ul>\n" + items.map((s) => `<li>${ListsAndRuns.inlineMarkup(s)}</li>`).join("\n") + "\n</ul>";
+	};
+
 	/**
 	 * A MENU HEADING'S SOFT-BROKEN TEXT IS THE MENU'S OWN LINES. The writer typed a menu label, pressed Shift+Enter and went on
 	 * typing the block in the same paragraph («[H4] How will I know I have learned it?⏎I can:⏎• plan my explanation clearly …»,
@@ -2945,7 +3004,7 @@ class MenuBuilder {
 		for (const it of items) {
 			if (it._inquiryCrumb) continue;
 			if (it.type === "black") { pushLines(it.text); bufLinks(it); continue; }
-			if (it.type === "table") { flush(); sections[sections.length - 1].pieces.push(TablesAndGrids.contentTable(it.block, run, false, norm)); continue; }
+			if (it.type === "table") { flush(); sections[sections.length - 1].pieces.push(this.#menuTableList(it.block, run) ?? TablesAndGrids.contentTable(it.block, run, false, norm)); continue; }
 			const primary = it.parse?.primary;
 			const headingText = (norm.RenderText(it.text) || it.blackAfter || "").replace(/\*/g, "").trim();
 			if (primary && ["h1", "h2", "h3", "h4", "h5", "heading"].includes(primary.tag) && headingText) {
@@ -3006,6 +3065,33 @@ class MenuBuilder {
 			.replace(/<i\b(?![^>]*(?:fa-|fas|far|fal|fab|icon|material|glyphicon))[^>]*>([\s\S]*?)<\/i>/gi, "$1")
 			.replace(/<em\b[^>]*>([\s\S]*?)<\/em>/gi, "$1");
 	};
+
+	/**
+	 * A BOLD LEAD-IN OF A MENU GOAL IS PLAIN. A writer who types a goal's opening words bold and italic («***to understand*** *key internet
+	 * terms…*») means the whole goal in the menu's own plain form; the finished menu lists the goal with no bold, but the bold-italic run
+	 * lost only its italics here. In every pane string of buildMenu's result, a list item that opens with a bold run of a goal's lead
+	 * («to understand», «to know how to») keeps its words and loses the bold. Data menu.goal_lead_bold; env GOALLEADBOLD_OFF.
+	 * @param {Object} menu - buildMenu's result (its string fields are walked in place)
+	 * @param {ConversionRun} run - the current run
+	 * @returns {Object} the menu
+	 */
+	static goalLeadBold(menu, run) {
+		const cfg = DataService.Data.EmitTemplates.menu?.goal_lead_bold;
+		if (!menu || !cfg || cfg.enabled === false || !cfg.pattern) return menu;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "GOALLEADBOLD_OFF"]) return menu;
+		const re = new RegExp(cfg.pattern, "giu");
+		let n = 0;
+		const walk = (v, depth) => {
+			if (typeof v === "string") return v.includes("<li") ? v.replace(re, (all, lead) => { n++; return `<li>${lead}`; }) : v;
+			if (depth > 3 || !v || typeof v !== "object") return v;
+			if (Array.isArray(v)) { for (let k = 0; k < v.length; k++) v[k] = walk(v[k], depth + 1); return v; }
+			for (const k of Object.keys(v)) v[k] = walk(v[k], depth + 1);
+			return v;
+		};
+		walk(menu, 0);
+		if (n) run?.AddNote?.("info", "MenuBuilder", `${n} menu goal${n === 1 ? "" : "s"} lost the bold of their lead-in words (menu.goal_lead_bold).`);
+		return menu;
+	}
 
 	/**
 	 * THE STANDARD ENTRY IS ONE PARAGRAPH, THE TITLE LINKED (KB 01B, the Standards / Assessment tab): the Writers Template's
@@ -3385,7 +3471,13 @@ class MenuBuilder {
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "STDCONNLIST_OFF"]) return html;
 		const end = html.indexOf('<div id="body"');
 		if (end < 0) return html;
-		const line = new RegExp(cfg.line_pattern, "u");
+		const line0 = new RegExp(cfg.line_pattern, "u");
+		// a two- or three-digit standard number («64 (Level 1)») is a standard line too (standard_code_list.short_codes; env STDCODESHORT_OFF)
+		const _sc = cfg.short_codes;
+		const lineS = _sc && _sc.enabled !== false && _sc.line_pattern
+			&& !(typeof process !== "undefined" && process.env && process.env[_sc.env || "STDCODESHORT_OFF"])
+			? new RegExp(_sc.line_pattern, "u") : null;
+		const line = { test: (s) => line0.test(s) || (!!lineS && lineS.test(s)) };
 		const head = html.slice(0, end).replace(/(?:<p>(?:(?!<\/p>|<br)[\s\S])*<\/p>\s*){2,}/g, (all) => {
 			const ps = [...all.matchAll(/<p>((?:(?!<\/p>)[\s\S])*)<\/p>/g)].map((m) => ({ text: m[0], inner: m[1], hit: line.test(m[1].replace(/<[^>]+>/g, "").trim()) }));
 			const out = []; let i = 0, changed = false;
@@ -3397,6 +3489,22 @@ class MenuBuilder {
 			return changed ? out.join("\n") + "\n" : all;
 		});
 		return head + html.slice(end);
+	}
+
+	/** THE LESSON MENU'S «WE ARE LEARNING:» / «I CAN:» LABELS ARE PLAIN LINES IN THE LANGUAGE SERIES THAT PUBLISH THEM SO.
+	 *  The German, Samoan and Japanese Fundamentals series (GEFUN, GER, SMFUN, JPFUN: 26 of 26 published labels) set the
+	 *  label as a paragraph where PageForge sets a small heading. The header region only. Data
+	 *  menu.plain_learning_labels; env PLAINLABEL_OFF. */
+	static PlainLabelsRun(run, html) {
+		const cfg = DataService.Data.EmitTemplates.menu?.plain_learning_labels;
+		if (!cfg || cfg.enabled === false || !html) return html;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "PLAINLABEL_OFF"]) return html;
+		const code = String(run?.moduleCode ?? "").toUpperCase();
+		if (!(cfg.series ?? []).some((s) => code.startsWith(String(s).toUpperCase()))) return html;
+		const end = html.indexOf('<div id="body"');
+		const head = end < 0 ? html : html.slice(0, end);
+		const lbl = new RegExp("<h5>(" + (cfg.labels ?? "We are learning(?: to| about)?:|I can:") + ")</h5>", "g");
+		return head.replace(lbl, "<p>$1</p>") + (end < 0 ? "" : html.slice(end));
 	}
 
 	/** A UNIT STANDARD'S BARE NUMBER LINE IS HEADED «Unit Standard»: a bold number whose line below links the unit

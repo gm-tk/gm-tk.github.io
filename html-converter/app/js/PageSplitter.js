@@ -959,6 +959,22 @@ class PageSplitter {
 					"Document opens without a literal [TITLE BAR] — overview page opened at the first content tag (Fundamentals-style template).");
 			}
 
+			// A heading tag whose black text is «[MODULE INTRODUCTION]», after an [end page]: the introduction stays on the overview page
+			// (data page_split.intro_cluster_forms.intro_heading_after_end; env INTROH1PAGE_OFF).
+			if (closed && primary?.tag === "h1" && current?.isOverview) {
+				const _ih = DataService.Data.EmitTemplates.page_split?.intro_cluster_forms?.intro_heading_after_end;
+				if (_ih && _ih.enabled !== false && _ih.pattern
+					&& !(typeof process !== "undefined" && process.env && process.env[_ih.env ?? "INTROH1PAGE_OFF"])
+					&& new RegExp(_ih.pattern, "i").test(String(it.blackAfter ?? "").replace(/[*_]+/g, "").trim())) {
+					seenIntro = true;
+					closed = false;
+					run.AddNote("info", "PageSplitter",
+						"[end page] before a heading tag over [MODULE INTRODUCTION] disregarded — the introduction stays on the overview page (intro_heading_after_end).");
+					current.items.push(it);
+					continue;
+				}
+			}
+
 			// ---- AR-1: [MODULE INTRODUCTION] continues -00 ----------------
 			if (primary?.tag === "module introduction") {
 				seenIntro = true;

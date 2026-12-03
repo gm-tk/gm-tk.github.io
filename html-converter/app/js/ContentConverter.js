@@ -243,6 +243,10 @@ class ContentConverter {
 		const noopRes = [...(cfg.noop_patterns || ["^\\[end of [^\\]]+ content\\]$", "^\\[start of [^\\]]+\\]$"]),
 			...(lsRe !== null && cfg.level_section_noop_pattern ? [cfg.level_section_noop_pattern] : [])]
 			.map((r) => new RegExp(r, "iu"));
+		const lovCfg = cfg.level_overview_openers;
+		const lovRe = lovCfg && lovCfg.enabled !== false && lovCfg.pattern
+			&& !(typeof process !== "undefined" && process.env && process.env[lovCfg.env ?? "LVLOVERVIEWTAB_OFF"])
+			? new RegExp(lovCfg.pattern, "iu") : null;
 		const liHeadRe = new RegExp(cfg.menu_li_heading_pattern || "learning intention", "i");
 		const scHeadRe = new RegExp(cfg.menu_sc_heading_pattern || "how will i know|success criteria", "i");
 		const stripRed = (s) => String(s || "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "");
@@ -338,6 +342,29 @@ class ContentConverter {
 				if (pageContentRe.test(f) || noopRes.some((re) => re.test(f))) {
 					if ((it.blackAfter || "").trim()) out.push({ type: "black", text: it.blackAfter, block: it.block });
 					continue;
+				}
+				// ---- "[Novice Overview]" / "[Emergent Overview]" — the level's LI/SC run typed under a tag of its own: kept for that
+				// level's menu pane (the level's page markers seed from it) and out of the body
+				// (level_pages.level_overview_openers; env LVLOVERVIEWTAB_OFF) -----------------------------------------------
+				if (lovRe !== null) {
+					const lm = lovRe.exec(f);
+					if (lm) {
+						const lk = lm[1].toLowerCase();
+						const lines = [];
+						if ((it.blackAfter || "").trim()) lines.push(...String(it.blackAfter).split("\n"));
+						let j = i + 1;
+						// the module code the writer types in red beside the tag (a tag item with no words of its own) belongs to the tag
+						const isCode = (x) => x.type === "tag" && x.consumedBy === undefined && /^[a-z]{2,6}\d{2,4}$/i.test(folded(x)) && !(x.blackAfter || "").replace(/\s+/g, "").replace(new RegExp(folded(x), "i"), "");
+						while (j < bodyItems.length && bodyItems[j].consumedBy === undefined && (bodyItems[j].type === "black" || isCode(bodyItems[j]))) {
+							if (bodyItems[j].type === "black") lines.push(...String(bodyItems[j].text || "").split("\n"));
+							j++;
+						}
+						const e = preMenu.get(lk) ?? { li: { lead: "", bullets: [] }, sc: { lead: "", bullets: [] } };
+						this.#levelMenuAbsorb(e, lines, cfg);
+						preMenu.set(lk, e);
+						i = j - 1;
+						continue;
+					}
 				}
 				// ---- "[Page Overview]" — capture the LI/SC run BY LEVEL ------
 				if (curLevel !== null && pageOvRe.test(f)) {
@@ -2782,12 +2809,30 @@ class ContentConverter {
 		// Env toggle MTKQUIZOMIT_OFF reverts the whole family to the plain note-and-button form (the quiz content kept).
 		let mtk = null;
 		const mtkCfg = this.#mtkQuizOmitCfg();
+		// THE LINES BEFORE THE QUIZ'S OWN MARKER ARE THE PAGE'S: a writer who types «[MTK inside quiz instructions]» after the box's
+		// first quiz marker marks where the quiz's own content begins; what stands between the two markers is the page's text and
+		// is built as ordinary content. Returns the index of that marker (the first one before the next boundary or opener), else null.
+		// Data interactive_builders.mtk_quiz.omit_quiz_content.inside_marker; env MTKINSIDEQUIZ_OFF.
+		const mtkInsideMarkerAt = (marker) => {
+			const c0 = mtkCfg?.inside_marker;
+			if (!c0 || c0.enabled === false || (typeof process !== "undefined" && process.env && process.env[c0.env ?? "MTKINSIDEQUIZ_OFF"])) return null;
+			const re = new RegExp(c0.pattern, "i");
+			for (let k = bodyItems.indexOf(marker) + 1; k > 0 && k < bodyItems.length; k++) {
+				const c = bodyItems[k];
+				const p = c.type === "tag" ? c.parse?.primary : null;
+				if (["CONTAINER_CLOSE", "PAGE_BOUNDARY", "SECTION_MARKER"].includes(p?.directive ?? "")) return null;
+				if (c.type === "tag" && (c.parse?.tags ?? []).some((x) => x.tag === "activity" && x.directive === "CONTAINER_OPEN")) return null;
+				if (c.type === "tag" && re.test(String(c.parse?.folded ?? ""))) return k;
+				if (c.type === "tag" && (c.parse?.tags ?? []).some((x) => x.tag === "mtk quiz")) return null;
+			}
+			return null;
+		};
 		const mtkTop = () => (stack.length ? stack[stack.length - 1] : null);
 		const mtkPending = (marker, isOpener = false) => {
 			if (!mtkCfg) return false;
 			if (marker._mtkQuizEmitted) return true;
 			if (mtk && mtk.marker === marker) return true;      // the same marker reached twice (primary + co-tag test)
-			mtk = { phase: "run", marker, frame: mtkTop(), kept: 0, isOpener };
+			mtk = { phase: "run", marker, frame: mtkTop(), kept: 0, isOpener, keepUntil: mtkInsideMarkerAt(marker) };
 			return true;
 		};
 		// does an EXPLICIT closer ([end quiz] / [end activity] / [end MTKQuiz] — any
@@ -2852,6 +2897,7 @@ class ContentConverter {
 		const mtkGuard = (c) => {
 			if (c.consumedBy === "mtk-quiz-omit") return true;
 			if (!mtk) return false;
+			if (mtk.keepUntil != null && bodyItems.indexOf(c) < mtk.keepUntil) return false;   // the page's own lines before the quiz's marker
 			if (mtk.phase === "run" && mtk.endAfter) mtkFlush();   // the previous kept item ended the run
 			// the silenced/run frame has already left the stack (closed by an earlier item)
 			if (mtk.frame && !stack.includes(mtk.frame)) { mtkFlush(); mtk = null; return false; }
@@ -6142,6 +6188,7 @@ class ContentConverter {
 		for (const k of ["tab1Cols", "tab2Cols", "funLiCols", "cols"]) {
 			if (Array.isArray(menu[k])) for (const c of menu[k]) if (c && typeof c.html === "string" && c.html) c.html = this.#menuLabelForm(c.html, !!page.isOverview);
 		}
+		MenuBuilder.goalLeadBold(menu, run);   // a goal's bold lead-in words are plain (GOALLEADBOLD_OFF)
 
 		// THE 6-LEVEL PRECEDENCE CASCADE — live engine application. This lets a module's
 		// overview menu inherit structural width decisions from the nearest previously-developed
@@ -14778,6 +14825,18 @@ class ContentConverter {
 			// italic title) — this is flagged ahead of time by a section-wide pre-pass.
 			// Data flag: elements.all_external_links_videos
 			// Env toggle: ALLEXTVID_OFF
+			// the writer's own «[video external link]» is the same button, labelled as the published page labels it
+			// (elements.video_external_link_tag; env VIDEXTTAG_OFF)
+			const _vxt = tpl.elements?.video_external_link_tag;
+			if (tag === "video" && !it._extLinkButton && _vxt && _vxt.enabled !== false
+				&& !(typeof process !== "undefined" && process.env && process.env[_vxt.env || "VIDEXTTAG_OFF"])
+				&& new RegExp(_vxt.tag_pattern ?? "video\\s+external\\s+link", "i").test(String(it.text ?? ""))) {
+				const _vu = MediaBuilder.ItemOwnLink(it, "video") ?? it.block?.links?.[0]?.target ?? ((it.blackAfter ?? "").match(/https?:\/\/[^\s\]]+/)?.[0] ?? "");
+				if (_vu) {
+					out.push(Utils.FillTemplate(tpl.buttons["external link button"].form, { url: Utils.EscapeHtml(_vu), label: Utils.EscapeHtml(_vxt.label ?? "Watch the video") }));
+					return out;
+				}
+			}
 			if (it._extLinkButton) {
 				const ba = it.blackAfter ?? "";
 				const vurl = MediaBuilder.ItemOwnLink(it, "video") ?? it.block?.links?.[0]?.target ?? (ba.match(/https?:\/\/[^\s\]]+/)?.[0] ?? "");
@@ -16015,6 +16074,29 @@ class ContentConverter {
 		let content = def.proverb_only
 			? this.#gatherProverb(it, bodyItems, i, def)
 			: MediaBuilder.gatherFollowing(it, bodyItems, i);
+		// THE BOX THE WRITER SAYS SITS TO THE RIGHT OF THE TEXT BELOW IT: «[Alert] to right of text below [Audiovisual item N]» —
+		// the writer's request for the box's picture or animation — takes the [Body] lines under it as its own text, as the published page
+		// builds it. Data callouts.alert_text_below {tag_pattern, body_tags}; env ALERTTEXTBELOW_OFF.
+		{
+			const _atb = tpl.callouts.alert_text_below;
+			if (_atb && _atb.enabled !== false && !def.proverb_only
+				&& !(typeof process !== "undefined" && process.env && process.env[_atb.env ?? "ALERTTEXTBELOW_OFF"])
+				&& new RegExp(_atb.tag_pattern, "i").test(String(it.parse?.folded ?? ""))) {
+				for (let j = i + 1; j < bodyItems.length; j++) {
+					const nx = bodyItems[j];
+					if (nx.consumedBy !== undefined) break;
+					if (nx._consumed) continue;
+					if (nx.type === "black") { content += `
+${nx.text}`; nx._consumed = true; continue; }
+					if (nx.type !== "tag" || !(_atb.body_tags ?? []).includes(nx.parse?.primary?.tag) || (nx.parse?.tags ?? []).length !== 1) break;
+					// a line whose own paragraph goes on with another tag (a worksheet or button request after its words) is body text, not the box's
+					if (bodyItems[j + 1]?.type === "tag" && bodyItems[j + 1].block === nx.block) break;
+					content += `
+${nx.blackAfter ?? ""}`;
+					nx._consumed = true;
+				}
+			}
+		}
 		// the proverb's own label line goes before the box (proverb_split_merged.label_before_box; env WHKLABELBEFORE_OFF)
 		if (it._proverbLabels?.length) {
 			out.splice(flags.length, 0, ...it._proverbLabels.map((l) => `<p><b>${ListsAndRuns.inlineMarkup(l)}</b></p>`));

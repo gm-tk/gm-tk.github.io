@@ -1667,7 +1667,7 @@ class PageAssembler {
 		PageAssembler.#pictureBesideBubble(pageProducts, run);   // SBPICPAIR_OFF
 		PageAssembler.#firstJournalDownload(pageProducts, run);   // JOURNALFIRST_OFF
 		pageProducts.forEach(({ page, content }, i) => {
-			const html = PageAssembler.#glossaryShell(page, run, MenuBuilder.ListItemCase(MenuBuilder.UnitStandardLines(MenuBuilder.ReoGoalLists(SkeletonBuilder.BuildPage({
+			const html = PageAssembler.#glossaryShell(page, run, MenuBuilder.PlainLabelsRun(run, MenuBuilder.ListItemCase(MenuBuilder.UnitStandardLines(MenuBuilder.ReoGoalLists(SkeletonBuilder.BuildPage({
 				page, content, run,
 				// first page carries the acks block (after #footer);
 				// historical last-page placement is superseded — never copy it
@@ -1676,7 +1676,7 @@ class PageAssembler {
 				// CL-0044: hrefs empty by default; FOOTEREMPTY_OFF restores chaining
 				prevHref: footerEmpty ? "" : (i > 0 ? filenames[i - 1] : ""),
 				nextHref: footerEmpty ? "" : (i < pageProducts.length - 1 ? filenames[i + 1] : ""),
-			})))));
+			}))))));
 			run.outputs.push({
 				filename: filenames[i],
 				// tab-indented for hand-editing/debugging, matching the human-developed

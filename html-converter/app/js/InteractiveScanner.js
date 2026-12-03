@@ -2324,6 +2324,15 @@ class InteractiveScanner {
 			}
 			if (!m) continue;
 			const id = m[1].toUpperCase();
+			// a dimension word («3D Shapes») is no activity number unless the page also types a sibling id of its own
+			// digit (3A / 3B) (id_heading_opener.not_dimension_ids; env DIMENSIONID_OFF)
+			const _nd = cfg.not_dimension_ids;
+			if (_nd && _nd.enabled !== false && !viaWord && (_nd.ids ?? []).includes(id)
+				&& !(typeof process !== "undefined" && process.env && process.env[_nd.env || "DIMENSIONID_OFF"])
+				&& !items.some((x) => x !== it && x.type === "tag" && (() => {
+					const q = String(x.blackAfter ?? "").replace(/\s+/g, " ").trim().match(idRe);
+					return !!q && q[1][0] === id[0] && q[1].toUpperCase() !== id && !_nd.ids.includes(q[1].toUpperCase());
+				})())) continue;
 			let title = m[2].replace(/\*/g, "").trim();
 			// the word form with nothing after the id (`[H3] Activity 2A`): the heading's own words
 			// are the box title (title_fallback "heading"; any other value skips the heading)

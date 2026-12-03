@@ -668,6 +668,13 @@ class NotesAndComments {
 		const bareRe = new RegExp(cfg.bare_cue_pattern ?? "^(dev|developer|cs)$", "i");
 		const NOTE_ONE = /<p (class="cv2-note"[^>]*)>([\s\S]*?)<\/p>/g;
 
+		// ---- (5-) a note that only names a tag the published page prints as plain words goes (note_tidy.drop_tag_notes;
+		// env TAGNOTEDROP_OFF): «Writers Note: [hoverbubble]» typed in a table cell (MXFU402)
+		const _dt = cfg.drop_tag_notes;
+		if (_dt && _dt.enabled !== false && !env[_dt.env || "TAGNOTEDROP_OFF"] && _dt.pattern) {
+			html = html.replace(new RegExp("[ \\t]*<p class=\"cv2-note\"[^>]*>\\s*" + _dt.pattern + "\\s*<\\/p>\\n?", "gi"), "");
+		}
+
 		// ---- (5a) relocate menu-region notes to the top of the body -----------
 		if (relocateOn) {
 			const bodyIdx = html.indexOf("<div id=\"body\"");

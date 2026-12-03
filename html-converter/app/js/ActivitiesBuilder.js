@@ -705,6 +705,19 @@ class ActivitiesBuilder {
 					title = title.slice(0, mt.index).replace(/[\s\-–—:]+$/, "").trim();
 				}
 			}
+			// A WHOLE SENTENCE TYPED AFTER A STANDALONE ACTIVITY TAG IS NOT ITS TITLE («[Activity embedded] Click the flip-cards below to find out
+			// more.»): the box's first paragraph, with the flag that asks the writer for a title, as for a widget-owned box. Data
+			// activity_wrapper.sentence_lead.standalone (the line tests of sentence_lead); env SENTLEADSTAND_OFF.
+			const _sl = tpl.activity_wrapper.sentence_lead, _sls = _sl?.standalone;
+			const sentenceTitle = !!(titleOn && title && _sls && _sls.enabled !== false && _sl.enabled !== false
+				&& (!_sls.tag_pattern || new RegExp(_sls.tag_pattern, "i").test(String(it.parse?.folded ?? "")))
+				&& !(typeof process !== "undefined" && process.env && process.env[_sls.env ?? "SENTLEADSTAND_OFF"])
+				&& title.split(/\s+/).length >= (_sl.full_stop?.min_words ?? 5) && new RegExp(_sl.full_stop?.end_pattern ?? "(?<!\\.)\\.[\"”’')]*$", "u").test(title));
+			if (sentenceTitle) {
+				const fl = NotesAndComments.redFlag(_sl.flag, run);
+				if (fl) out.push(fl);
+				out.push(...ListsAndRuns.renderBlackText(it.blackAfter, run, it.block?.links));
+			} else
 			if (titleOn && title) {
 				out.push(`<h${th.level}>${ListsAndRuns.inlineMarkup(title)}</h${th.level}>`);
 				if (tailNote) { const fl = NotesAndComments.redFlag(tailNote, run, "cs"); if (fl) out.push(fl); }
