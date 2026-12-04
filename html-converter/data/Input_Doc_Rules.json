@@ -1,4 +1,14 @@
 {
+	"nested_tables": {
+		"_doc": "A TABLE TYPED INSIDE A TABLE CELL NEVER ENDS ITS OUTER TABLE. Word stores a table a writer puts in a cell (an activity's own word table inside a lesson table) inside the outer table's cell. The outer table is read to its own close (a table's settings element, <w:tblPr>, is no nesting level), each row and cell by depth, and every inner table leaves its cell as a table of its own, placed after the row that holds it; the outer table's later rows follow as the same table's continuation. Before, the outer table ended at the inner table's close and its later rows (a closing alert, «Finished!», «What have I learned?») were read as loose paragraphs, English cell then te reo cell.",
+		"enabled": true,
+		"code_prefixes": [
+			"TRR",
+			"PNR"
+		],
+		"code_prefixes_doc": "Read this way only in a file whose name carries one of these module-code prefixes (the bilingual te reo / English modules, the same prefixes as the bilingual layout's own list); every other module's file is read as before, where the old reading is the better match to the published pages. A file read with no name falls back to the bilingual template's signature.",
+		"env": "NESTEDTBL_OFF"
+	},
 	"proof_column_tables": {
 		"_doc": "A LESSON TYPED INSIDE A PROOFREADING-COLUMN TABLE IS THE PAGE'S OWN CONTENT. A writer wraps each lesson in a table whose header row names the proofreading columns after the lesson's («English / Te Reo ║ PR1 ║ PR2») and whose one content row holds the whole lesson, nested tables included, in its first cell, every other cell empty (TRM1FUN116). Read as a table, the tags in that cell took the whole lesson with them: the accordion tag put the page into its hand-off box. The header row is dropped and the first cell of each content row is read in the table's place. Only a top-level table whose header cells after the first all match header_cell_pattern and whose content rows hold nothing outside their first cell is read this way; an answer-space sort table keeps its empty columns and stays whole. Env PROOFTBL_OFF.",
 		"enabled": true,

@@ -479,7 +479,7 @@ class App {
 			this.#renderRefStatus({ code: null, pending: true });
 			try {
 				const zip = new ZipReader(await this.#files[0].arrayBuffer());
-				const doc = await DocxExtractor.Extract(zip);
+				const doc = await DocxExtractor.Extract(zip, { name: this.#files[0].name });
 				if (token !== this.#refPreviewToken) return;   // stale — files changed again
 				preview = ReferenceMiner.PreviewSuggestion({ filenames, allBlocks: doc.blocks });
 			} catch { /* advisory only — leave preview code-less */ }
@@ -1204,7 +1204,7 @@ class App {
 			const docs = [];
 			for (const file of this.#files) {
 				const zip = new ZipReader(await file.arrayBuffer());
-				const doc = await DocxExtractor.Extract(zip);
+				const doc = await DocxExtractor.Extract(zip, { name: file.name });
 				docs.push({ name: file.name, doc });
 				this.#log(`Extracted ${file.name}: ${doc.blocks.length} blocks, ${doc.rels.size} links.`);
 				this.#progressSet("extract", docs.length, this.#files.length);

@@ -171,6 +171,9 @@ class InteractiveScanner {
 					// «[Alert RHS]») — is page layout, not widget data: it never makes the activity a build task
 					// (interactive_builders.unclassified.callout_table_is_layout; env CALLOUTTABLE_OFF)
 					if (peek.type === "table" && InteractiveScanner.#calloutTable(peek)) continue;
+					// a bare [journal] mark before the table: a journal task, its table the task's own content
+					// (interactive_builders.unclassified.journal_task_window; env BAREACTTAG_OFF)
+					if (peek.type === "tag" && InteractiveScanner.#journalTaskMark(peek)) break;
 					// a table whose first cell opens with a widget's own tag («[Accordion]») is that widget — the normal path owns it
 					if (peek.type === "table" && InteractiveScanner.#calloutTable(peek, "widget_lead_pattern")) break;
 					// the same for a picture-and-bubble table: the bubble's own tag opens a later cell of the first row
@@ -411,7 +414,9 @@ class InteractiveScanner {
 			// Speech bubbles & co. often arrive as "[speech bubble] text ║
 			// [image] url" table rows — the invocation lives in a CELL, so
 			// the table itself is the whole bundle (verified on OSAH401).
-			if (it.type === "table" && it.consumedBy === undefined) {
+			// the rest of a lesson table that held a table is the lesson's own rows, never a widget (Input_Doc_Rules.nested_tables)
+			if (it.type === "table" && it.consumedBy === undefined
+				&& !(it.block?.continuesTable === true && BilingualBuilder.nestedTablesOn())) {
 				// reoMode SAFETY CHECK: a bilingual English|Māori CONTENT table is NOT a widget, even
 				// when one of its body cells happens to embed an `[Interactive] [X]` reference (the
 				// writer is just mentioning a widget inline, as part of the intro prose). Skip the
@@ -2461,6 +2466,10 @@ class InteractiveScanner {
 			}
 
 			if (next.type === "table") {           // content_data — usually a member
+				// THE REST OF A TABLE THAT HELD A TABLE (the lesson table's rows after the row whose cell held the activity's own table:
+				// its closing alert, «Finished!», «What have I learned?») is the lesson's, never the activity's data — the walk ends.
+				// Data Input_Doc_Rules.nested_tables; env NESTEDTBL_OFF.
+				if (next.block?.continuesTable === true && BilingualBuilder.nestedTablesOn()) break;
 				// A PATHWAYS PERSONA TABLE is its own widget (KB 14A §14.2): the walk ends before it, so the main loop
 				// captures it, rather than an un-built widget before it swallowing it as data (PWY1001 1.1's persona after
 				// the «1C: Trust at work» typing activity). Read by the builder's own reader; data
@@ -5427,6 +5436,14 @@ class InteractiveScanner {
 		}
 		const total = [...String(block.text ?? "").matchAll(RED)].length;
 		return out.length === total && out.some(Boolean) ? out : null;
+	};
+
+	/** The writer's bare «[journal]» mark (interactive_builders.unclassified.journal_task_window; env BAREACTTAG_OFF). */
+	static #journalTaskMark(item) {
+		const cfg = DataService.Data.EmitTemplates.interactive_builders?.unclassified?.journal_task_window;
+		if (!cfg || cfg.enabled === false) return false;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "BAREACTTAG_OFF"]) return false;
+		return new RegExp(cfg.pattern ?? "^\\s*\\[\\s*journal\\s*\\]\\s*$", "i").test(String(item.parse?.folded ?? ""));
 	};
 
 	/**

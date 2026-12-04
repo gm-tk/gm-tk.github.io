@@ -380,6 +380,30 @@ class PageSplitter {
 				}
 			}
 		}
+		// A LESSON TAG TYPED WITH A HEADING TAG, AND NO WORDS, OPENS ITS LESSON'S PAGE: «[H1] [LESSON 2]» alone on its line — the heading
+		// tag outranks the lesson tag, so the lesson would start no page. Data page_split.lesson_boundary_guard.heading_lesson_tag;
+		// env LESSONHDCOTAG_OFF. A span with words after it keeps its heading (the words are the heading's title).
+		{
+			const _lbg3 = DataService.Data.EmitTemplates.page_split?.lesson_boundary_guard;
+			const _hlt = _lbg3?.heading_lesson_tag;
+			if (_lbg3?.enabled !== false && _hlt && _hlt.enabled !== false
+				&& !(typeof process !== "undefined" && process.env && process.env[_hlt.env || "LESSONHDCOTAG_OFF"])) {
+				const _hdRe = new RegExp(_hlt.heading_pattern ?? "^h[1-6]$", "i");
+				for (const it of items) {
+					if (it.type !== "tag" || !it.parse?.primary || !_hdRe.test(it.parse.primary.tag ?? "")) continue;
+					const _tags = it.parse.tags ?? [];
+					const _les = _tags.filter((t) => t.tag === "lesson" && t.directive === "PAGE_BOUNDARY");
+					if (_les.length !== 1 || !_tags.every((t) => t === _les[0] || _hdRe.test(t.tag ?? ""))) continue;
+					if (String(it.blackAfter ?? "").replace(/[*_\s]+/g, "")) continue;
+					const _hd = it.parse.primary.tag;
+					const _nums = [...(it.parse.numbers ?? [])];
+					const _k = _nums.indexOf(String(_hd).replace(/^h/i, ""));
+					if (_k >= 0 && _nums.length > 1) _nums.splice(_k, 1);
+					it.parse = { ...it.parse, primary: _les[0], numbers: _nums };
+					run.AddNote("info", "PageSplitter", `«${it.parse.folded}» opens its lesson's page (page_split.lesson_boundary_guard.heading_lesson_tag).`);
+				}
+			}
+		}
 		// A PAGE TAG THAT IS A LAYOUT NOTE («[Page 2 of diary]», the writer describing the page of a pictured diary) is a writer
 		// instruction, not a page boundary. Data page_split.lesson_boundary_guard.note_page_tag; env PAGENOTE_OFF.
 		{

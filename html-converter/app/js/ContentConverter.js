@@ -2743,7 +2743,15 @@ class ContentConverter {
 					const sssStay = !!sss && sss.enabled !== false && !!primary && (sss.tags ?? []).includes(primary.tag)
 						&& !(typeof process !== "undefined" && process.env && process.env[sss.env ?? "SERIESSUBHEAD_OFF"])
 						&& (sss.prefixes ?? []).includes(String(DataService.Data.ModuleStructureIndex?.module_meta?.[String(run?.moduleCode || "")]?.prefix ?? ""));
-					const headingCloses = h !== null && h <= actHeadMax && !sbsStay && !sssStay
+					// a heading that opens with the open box's own number names that activity: it stays inside
+					// (activity_close_before.own_id_heading_stays; env OWNIDHEAD_OFF)
+					const oih = cfg.own_id_heading_stays;
+					const oihStay = h !== null && !!oih && oih.enabled !== false && !!top.id
+						&& !(typeof process !== "undefined" && process.env && process.env[oih.env ?? "OWNIDHEAD_OFF"])
+						&& new RegExp("^(?:activity\\s*)?" + String(top.id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![0-9a-z])", "i")
+							.test(String(it.blackAfter ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}|[*_]/gu, "").trim());
+					if (oihStay) this.#dropOwnId(it, top.id, oih);
+					const headingCloses = h !== null && h <= actHeadMax && !sbsStay && !sssStay && !oihStay
 						&& (!cfg.heading_closes_only_after_content || top.hasContent);
 					// a family dialect: in a listed family a title bar reaching a still-EMPTY box is that box's title
 					// (container_auto_close.activity_close_before.title_bar_title; env ACTTITLEBAR_OFF)
@@ -4091,6 +4099,13 @@ class ContentConverter {
 							markContent();
 							run.AddNote("info", "ContentConverter",
 								`Page ${page.lessonLabel}: activity box kept open to the writer's [End activity].`);
+						} else if (!pirKey && !bundle._tailNumberNew && this.#ownIdHeadingHold(bodyItems, i, stack, renderedHeading)) {
+							// the heading that ended the widget opens with the box's own number: it names this activity, so the box
+							// stays open and the heading and what follows it render inside (activity_close_before.own_id_heading_stays)
+							if (bundle._tailHtml) { emit(bundle._tailHtml); bundle._tailHtml = null; }
+							markContent();
+							run.AddNote("info", "ContentConverter",
+								`Page ${page.lessonLabel}: activity box kept open for the heading that opens with its own number (own_id_heading_stays).`);
 						} else {
 							// close the activity at the bundle's end (the
 							// terminator that ended the widget — e.g. the [H3])
@@ -4298,8 +4313,10 @@ class ContentConverter {
 							breakRow(); parts.push(act); markContent(); this.#closeSpanWrap(stack, emit, breakRow); i = j - 1; continue;
 						}
 					}
+					// the lesson table's rows after a table the writer typed in a cell keep its English | Māori columns with no header row
+					// of their own (Input_Doc_Rules.nested_tables; env NESTEDTBL_OFF)
 					const bil = BilingualBuilder.bilingualTable(it.block, run, this.#norm,
-						it._reoModuleContent === true);
+						it._reoModuleContent === true || (it.block?.continuesTable === true && BilingualBuilder.nestedTablesOn()));
 					if (bil) { breakRow(); parts.push(bil); markContent(); this.#closeSpanWrap(stack, emit, breakRow); continue; }
 					// A bilingual CALLOUT container (whakataukī / alert / supervisor-note box).
 					const cont = BilingualBuilder.bilingualContainer(it.block, run, this.#norm);
@@ -13297,6 +13314,48 @@ class ContentConverter {
 			return false;   // any other tag (a heading, an activity, a boundary, a callout) ends the dialect's shape
 		}
 		return false;
+	};
+
+	/**
+	 * THE HEADING THAT NAMES THE OPEN BOX. The first item after the widget (blank lines and red notes passed over) is a heading that
+	 * opens with the open activity box's own number («2E Listening – …» after box 2E's widget): the box stays open for it
+	 * (Emit_Templates container_auto_close.activity_close_before.own_id_heading_stays; env OWNIDHEAD_OFF).
+	 *
+	 * @returns {boolean} true when the box stays open
+	 */
+	static #ownIdHeadingHold(bodyItems, i, stack, renderedHeading) {
+		const cfg = DataService.Data.EmitTemplates.container_auto_close?.activity_close_before?.own_id_heading_stays;
+		if (!cfg || cfg.enabled === false) return false;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "OWNIDHEAD_OFF"]) return false;
+		const top = stack[stack.length - 1];
+		if (!top || top.mode !== "activity" || !top.id) return false;
+		for (let k = i + 1; k < bodyItems.length; k++) {
+			const c = bodyItems[k];
+			if (c.consumedBy !== undefined) continue;
+			if (c.type === "black" && !String(c.text ?? "").trim()) continue;
+			if (c.type === "tag" && !c.parse?.primary) continue;   // a red note
+			if (c.type !== "tag" || renderedHeading(c.parse?.primary) === null) return false;
+			const words = String(c.blackAfter ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}|[*_]/gu, "").trim();
+			const own = new RegExp("^(?:activity\\s*)?" + String(top.id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![0-9a-z])", "i").test(words);
+			if (own) this.#dropOwnId(c, top.id, cfg);
+			return own;
+		}
+		return false;
+	};
+
+	/**
+	 * The box's number dropped from the start of a heading kept in its box («2E Listening – …» → «Listening – …»), the writer's
+	 * bold marks kept (own_id_heading_stays.drop_id). Nothing changes when no title would be left.
+	 */
+	static #dropOwnId(item, id, cfg) {
+		if (!item || cfg?.drop_id !== true || item._ownIdDropped) return;
+		const esc = String(id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const re = new RegExp("^((?:\\s|\\*|_)*)(?:activity\\s*)?" + esc + "(?![0-9a-z])\\s*[:.\\-\u2013\u2014]?\\s*", "i");
+		const t = String(item.blackAfter ?? "");
+		const cut = t.replace(re, "$1");
+		if (cut === t || !cut.replace(/[*_\\s]+/g, "")) return;
+		item.blackAfter = cut;
+		item._ownIdDropped = true;
 	};
 
 	static #writerEndHold(bodyItems, i, bundles, ownerIdx, tpl, renderedHeading) {

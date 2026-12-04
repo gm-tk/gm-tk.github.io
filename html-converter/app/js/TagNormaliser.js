@@ -464,6 +464,11 @@ class TagNormaliser {
 		// widget tag with its condition typed inside it. Step 2 below reads innermost brackets only, so the outer words (the
 		// widget itself) would be lost and `autocheck` (an alias of `typing quiz`) would become the tag. Flatten `[a [b] c]` into
 		// `[a c] [b]` first — the same reading the writer's separate-bracket form `[Drag and drop] [autocheck]` already gets.
+		// Data Tag_Lexicon.json _meta.bare_tag_words; env BAREACTTAG_OFF: a red span that is only a tag word with no brackets
+		// («Activity», the number in bold black after it) is read as that word in brackets.
+		const btw = this.#lexicon?._meta?.bare_tag_words;
+		if (btw && btw.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[btw.env || "BAREACTTAG_OFF"])
+			&& !/[\[\]]/.test(s) && (btw.words ?? []).includes(s.trim().toLowerCase())) s = "[" + s.trim() + "]";
 		const nbf = this.#lexicon?._meta?.nested_bracket_flatten;
 		if (nbf && nbf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[nbf.env || "NESTBRACKET_OFF"])) {
 			for (let k = 0; k < 4 && /\[[^\[\]]*\[[^\[\]]*\][^\[\]]*\]/.test(s); k++)

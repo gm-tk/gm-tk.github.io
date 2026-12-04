@@ -672,6 +672,8 @@ class BilingualBuilder {
 				// style is untouched by it.
 				if (openedByLesson && nx.type === "tag" && nx.consumedBy === undefined
 					&& nx.parse?.primary?.directive === "CONTAINER_OPEN") break;
+				// … and at the same closing alert when the writer's lesson table held a table: it arrives as the table's continuation
+				if (openedByLesson && nx.type === "table" && nx.consumedBy === undefined && this.#closingContinuation(nx.block, norm)) break;
 				// Also stop at the next section opener of EITHER style — another [H1] N.M
 				// table, a standalone callout table (which gets its own box instead), or
 				// (when the lesson-heading style is on) the next [H2] Lesson N table.
@@ -1330,6 +1332,48 @@ class BilingualBuilder {
 	 * @param {TagNormaliser} norm - resolves the leading `[Tag]` to a canonical tag
 	 * @returns {boolean} true when the first cell opens with a callout tag (other than "side alert", which is handled elsewhere)
 	 */
+	/**
+	 * A lesson's closing heading («Finished!», «What have I learned?» and their te reo) pinned at the level it was built at, the
+	 * writer's own (dual_language.closing_heading_pin; env NESTEDTBL_OFF): the heading leveller keeps a pinned heading at its level
+	 * and strips the mark.
+	 *
+	 * @param {string} html - one built cell heading
+	 * @returns {string} the same HTML, its closing headings marked
+	 */
+	static pinClosingHeadings(html) {
+		const c = DataService.Data.EmitTemplates?.elements?.dual_language?.closing_heading_pin;
+		if (!html || !c || c.enabled === false || !c.pattern) return html;
+		if (typeof process !== "undefined" && process.env && process.env[c.env ?? "NESTEDTBL_OFF"]) return html;
+		const re = new RegExp(c.pattern, "i");
+		return String(html).replace(/<h([1-6])((?:\s[^>]*)?)>([\s\S]*?)<\/h\1>/g, (all, d, attrs, inner) =>
+			(/data-wdb?=/.test(attrs) || !(c.digits ?? [3]).includes(Number(d)) || !re.test(inner.replace(/<[^>]*>/g, ""))) ? all : `<h${d} data-wd="${d}"${attrs}>${inner}</h${d}>`);
+	};
+
+	static nestedTablesOn() {
+		const c = DataService.Data.InputDocRules?.nested_tables;
+		if (!c || c.enabled === false) return false;
+		return !(typeof process !== "undefined" && process.env && process.env[c.env ?? "NESTEDTBL_OFF"]);
+	};
+
+	/**
+	 * The lesson table's rows after a table the writer typed in a cell, when they open with an alert row (both cells lead with the
+	 * same callout tag, red marks and all): the lesson's closing part — the alert, «Finished!», «What have I learned?» — which the
+	 * published page builds after the activity box, as it does when the writer's table did not hold a table
+	 * (Input_Doc_Rules.nested_tables; env NESTEDTBL_OFF).
+	 */
+	static #closingContinuation(block, norm) {
+		if (!block?.continuesTable || !this.nestedTablesOn() || !norm) return false;
+		const callouts = DataService.Data.EmitTemplates.callouts || {};
+		const tagOf = (x) => {
+			const m = String(x ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]|\*/gu, "").trim().match(/^\[([^\]]+)\]/);
+			if (!m) return null;
+			try { return norm.Parse(`[${m[1]}]`)?.primary?.tag ?? null; } catch { return null; }
+		};
+		const row = block.rows?.[0] ?? [];
+		const t = tagOf(row[0]);
+		return !!t && t === tagOf(row[1]) && !!(callouts[t] || callouts.by_tag?.[t]) && t !== "side alert";
+	};
+
 	static isCalloutTable(block, norm) {
 		const callouts = DataService.Data.EmitTemplates.callouts || {};
 		for (const c of [block?.rows?.[0]?.[0], block?.rows?.[0]?.[1]]) {
@@ -1749,7 +1793,7 @@ class BilingualBuilder {
 					_ahSkip.add(pi + 1);
 					continue;
 				}
-				if (t) text.push(`<h${lvl}>${ListsAndRuns.inlineMarkup(t)}</h${lvl}>`);
+				if (t) text.push(this.pinClosingHeadings(`<h${lvl}>${ListsAndRuns.inlineMarkup(t)}</h${lvl}>`));
 			} else if (headCarry && !/^\s*\[[^\]]+\]\s*$/.test(part) && (canon ? rest : part).replace(/\[[^\]]*\]|\u{1f534}|\*/gu, "").trim()) {
 				// the heading the label stood in for: this part's words
 				flush();
@@ -1757,7 +1801,7 @@ class BilingualBuilder {
 				let mm;
 				while ((mm = t.match(/^\s*\[[^\]]+\]\s*/))) t = t.slice(mm[0].length);
 				t = t.replace(/\*/g, "").trim();
-				text.push(`<h${headCarry}>${ListsAndRuns.inlineMarkup(t)}</h${headCarry}>`);
+				text.push(this.pinClosingHeadings(`<h${headCarry}>${ListsAndRuns.inlineMarkup(t)}</h${headCarry}>`));
 				headCarry = 0;
 			} else {
 				// Strip every leading non-media [tag] so none of them can leak into the
@@ -1836,13 +1880,41 @@ class BilingualBuilder {
 		if (!tag || tag !== tagOf(row[1]) || !(c.tags ?? []).includes(tag)) return null;
 		const body = new RegExp(c.body_pattern, "i");
 		if (!body.test(clean(next[0])) || !body.test(clean(next[1]))) return null;
+		// A NOTE TYPED UNDER THE ALERT'S TITLE IN THE SAME CELL («[Alert Solid] / Remember / [Supervisors note] Learning about …») is
+		// the adult's note, not the alert's words: it leaves the title (and the title's word count) and renders as the supervisor
+		// panel before the box (row_callout.note_split; env NESTEDTBL_OFF)
+		const ns = c.note_split;
+		const nsOn = !!ns && ns.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ns.env ?? "NESTEDTBL_OFF"]);
+		const notes = [];
+		let head = row;
+		if (nsOn) {
+			const sep = DataService.Data.InputDocRules?.table_markers?.in_cell_line_break ?? " / ";
+			const cut = (x) => {
+				const segs = String(x ?? "").split(sep);
+				const k = segs.findIndex((s, i) => i > 0 && (ns.note_tags ?? []).includes(tagOf(s)));
+				return k < 0 ? [x, null] : [segs.slice(0, k).join(sep), segs.slice(k).join(sep)];
+			};
+			const [e0, eN] = cut(row[0]), [r0, rN] = cut(row[1]);
+			if (eN || rN) {
+				head = [e0, r0, ...row.slice(2)];
+				const strip = (x) => String(x ?? "").replace(/^\s*\u{1f534}\[RED TEXT\]\s*\[[^\]]*\]\s*\[\/RED TEXT\]\u{1f534}\s*/u, "");
+				const R = this.bilingualSplit(strip(rN), run, norm, block?.wtPage, block?.links);
+				const E = this.bilingualSplit(strip(eN), run, norm, block?.wtPage, block?.links);
+				for (let i = 0; i < Math.max(R.text.length, E.text.length); i++) {
+					if (i < R.text.length) notes.push(this.langAttr(R.text[i], "reo"));
+					if (i < E.text.length) notes.push(this.langAttr(E.text[i], "eng"));
+				}
+			}
+		}
 		const words = (x) => clean(x).replace(/^\[[^\]]*\]/, "").replace(/\//g, " ").trim().split(/\s+/).filter(Boolean).length;
 		const max = c.title_max_words ?? 6;
-		if (words(row[0]) > max || words(row[1]) > max) return null;
+		if (words(head[0]) > max || words(head[1]) > max) return null;
 		const def = DataService.Data.EmitTemplates.callouts?.by_tag?.[tag];
 		if (!def?.open) return null;
+		const sc = DataService.Data.EmitTemplates.activity_wrapper?.super_content;
+		const panel = notes.length && sc?.panel_open ? `${sc.panel_open}\n${notes.join("\n")}\n${sc.panel_close}\n` : "";
 		const parts = [];
-		for (const x of [row, next]) {
+		for (const x of [head, next]) {
 			const R = this.bilingualSplit(x[1], run, norm, block?.wtPage, block?.links);
 			const E = this.bilingualSplit(x[0], run, norm, block?.wtPage, block?.links);
 			for (let i = 0; i < Math.max(R.text.length, E.text.length); i++) {
@@ -1851,7 +1923,7 @@ class BilingualBuilder {
 			}
 			parts.push(...(R.media.length ? R.media : E.media));
 		}
-		return `${Utils.FillTemplate(def.open, { modifiers: "" })}\n<div class="row">\n<div class="col-12">\n${parts.join("\n")}\n</div>\n</div>\n${def.close}`;
+		return `${panel}${Utils.FillTemplate(def.open, { modifiers: "" })}\n<div class="row">\n<div class="col-12">\n${parts.join("\n")}\n</div>\n</div>\n${def.close}`;
 	};
 
 	/**

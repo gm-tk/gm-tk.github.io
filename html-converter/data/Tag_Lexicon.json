@@ -138,6 +138,14 @@
 			"_max_lead_words_doc": "The widget's alias must start within the free text's first max_lead_words words (the writer NAMES the widget right after the bracket — `drag and drop images into circles`, `Flip cards`, `please create a drag and drop activity` = 3 lead words). An alias met deep inside a request is not a widget tag: ANZH301 `[Interactive] Please include this template here. Are there digital drawing tools …` would otherwise read as an empty sketcher hand-off box.",
 			"bracket_pattern": "^interactive(?:\\s+(?:activity|tool|element|widget))?(?:\\s*[:#-]?\\s*\\d{1,2}[a-z]?)?$"
 		},
+		"bare_tag_words": {
+			"_doc": "A TAG WORD TYPED IN RED WITH NO BRACKETS. The writer types the activity opener as the bare red word «Activity», the activity's number in bold black after it («Activity **7B**», TEDC402 lessons 7 and 8, in the page and inside table cells). With no bracket the span holds no tag, so no box opens and a following widget takes the box's content. A red span whose whole text is one of these words is read as that word in brackets. Env BAREACTTAG_OFF.",
+			"enabled": true,
+			"env": "BAREACTTAG_OFF",
+			"words": [
+				"activity"
+			]
+		},
 		"nested_bracket_flatten": {
 			"_doc": "KB constraint 14: the writer's tag decides the component. A NESTED red bracket `[Drag and drop [autocheck]]` / `[Multichoice [autocheck]]` / `[reorder [autocheck]]` read innermost-only would lose the widget's own name, and `autocheck` (an alias of `typing quiz`, below) would become the tag — the hand-off box would say 'typing' and the widget's builder would never run. So Parse flattens `[a [b] c]` into `[a c] [b]` before extracting (the separate-bracket form `[Drag and drop] [autocheck]` reads right as it is). Most nested red brackets carry `autocheck` inside. Env NESTBRACKET_OFF.",
 			"enabled": true,

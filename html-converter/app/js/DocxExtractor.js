@@ -508,9 +508,10 @@ class DocxExtractor {
 	 * }
 	 *
 	 * @param {ZipReader} zip - opened docx archive
+	 * @param {{name?: string, code?: string}} [opts] - the file name and module code, when the caller knows them (the nested-table reading is keyed on the code)
 	 * @returns {Promise<Object>} extraction result as above
 	 */
-	static async Extract(zip) {
+	static async Extract(zip, opts = {}) {
 		const rules = DataService.Data.InputDocRules;
 
 		// --- the three parts we read ------------------------------------
@@ -544,7 +545,9 @@ class DocxExtractor {
 		if (pictures) Object.defineProperty(rels, "pictures", { value: pictures, enumerable: false });
 		const numFormats = this.#parseNumbering(numberingXml);
 		const comments = this.#parseComments(commentsXml);
-		const blocks = this.#parseDocument(documentXml, rels, numFormats, rules, comments);
+		this.#ntOff = false;
+		this.#ntSplit = false;
+		let blocks = this.#parseDocument(documentXml, rels, numFormats, rules, comments);
 
 		// --- document-level signals ---------------------------------------
 		// MTK/TRR bilingual templates follow a separate pathway (data rule).
@@ -559,6 +562,17 @@ class DocxExtractor {
 			if (b.kind !== "para") continue;
 			const folded = Utils.Fold(b.text);
 			if (signatures.some((sig) => folded.includes(sig))) { mtkFlag = true; break; }
+		}
+
+		// A TABLE IN A TABLE CELL is read apart only in a bilingual module's file (Input_Doc_Rules.nested_tables.code_prefixes):
+		// any other document that had one is read again the old way
+		const ntPfx = rules?.nested_tables?.code_prefixes;
+		const ntName = String(opts?.code || opts?.name || "").split(/[\\/]/).pop().toUpperCase();
+		const ntKeep = !Array.isArray(ntPfx) ? true
+			: ntName ? ntPfx.some((p) => new RegExp("(?:^|[^A-Z])" + String(p).toUpperCase() + "\\d").test(ntName)) : mtkFlag;
+		if (this.#ntSplit && !ntKeep) {
+			this.#ntOff = true;
+			try { blocks = this.#parseDocument(documentXml, rels, numFormats, rules, comments); } finally { this.#ntOff = false; }
 		}
 
 		// literal check only here (no normaliser at extract time) — the
@@ -3161,6 +3175,7 @@ class DocxExtractor {
 		// walk top-level elements: tables first (they contain paragraphs,
 		// so we must not double-read their inner w:p as body paragraphs)
 		let pos = 0;
+		let ntPending = null;   // a table that holds a table: its rows after the last such row, read when reached
 		const _pstate = { seen: false };   // the module's content start seen — no picture block before it (the template's front-matter pictures)
 		while (pos < body.length) {
 			const nextP = body.indexOf("<w:p ", pos);
@@ -3173,6 +3188,21 @@ class DocxExtractor {
 				[nextTbl < 0 ? Infinity : nextTbl, "tbl"],
 			].sort((a, b) => a[0] - b[0]);
 			const [at, kind] = candidates[0];
+			// the outer table's rows after its last row that holds a table, reached: read them as its continuation
+			if (ntPending && at >= ntPending.stopAt) {
+				const cont = this.#parseTable(ntPending.xml, rels, page, rules, numFormats);
+				if (cont.rows.some((cells) => (cells ?? []).some((c) => String(c ?? "").trim()))) {
+					cont.continuesTable = true;
+					const found = findComments(ntPending.xml, true);
+					const all = pendingComments.length ? [...pendingComments, ...found] : found;
+					pendingComments = [];
+					if (all.length) cont.comments = all;
+					blocks.push(cont);
+				}
+				pos = ntPending.end;
+				ntPending = null;
+				continue;
+			}
 			if (at === Infinity) break;
 
 			// A SELF-CLOSED empty paragraph (<w:p w14:paraId=".."/> — Word's shorthand
@@ -3189,14 +3219,28 @@ class DocxExtractor {
 			if (kind === "tbl") {
 				const end = this.#findClose(body, at, "w:tbl");
 				const tableXml = body.slice(at, end);
-				const tblBlock = this.#parseTable(tableXml, rels, page, rules, numFormats);
-				const found = findComments(tableXml, true);
+				// A TABLE THAT HOLDS A TABLE (Input_Doc_Rules.nested_tables; env NESTEDTBL_OFF): read as before up to the end of the
+				// last row that holds a table (the outer table closes at the inner table's close, the rest of that row follows as
+				// paragraphs — the writer's notes there start the activities); the outer table's rows after it are read as the same
+				// table's continuation, not as loose paragraphs
+				const ntail = this.#nestedTablesOn(rules) ? this.#nestedTail(tableXml) : null;
+				let readTo = end;
+				if (ntail) {
+					this.#ntSplit = true;
+					this.#ntOff = true;
+					try { readTo = this.#findClose(body, at, "w:tbl"); } finally { this.#ntOff = false; }
+					if (ntail.at >= 0 && !ntPending) ntPending = { stopAt: at + ntail.at, xml: ntail.xml, end };
+				}
+				const readXml = body.slice(at, readTo);
+				const tblBlock = this.#parseTable(readXml, rels, page, rules, numFormats);
+				const found = findComments(readXml, true);
 				const all = pendingComments.length ? [...pendingComments, ...found] : found;
 				pendingComments = [];
 				if (all.length) tblBlock.comments = all;
 				this.#admitPastedFiles(rels?.pictures, tblBlock, blocks, _pstate, true);
 				blocks.push(tblBlock);
-				pos = end;
+				pos = readTo;
+				continue;
 			} else {
 				const end = this.#findClose(body, at, "w:p");
 				const paraXml = body.slice(at, end);
@@ -3385,12 +3429,17 @@ class DocxExtractor {
 		const open = `<${tag}`;
 		const close = `</${tag}>`;
 		const scSkip = this.#selfClosedSkipOn();
+		// a table's (row's, cell's) own settings element — <w:tblPr>, <w:trPr>, <w:tcPr> — only LOOKS like an open: it is passed by,
+		// so a table that holds a table closes at its own close, not the inner one's (Input_Doc_Rules.nested_tables; env NESTEDTBL_OFF)
+		const ntSkip = tag !== "w:p" && this.#nestedTablesOn();
 		let depth = 0;
 		let i = start;
 		while (i < xml.length) {
 			const nextOpen = xml.indexOf(open, i);
 			const nextClose = xml.indexOf(close, i);
 			if (nextClose < 0) return xml.length;
+			if (ntSkip && nextOpen >= 0 && nextOpen < nextClose
+				&& xml[nextOpen + open.length] !== ">" && xml[nextOpen + open.length] !== " ") { i = nextOpen + open.length; continue; }
 			// an opening tag like <w:tblPr would false-match <w:tbl —
 			// require the next char to close the name (space or >)
 			if (nextOpen >= 0 && nextOpen < nextClose
@@ -3430,6 +3479,49 @@ class DocxExtractor {
 		if (typeof process !== "undefined" && process.env && process.env.SELFCLOSEP_OFF) return false;
 		const r = rules ?? ((typeof DataService !== "undefined") ? DataService.Data?.InputDocRules : null);
 		return (r?.paragraph?.self_closed_skip?.enabled ?? true) !== false;
+	};
+
+	/** Is the nested-table reading on? (Input_Doc_Rules.nested_tables; env NESTEDTBL_OFF) */
+	static #ntOff = false;
+	static #ntSplit = false;
+	static #nestedTablesOn(rules = null) {
+		if (this.#ntOff) return false;
+		const r = rules ?? ((typeof DataService !== "undefined") ? DataService.Data?.InputDocRules : null);
+		const c = r?.nested_tables;
+		if (!c || c.enabled === false) return false;
+		return !(typeof process !== "undefined" && process.env && process.env[c.env ?? "NESTEDTBL_OFF"]);
+	};
+
+	/**
+	 * A TABLE TYPED INSIDE A TABLE CELL (Input_Doc_Rules.nested_tables; env NESTEDTBL_OFF): where the outer table's rows after
+	 * the last row that holds a table start, and those rows as a table of their own (the outer table's settings, those rows,
+	 * its close). Null when no cell holds a table; { at: -1 } when the last such row is the table's last.
+	 *
+	 * @param {string} xml - one top-level <w:tbl> … </w:tbl>, read to its own close
+	 * @returns {{at: number, xml?: string}|null} at — the tail's offset in xml
+	 */
+	static #nestedTail(xml) {
+		const trueOpen = (s, at, tag) => { const ch = s[at + tag.length + 1]; return ch === ">" || ch === " "; };
+		const nextTrue = (s, from, tag) => {
+			let k = s.indexOf(`<${tag}`, from);
+			while (k >= 0 && !trueOpen(s, k, tag)) k = s.indexOf(`<${tag}`, k + 1);
+			return k;
+		};
+		const firstRow = nextTrue(xml, xml.indexOf(">") + 1, "w:tr");
+		if (firstRow < 0) return null;
+		const close = "</w:tbl>";
+		let pos = firstRow, after = -1;
+		while (pos < xml.length) {
+			const at = nextTrue(xml, pos, "w:tr");
+			if (at < 0) break;
+			const end = this.#findClose(xml, at, "w:tr");
+			if (nextTrue(xml.slice(at, end), 1, "w:tbl") > 0) after = end;
+			pos = end;
+		}
+		if (after < 0) return null;
+		const rest = nextTrue(xml, after, "w:tr");
+		if (rest < 0) return { at: -1 };
+		return { at: rest, xml: xml.slice(0, firstRow) + xml.slice(rest, xml.length - close.length) + close };
 	};
 
 	/**

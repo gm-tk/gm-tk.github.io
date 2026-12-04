@@ -789,7 +789,22 @@
 				"tags": ["alert", "important"],
 				"title_max_words": 6,
 				"body_pattern": "^\\[\\s*body\\s*\\]",
+				"note_split": {
+					"enabled": true,
+					"env": "NESTEDTBL_OFF",
+					"note_tags": ["supervisor note"],
+					"_doc": "A note typed under the alert's title in the same cell («[Alert Solid] / Remember / [Supervisors note] Learning about …») is the adult's note: it leaves the title and renders as the supervisor panel before the alert box."
+				},
 				"_doc": "An alert typed as a row of a bilingual content table: the tag row with its short title and the [Body] row under it are one alert box, not paragraphs."
+			},
+			"closing_heading_pin": {
+				"enabled": true,
+				"env": "NESTEDTBL_OFF",
+				"digits": [
+					3
+				],
+				"pattern": "^\\s*(?:finished|kua oti|what have i learn|he aha t[āa]ku)",
+				"_doc": "THE LESSON'S CLOSING HEADINGS KEEP THE WRITER'S LEVEL. In a two-language lesson table, a heading «Finished!» / «Kua oti!» / «What have I learned?» / «He aha tāku i ako ai?» is a section heading of the lesson, not a sub-heading of the activity above it: a writer's [H3] ships at h3 (the levels listed), as on the published pages, instead of a level under the activity's own heading."
 			},
 			"widget_data_table": {
 				"enabled": true,
@@ -7259,6 +7274,12 @@
 			"close": "</div>"
 		},
 		"unclassified": {
+			"journal_task_window": {
+				"_doc": "AN ACTIVITY MARKED AS A JOURNAL TASK IS NO WIDGET. The writer marks an activity's heading with a bare «[journal]» tag («Activity] 7H», «[H3] Quick check + reflection», «[journal]», then a one-row table of emoji faces and the written tasks): the tasks are done in the student's journal, and the table is the task's own content, which the published page shows inside the box. Without this rule a table anywhere before the next tag makes the activity an unnamed widget, so the box holds only a hand-off placeholder and its heading and tasks fall outside. When such a mark stands between the activity tag and the table, the table is not widget data.",
+				"enabled": true,
+				"env": "BAREACTTAG_OFF",
+				"pattern": "^\\s*\\[\\s*journal\\s*\\]\\s*$"
+			},
 			"callout_table_is_layout": {
 				"_doc": "A table whose first cell opens with a callout tag — «[Supervisor button] RHS», «[Alert RHS]», «[Important]» — is a box the writer typed as a table: page layout, not widget data. It does not make an activity with no widget keyword a build task, so the activity's own text, pictures and lists render as ordinary content. Env CALLOUTTABLE_OFF.",
 				"enabled": true,
@@ -12811,6 +12832,13 @@
 			]
 		},
 		"activity_close_before": {
+			"own_id_heading_stays": {
+				"_doc": "A HEADING THAT OPENS WITH THE BOX'S OWN NUMBER STAYS IN THE BOX. The writer opens activity 2E with a red tag carrying the number («[2E Listening Activity Merged item …]») and the link to the old resource, then types the activity's heading «2E Listening – using the format …» with its picture, text and answer table: the heading names the same activity, so it is the box's content, not a new section that closes it (the published page holds them all in box 2E). A heading opening with another number, or with none, closes the box as before.",
+				"enabled": true,
+				"drop_id": true,
+				"drop_id_doc": "The heading kept in its box loses the box's number at its start («2E Listening – …» → «Listening – …»), as the box's first heading does: the number is the box's, not the title's.",
+				"env": "OWNIDHEAD_OFF"
+			},
 			"series_subheadings_stay": {
 				"_doc": "In the BLL series a sub-heading typed after an activity's title stays inside the activity box, with what follows it. Env SERIESSUBHEAD_OFF.",
 				"enabled": true,
@@ -13085,6 +13113,12 @@
 				"env": "LOTITLE_OFF",
 				"max_words": 9,
 				"deny_pattern": "[.:!?]\\s*$"
+			},
+			"heading_lesson_tag": {
+				"_doc": "A LESSON TAG TYPED WITH A HEADING TAG, AND NO WORDS, OPENS ITS LESSON'S PAGE. The writer types the lesson's heading level and the lesson tag in one red span with nothing after it — «[H1] [LESSON 2]» (MUS1006) — then the lesson's own heading on the next line. The heading tag outranks the lesson tag, so without this rule the lesson starts no page unless an [End page] happens to stand before it, and the lessons run together on one page (the published module gives each its page). When such a span holds only heading tags and one lesson tag, and no words follow it, the lesson tag governs it. A span with words after it («[H2] [Lesson 5] Exploring Free Verse Poetry») keeps its heading: those words are a title the heading must keep.",
+				"enabled": true,
+				"env": "LESSONHDCOTAG_OFF",
+				"heading_pattern": "^h[1-6]$"
 			},
 			"note_page_tag": {
 				"_doc": "A PAGE TAG THAT IS A LAYOUT NOTE IS NOT A PAGE BOUNDARY. A writer who describes the pages of a pictured diary inside the lesson, «[Page 2 of diary]», «[Page 3 of diary]», has written a note about a picture, not a page: read as page marks they cut the lesson into three pages where the published module keeps it whole (CEDW501 lesson 7). A page tag whose words are «Page N of …» is taken out as a writer's instruction. Env PAGENOTE_OFF.",
