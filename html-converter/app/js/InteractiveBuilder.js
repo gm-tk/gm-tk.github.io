@@ -17285,11 +17285,18 @@ class InteractiveBuilder {
 		const openers = cfg.opener_tags ?? ["checklist"];
 		const media = cfg.media_tags ?? ["image", "video", "audio"];
 		const lead = [], items = [];
-		let opened = false;
+		let opened = false, marked = null, columns = null, tailed = false;
+		const tailBtn = forms?.trailing_button && forms.trailing_button.enabled !== false ? forms.trailing_button : null;
 		for (const m of bundle?.memberItems ?? []) {
 			if (!m) continue;
+			// nothing but blank lines may follow the column lists, or the submit button that ends the list
+			if ((columns || tailed) && (m.type !== "black" || String(m.text ?? "").trim())) return null;
 			if (m.type === "tag") {
 				const tag = m.parse?.primary?.tag ?? null;
+				// the activity's submit button typed after the last statement: the list ends at it, the button is left out
+				// (list.forms.trailing_button)
+				if (tailBtn && opened && items.length >= (cfg.min_items ?? 2) && tag && (tailBtn.tags ?? ["button"]).includes(tag)
+					&& !this.#cellText(m.blackAfter ?? "").trim()) { tailed = true; continue; }
 				if (!opened && tag && openers.includes(tag)) {
 					if (quiz.test(String(m.text ?? ""))) return null;
 					opened = true;
@@ -17318,6 +17325,38 @@ class InteractiveBuilder {
 				}
 				continue;
 			}
+			// the checklists laid out as table columns: a heading row over a row of bulleted lists, one selection box a column under
+			// its heading (list.table_column_lists; env SELBOXTABLEFORMS_OFF)
+			const tcl = cfg.table_column_lists;
+			if (m.type === "table" && opened && !items.length && !columns && tcl && tcl.enabled !== false
+				&& !(typeof process !== "undefined" && process.env && process.env[tcl.env || "SELBOXTABLEFORMS_OFF"])
+				&& Array.isArray(m.block?.rows) && m.block.rows.length === 2
+				&& m.block.rows[0].length >= (tcl.min_columns ?? 2) && m.block.rows[1].length === m.block.rows[0].length) {
+				const plain = (s) => String(s ?? "").replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, "");
+				const heads = m.block.rows[0].map((c) => this.#cellText(plain(c?.text ?? c)).replace(/\*+/g, "").replace(/\s+/g, " ").trim());
+				// a cell's lines arrive joined by the soft-break slash: split at a slash before a bullet too
+				const lists = m.block.rows[1].map((c) => String(c?.text ?? c ?? "").split(/\n|\s+\/\s+(?=[•●▪‣◦])/u).map((l) => this.#cellText(l).trim()).filter(Boolean));
+				if (heads.some((h) => !h || h.split(/\s+/).length > (tcl.max_heading_words ?? 8))) return null;
+				if (lists.some((ls) => ls.length < (cfg.min_items ?? 2) || ls.some((l) => !bullet.test(l)))) return null;
+				columns = heads.map((h, k) => ({ head: h, items: lists[k].map((l) => l.replace(bullet, "").trim()) }));
+				continue;
+			}
+			// the checklist with its answers in a second column: a statement and the writer's tick or nothing, a row each
+			// (list.table_answer_column; env SELBOXTABLEFORMS_OFF) — a ticked row is a «tick» item, a blank one a «cross» item
+			const tac = cfg.table_answer_column;
+			if (m.type === "table" && opened && !items.length && tac && tac.enabled !== false
+				&& !(typeof process !== "undefined" && process.env && process.env[tac.env || "SELBOXTABLEFORMS_OFF"])
+				&& Array.isArray(m.block?.rows) && m.block.rows.length >= 2 && m.block.rows.every((r) => Array.isArray(r) && r.length === 2)) {
+				const cell = (c) => this.#cellText(String(c?.text ?? c ?? "")).replace(/\*+/g, "").replace(/\s+/g, " ").trim();
+				const markRe = new RegExp(tac.mark_pattern, "u"), headRe = new RegExp(tac.header_pattern, "iu");
+				const rows = m.block.rows.map((r) => [cell(r[0]), cell(r[1])]);
+				if (rows.length && headRe.test(rows[0][1]) && (!rows[0][0] || rows.slice(1).some((r) => markRe.test(r[1]))) && !markRe.test(rows[0][1])) rows.shift();
+				if (rows.some((r) => !r[0] || (r[1] && !markRe.test(r[1])))) return null;
+				if (rows.filter((r) => markRe.test(r[1])).length < (tac.min_marked ?? 1)) return null;
+				marked = rows.map((r) => markRe.test(r[1]));
+				for (const r of rows) items.push(r[0]);
+				continue;
+			}
 			if (m.type !== "black" || !opened) return null;
 			for (const raw of String(m.text ?? "").split("\n")) {
 				const line = this.#cellText(raw).trim();
@@ -17327,10 +17366,17 @@ class InteractiveBuilder {
 				else lead.push(line);
 			}
 		}
+		if (opened && columns) {
+			if (columns.some((c) => c.items.length > (cfg.max_items ?? 25) || c.items.some((s) => s.split(/\s+/).length > (cfg.max_item_words ?? 60)))) return null;
+			const leadC = lead.map((s) => Utils.FillTemplate(cfg.lead, { text: inline(s) }));
+			return [...leadC, ...columns.flatMap((c) => [Utils.FillTemplate(cfg.table_column_lists.heading, { text: inline(c.head) }), cfg.open,
+				...c.items.map((s) => Utils.FillTemplate(cfg.item, { text: inline(s) })), cfg.close])].join("\n");
+		}
 		if (!opened || items.length < (cfg.min_items ?? 2) || items.length > (cfg.max_items ?? 25)) return null;
 		if (items.some((s) => !s || s.split(/\s+/).length > (cfg.max_item_words ?? 60))) return null;
 		const leadHtml = lead.map((s) => Utils.FillTemplate(cfg.lead, { text: inline(s) }));
-		const lis = items.map((s) => Utils.FillTemplate(cfg.item, { text: inline(s) }));
+		const lis = items.map((s, k) => Utils.FillTemplate(marked
+			? (marked[k] ? cfg.table_answer_column.item_marked : cfg.table_answer_column.item_unmarked) : cfg.item, { text: inline(s) }));
 		return [...leadHtml, cfg.open, ...lis, cfg.close].join("\n");
 	}
 

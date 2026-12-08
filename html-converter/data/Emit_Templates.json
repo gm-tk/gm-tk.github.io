@@ -1245,6 +1245,18 @@
 					"_doc": "The label's colon may be a semicolon («Image; iStock; organic waste; https://…» — CEDK401, CEDT501): some writers separate the label's parts that way. When on, this label_pattern replaces the block's own."
 				}
 			},
+			"cell_bubble_request": {
+				"_doc": "THE WRITER'S RED REQUEST IN A KEPT CELL TO PUT THE LINES AFTER IT IN SPEECH BUBBLES. «This could include statements like: / Please put these questions in a speech bubble each. / “Your ideas about … are ...” / “I liked the way you ...”» printed the request as a Writers Note and the quoted lines as plain cell lines; the published page builds one bubble a line, stacked, after the lead-in. A part of a FREE-BODY kept cell that is wholly one red run matching request_pattern (no bracket), followed straight after by min_lines to max_lines parts that each match line_pattern (a quoted line, no red, no bracket), renders as open + one bubble a line + close in place of the request and its lines; the lines stop at the first part that is not a quoted line. A whole-line italic is dropped (the published bubbles carry none). Only while the speechBubble type is built (data/Interactive_Switches.json). Env CELLBUBREQ_OFF restores the Writers Note and plain lines.",
+				"enabled": true,
+				"env": "CELLBUBREQ_OFF",
+				"request_pattern": "^please\\s+(?:put|place|make)\\s+(?:these|the\\s+following|each\\s+of\\s+these)\\b[^\\[\\]]{0,60}?\\bspeech[ -]?bubbles?\\b(?:\\s+each)?\\s*[.!]?$",
+				"line_pattern": "^\\*?[“\"][^\\[\\]]{1,200}[”\"]\\*?$",
+				"min_lines": 1,
+				"max_lines": 8,
+				"open": "<div class=\"row speechBubble\" layout=\"speech\"><div class=\"col-md-8 offset-2 col-12\">",
+				"bubble": "<div class=\"bubble-right no-hover\"><p>{text}</p></div>",
+				"close": "</div></div>"
+			},
 			"cell_red_request": {
 				"enabled": true,
 				"env": "CELLREDREQ_OFF",
@@ -1438,6 +1450,18 @@
 		},
 		"info_trigger_inline": {
 			"enabled": true,
+			"term_line_list": {
+				"_doc": "A RUN OF TERM LINES IS A LIST OF HOVER WORDS. A bare trigger marker (its number optional) opening a line that holds only a short term, with the term's definition on the next line ('[Info trigger 2] ōrite' / 'The te reo Māori word for equal.'), is one hover word: the published page builds each as a list item holding the term with its definition as the hover text, a run of them one list. Read as an inline trigger, the marker's number became the definition of the word before it and the term was joined onto the previous definition. Two such lines in a row at least; a symbol typed after a further red request on the term's line ('[image] [math] **>**') stays after the term. Env TRIGTERMLIST_OFF.",
+				"enabled": true,
+				"env": "TRIGTERMLIST_OFF",
+				"marker_pattern": "^\\[\\s*(?:h?info|hover|rollover)\\s+trigger(?:\\s+\\d+)?\\s*\\]$",
+				"max_term_words": 4,
+				"min_def_words": 2,
+				"min_run": 2,
+				"_def_doc": "The next line is the definition only when it reads as a sentence (it ends with a full stop, question or exclamation mark) and does not open with an option label («B2:», «C.», «2:») — a line of answer options with a trigger on each reading is not a word list.",
+				"def_end_pattern": "[.!?]$",
+				"def_label_pattern": "^[A-Z]?\\d*[.:)]\\s"
+			},
 			"note": "A SELF-CLOSED inline trigger marker ('anchor [audio trigger DEF]' / '[hover trigger DEF]', the DEFINITION carried INSIDE the marker's own red span so there is NO separate ']' closer) is woven onto its preceding anchor word as <span class=\"infoTrigger\" info=\"DEF\">anchor</span> (using the inline_format.info_trigger template), instead of breaking the paragraph and dropping the def. The DEF is recovered in ORIGINAL case from the marker text after 'trigger' (parse.remainders is lowercased/mangled). InteractiveScanner inserts the U+E000 sentinel right after the anchor; ContentConverter.#inlineMarkup builds the span. Conservative: fires ONLY on the self-closed form with a non-empty def AND a preceding anchor word; the SPLIT-bracket form ('[hover trigger DEF' + a separate ']' item, as in ENGJ302/MXDI301) is a distinct tokenisation handled by the hasCloser path. Env INFOTRIG_OFF keeps the paragraph-break behaviour.",
 			"def_next_red": {
 				"_doc": "A BARE HOVER TRIGGER TAKES ITS DEFINITION FROM THE NEXT RED SPAN. '**Geosphere** [hover trigger] ‹The solid parts of the Earth, including all the rocks …› is the most obvious …' (PES1002): the self-closed branch needs the definition inside the trigger's own span and the split-bracket branch needs a ']' closer, so the bare trigger was emptied and its definition — the next red span — shipped as a Writers Note in the middle of the sentence; the human hovers the word before the trigger. A bare self-closed trigger with no words of its own takes the following red spans of the same paragraph (no bracket, at most max_spans, at least min_def_words words, not a developer instruction) as its definition, and the last span's continuation rejoins the sentence.",
@@ -5146,6 +5170,14 @@
 				"absorb_tags": ["engagement quiz button"],
 				"absorb_window": 2,
 				"quiz_bundle_types": ["multiChoiceQuiz", "radioQuiz", "dragAndDrop", "clickDrop", "dropQuiz", "wordSelect", "wordDrag", "typing", "selectionBox", "reorder", "selfCheck"],
+				"page_widgets": {
+					"_doc": "THE LEARNER'S HELP AND CHECKLIST AFTER THE QUIZ BUTTON ARE THE PAGE'S. A model-answer box («[Clickdrop] Need help? Check out this model answer») or a submit checklist («[Checklist] Before you submit, check:») typed after a written-response quiz's marker is not quiz content: the published page keeps both in the activity box, under the «Go to quiz» button. Such a widget ends the silence and builds as usual. Its type must be listed and its opening words (the first member lines, red requests left out) must match opener_text_pattern; a checklist worded otherwise («Tick before submitting:») stays with the quiz, as published. Env SELBOXFORMS_OFF (with the checklist forms it frees).",
+					"enabled": true,
+					"env": "SELBOXFORMS_OFF",
+					"types": ["selectionBox", "clickDrop"],
+					"opener_text_pattern": "^\\s*(?:before you submit\\b|need help\\?.{0,40}\\bmodel answers?\\b)",
+					"opener_chars": 200
+				},
 				"questions_block": {
 					"_doc": "THE D2L QUIZ'S QUESTIONS AFTER ITS BUTTON. Some writers type the quiz button first — «[Button] Quiz.», which becomes the canonical «Go to quiz» button with its To Do — and then the teacher-marked questions that go into the quiz under «[Quiz questions]». No [MTKquiz] marker opens the omission, so the questions shipped as an un-built multi-choice hand-off box; the human shows only the button (KB constraint 65 / CL-0082: the quiz's own content is omitted silently). A quiz-type bundle (quiz_bundle_types) whose opening tag matches opener_pattern, reached within window items after a button whose label matches the quiz button pattern, is silenced like the [MTKquiz] content: it renders nothing and leaves the hand-off list. Env MTKQBLOCK_OFF (or enabled:false) keeps the box.",
 					"enabled": true,
@@ -7393,15 +7425,39 @@
 				"enabled": true,
 				"env": "SELBOXLIST_OFF",
 				"table_rows": { "enabled": true, "env": "SELBOXTABLE_OFF", "_doc": "The same checklist typed in a one-column table, one statement to a row (bulleted or not): every row is a tick item. Env SELBOXTABLE_OFF leaves the placeholder." },
+				"table_answer_column": {
+					"_doc": "THE CHECKLIST WITH ITS ANSWERS IN A SECOND COLUMN: a two-column table, a statement to a row and, beside it, the writer's tick (✔️) or nothing («Sending a personal photo of a friend… ║ » / «Calling Youthline… ║ ✔️»), a first row of column labels («║ Tick») dropped. The published selection box marks each statement with its answer: a ticked row is select=\"tick\", a blank one select=\"cross\". A second cell holding anything but a tick mark leaves the box to the hand-off page. Env SELBOXTABLEFORMS_OFF.",
+					"enabled": true,
+					"env": "SELBOXTABLEFORMS_OFF",
+					"mark_pattern": "^[✔✓☑✅√]\\uFE0F?$",
+					"header_pattern": "^(?:tick|ticks|✓|✔\\uFE0F?|yes|true|answer)?$",
+					"item_marked": "<li select=\"tick\">{text}</li>",
+					"item_unmarked": "<li select=\"cross\">{text}</li>",
+					"min_marked": 1
+				},
+				"table_column_lists": {
+					"_doc": "THE CHECKLISTS LAID OUT AS TABLE COLUMNS: a table of two rows, the first a short heading to a column (often tagged [H3]), the second a bulleted list of statements under each («The way I think ║ The way I communicate ║ …» over «• I stand up for what's fair – … / • I have strong opinions – …»). The published page builds one selection box a column, each under its heading (inside a carousel, a type switched off, so the carousel is not built). Env SELBOXTABLEFORMS_OFF.",
+					"enabled": false,
+					"_off_doc": "Left off: the same table form is published as a table in an accordion four times (ENGI405) against one carousel of selection boxes (ENGC403), so the published pages give no majority for it.",
+					"env": "SELBOXTABLEFORMS_OFF",
+					"min_columns": 2,
+					"max_heading_words": 8,
+					"heading": "<h4>{text}</h4>"
+				},
 				"opener_tags": ["checklist"],
 				"media_tags": ["image", "video", "audio"],
 				"forms": {
 					"_doc": "TWO MORE WRITER FORMS OF THE SAME CHECKLIST: lines opening with a drawn tick box («☐ I used an adverbial phrase»), and a «[checkbox]» tag typed before each statement. Env SELBOXFORMS_OFF.",
-					"enabled": false,
+					"enabled": true,
 					"env": "SELBOXFORMS_OFF",
 					"tick_bullet_pattern": "^\\s*[•●▪‣◦☐❑□]\\s*",
 					"repeated_opener": false,
-					"answer_mark_pattern": "✅"
+					"answer_mark_pattern": "✅",
+					"trailing_button": {
+						"_doc": "THE SUBMIT BUTTON AFTER THE CHECKLIST: a «[Button: Submit Learning]» typed after the last statement, with nothing after it, is the activity's own submit request: the published page builds the checklist and leaves the button out. The list ends at it instead of going to the hand-off page. Same switch as the forms (env SELBOXFORMS_OFF).",
+						"enabled": true,
+						"tags": ["button"]
+					}
 				},
 				"bullet_pattern": "^\\s*[•●▪‣◦]\\s*",
 				"quiz_opener_pattern": "auto\\s*-?\\s*check|correct|answer|mark",
@@ -9378,7 +9434,14 @@
 			"strip": [
 				"\\[\\s*overview\\s*\\]\\s*(\\(\\s*leave blank[^)]*\\))?",
 				"\\[\\s*tab\\s*\\]"
-			]
+			],
+			"tab_heading_lead": {
+				"_doc": "THE SAME OVERVIEW CELL WITHOUT ITS [Overview] LINE. A writer may leave out the red [Overview] tag and open the one-cell table straight away with the first tab's heading («[tab] [H4] Learning Intentions»). Left as a table, the menu printed the writer's tags as list text. When the cell's first words are the [tab] tag and a heading tag, and nothing but the tags in only_after_tags comes before the table, the cell is read exactly like an [Overview] cell. Env OVERVIEWCELLTAB_OFF.",
+				"enabled": true,
+				"env": "OVERVIEWCELLTAB_OFF",
+				"lead_pattern": "^\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*tab\\s*\\]\\s*\\[\\s*h[1-6]\\s*\\]",
+				"only_after_tags": ["title bar"]
+			}
 		},
 		"reo_italic_lines": {
 			"_doc": "A whole italic line in a two-language menu is set upright, as the finished menus do. Env REOMENUITALIC_OFF.",
@@ -11082,6 +11145,17 @@
 					"from": 4,
 					"to": 3
 				},
+				"writer_digit_keep": {
+					"_doc": "In an inquiry panel whose first own heading is one the writer typed [H3], that heading keeps level 3 instead of becoming the panel's level-2 title, and the panel's crumb label, when it is other words than the heading, is set above it as the level-2 title at the top of the panel's first column. ContentConverter marks such a heading with a transient data-wdp attribute (Inquiry template modules only); this post-pass reads it and always strips it. Published pages: a writer's [H3] opening a panel stays h3 in 12 of 13 places (CEDO201, CEDO204, CEDR401, TWHR905, TWHR907), the crumb label above it where it differs (CEDO201 «Honey», TWHR907 «Values»). Env PANELWH3_OFF.",
+					"enabled": true,
+					"env": "PANELWH3_OFF",
+					"digits": [3],
+					"template_types": ["Inquiry"],
+					"keep_level": 3,
+					"label_heading": false,
+					"label_env": "PANELWH3LABEL_OFF",
+					"label_form": "\n<h{level}>{label}</h{level}>"
+				},
 				"enabled": true,
 				"env": "PANELH2_OFF",
 				"level": 2,
@@ -12686,6 +12760,12 @@
 		},
 		"data_table_cell_tags": {
 			"enabled": true,
+			"red_request_part": {
+				"_doc": "THE WRITER'S RED REQUEST ON ITS OWN LINE OF A TAGGED CELL IS A WRITERS NOTE. A kept cell that opens with the writer's structural tag ([image from] + address / [body] caption) is rendered by its tags, and every untagged line after the tags printed as text beside the caption, a red request to the designers included: «If we cannot use this image, can you please screenshot <address> at 14.59» printed whole after «Many kauri logs gathered at the Waiwawa River.». A line of the cell that opens in red and is wholly red apart from web addresses, holds no bracket, at least min_words red words and an instruction cue (the free body's own test) renders as the cell's Writers Note in place; the caption stays. Env CELLTAGREDREQ_OFF restores the plain rendering.",
+				"enabled": true,
+				"env": "CELLTAGREDREQ_OFF",
+				"min_words": 3
+			},
 			"structural_tags": [
 				"h1",
 				"h2",
@@ -12866,6 +12946,12 @@
 					"env": "ALERTSIDEIN_OFF",
 					"tags": ["alert", "important"],
 					"button_pattern": "upload|drop\\s*-?\\s*box|journal",
+					"quiz_button": {
+						"_doc": "THE QUIZ BUTTON IS THE ACTIVITY'S SUBMIT BUTTON TOO. «[Activity 2C] … [MTK Quiz Engage] / [Body] … / [Alert Box] Remember to consider the needs of your audience … / • Vocabulary … / [Insert images and links] (table) / [button] Go to quiz»: the published page keeps the text, the pictures and the quiz button in the one activity box and sets the short alert in the right-hand column beside it. Env ALERTSIDEQUIZ_OFF.",
+						"enabled": true,
+						"env": "ALERTSIDEQUIZ_OFF",
+						"pattern": "\\bgo\\s+to\\s+(?:the\\s+)?quiz\\b"
+					},
 					"stop_tag_pattern": "^(?:activity|activity heading|h[1-3]|lesson|tab n|title bar)$",
 					"max_words": 60,
 					"skip_pattern": "\\bsummary\\b",

@@ -1085,9 +1085,25 @@ class PanelsBuilder {
 	 * CHFUN / XFUN at h3). Data fundamentals_panels.first_heading_level; env PANELH2_OFF.
 	 */
 	static panelTitleLevelPostpass(html, run) {
+		// the transient data-wdp marker (a writer's digit on a heading, set by ContentConverter) never reaches the output
+		const _wdpRe = /\s+data-wdp="\d"/g;
+		return /\sdata-wdp="/.test(String(html ?? "")) ? PanelsBuilder.#panelTitleLevel(html, run).replace(_wdpRe, "") : PanelsBuilder.#panelTitleLevel(html, run);
+	}
+	static #panelTitleLevel(html, run) {
 		const cfg = DataService.Data.EmitTemplates.body_region?.fundamentals_panels?.first_heading_level;
 		if (!cfg || cfg.enabled === false) return html;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "PANELH2_OFF"]) return html;
+		// A WRITER'S [H3] THAT OPENS AN INQUIRY PANEL (first_heading_level.writer_digit_keep; env PANELWH3_OFF): the heading keeps
+		// the writer's level (keep_level) instead of becoming the panel's title, and the panel's own crumb label — when it is
+		// other words than the heading's — is set above it as the title (label_heading), at the top of the panel's first column
+		const wdk = cfg.writer_digit_keep;
+		const wdkOn = !!wdk && wdk.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[wdk.env || "PANELWH3_OFF"]);
+		const crumbLabel = {};
+		if (wdkOn && wdk.label_heading !== false && !(typeof process !== "undefined" && process.env && process.env[wdk.label_env || "PANELWH3LABEL_OFF"])) {
+			const cre = /<div\s+crumb="(\d+)"[^>]*>\s*<p>([\s\S]*?)<\/p>/g; let cm;
+			while ((cm = cre.exec(html))) crumbLabel[cm[1]] = cm[2].trim();
+		}
+		const foldTxt = (s) => String(s ?? "").replace(/<[^>]+>/g, "").replace(/&[a-z#0-9]+;/gi, " ").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 		const code = String(run?.moduleCode ?? "");
 		const inqOn = cfg.inquiry_enabled !== false && !(cfg.inquiry_exclude_code_prefixes ?? []).some((p) => code.startsWith(p));
 		// A family whose panels are TILE / LEVEL pages (ContentConverter's
@@ -1115,8 +1131,9 @@ class PanelsBuilder {
 					const isPanel = (cls.includes("inquiryPanel") && inqOn) || (cls.includes("fundamentalsPanel") && funOn && !cls.some((c) => skipRe.test(c)));
 					const boxed = cls.some((c) => boxRe.test(c));
 					stack.push({ panel: isPanel, boxed });
-					if (isPanel) want = { depth: stack.length, boxes: 0, inq: cls.includes("inquiryPanel") };
+					if (isPanel) want = { depth: stack.length, boxes: 0, inq: cls.includes("inquiryPanel"), rel: (/\brel="(\d+)"/.exec(m[3]) || [])[1] || null, colEnd: -1 };
 					else if (want && boxed) want.boxes++;
+					else if (want && want.colEnd < 0 && !want.boxes && cls.some((c) => /^col-/.test(c))) want.colEnd = m.index + m[0].length;
 				} else {
 					const fr = stack.pop();
 					if (want && fr) {
@@ -1129,8 +1146,25 @@ class PanelsBuilder {
 			if (closing || !want || want.boxes > 0) continue;
 			// the panel's first own heading
 			const cur = Number(tag[1]);
-			const inqPanel = want.inq;
+			const inqPanel = want.inq, panelRel = want.rel, colEnd = want.colEnd;
 			want = null;
+			// a writer's [H3] opening an inquiry panel keeps its level; the panel's crumb label (other words) goes above it
+			const wdp = /\sdata-wdp="(\d)"/.exec(m[3]);
+			if (wdkOn && inqPanel && wdp && (wdk.digits ?? [3]).map(Number).includes(Number(wdp[1]))) {
+				const keep = Number(wdk.keep_level ?? 3);
+				const closeK = `</${tag}>`, ck = html.indexOf(closeK, m.index + m[0].length);
+				if (ck < 0) continue;
+				const inner = html.slice(m.index + m[0].length, ck);
+				const label = panelRel ? crumbLabel[panelRel] : null;
+				const addLabel = !!label && !(wdk.skip_first_panel !== false && String(panelRel) === "1") && foldTxt(label) && foldTxt(label) !== foldTxt(inner) && colEnd >= last;
+				const head = `<h${keep}${m[3]}>` + inner + `</h${keep}>`;
+				if (!addLabel && cur === keep) continue;
+				const lab = addLabel ? Utils.FillTemplate(wdk.label_form || "\n<h{level}>{label}</h{level}>", { level: String(lvl), label }) : "";
+				out += addLabel ? html.slice(last, colEnd) + lab + html.slice(colEnd, m.index) + head : html.slice(last, m.index) + head;
+				last = ck + closeK.length; changed++;
+				tagRe.lastIndex = Math.max(tagRe.lastIndex, last);
+				continue;
+			}
 			if (cur === lvl) continue;
 			// a writer's level-3 heading (level 4 here) goes to level 3 under the panel's label, not 2 (first_heading_level.writer_h3; env PANELH3_OFF)
 			const w3 = cfg.writer_h3;

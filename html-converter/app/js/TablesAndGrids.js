@@ -179,7 +179,7 @@ class TablesAndGrids {
 					// place the same way (cellRedRequests, after the image references). Data elements.table.cell_red_request;
 					// env CELLREDREQ_OFF.
 					const irCfg = insidePlaceholder ? null : this.cellImageRefConfig(false);
-					let cc = c, irImgs = null, irParas = null, rqNotes = null, rqLinks = [];
+					let cc = c, irImgs = null, irParas = null, rqNotes = null, rqLinks = [], bubFrags = null;
 					if (!insidePlaceholder) {
 						const P0 = this.cellParagraphs(block, rows, r, ci, c);
 						const SEP = "\n\u0001\n";   // whitespace on both sides: an address typed before it ends there
@@ -205,6 +205,10 @@ class TablesAndGrids {
 						// place through the same sentinels (cellVideos); the tag no longer stays literal, so the leak guard lets the table ship.
 						const vz = this.cellVideos(work, run, norm, irImgs ? irImgs.length : 0);
 						if (vz) { irImgs = (irImgs ?? []).concat(vz.imgs); work = vz.text; changed = true; }
+						// THE WRITER'S RED REQUEST TO PUT THE LINES AFTER IT IN SPEECH BUBBLES: the request and its quoted lines become the
+						// bubbles in place, before the request could become a Writers Note (elements.table.cell_bubble_request; env CELLBUBREQ_OFF)
+						const bq = this.cellBubbleRequests(work, P0 ? SEP : null);
+						if (bq) { bubFrags = bq.frags; work = bq.text; changed = true; }
 						const rq = this.cellRedRequests(work, run, norm, P0 ? SEP : null, links);
 						if (rq) { rqNotes = rq.notes; rqLinks = rq.links ?? []; work = rq.text; changed = true; }
 						if (changed) {
@@ -250,8 +254,8 @@ class TablesAndGrids {
 					// (no other bold inside) drops the wrapper; <td> cells keep theirs. Free-body only.
 					// Data elements.table.header_cell_plain; env THPLAIN_OFF (keeps the bold wrapper).
 					// a note filled in after the cell's paragraphs were wrapped is already a paragraph (cell_paragraphs.paragraph_form)
-					let _cell = paras ? content.replace(/<p>\s*(<p\b[^>]*>(?:(?!<\/p>)[\s\S])*<\/p>)\s*((?:(?!<\/?p\b)[\s\S])*)<\/p>/g,
-						(m, note, rest) => (rest.trim() ? `${note}<p>${rest}</p>` : note)) : content;
+					let _cell = paras ? this.fillBubbles(content, bubFrags).replace(/<p>\s*(<p\b[^>]*>(?:(?!<\/p>)[\s\S])*<\/p>)\s*((?:(?!<\/?p\b)[\s\S])*)<\/p>/g,
+						(m, note, rest) => (rest.trim() ? `${note}<p>${rest}</p>` : note)) : this.fillBubbles(content, bubFrags);
 					const _thp = t.header_cell_plain;
 					if (isHdr && !insidePlaceholder && _thp && _thp.enabled !== false
 						&& !(typeof process !== "undefined" && process.env && process.env[_thp.env ?? "THPLAIN_OFF"])) {
@@ -348,6 +352,23 @@ class TablesAndGrids {
 		const cfg = DataService.Data.EmitTemplates.body_region?.data_table_cell_tags;
 		if (!cfg || cfg.enabled === false) return null;
 		if (typeof process !== "undefined" && process.env && process.env.CELLTAG_OFF) return null;
+		// THE WRITER'S RED REQUEST ON ITS OWN LINE: a line that opens in red and is wholly red apart from web addresses, with no
+		// bracket, min_words red words and an instruction cue, is the cell's Writers Note in place (a token here, the note below).
+		// Data body_region.data_table_cell_tags.red_request_part; env CELLTAGREDREQ_OFF.
+		const rqp = cfg.red_request_part, rqNotes = [];
+		if (rqp && rqp.enabled !== false && norm && /\u{1f534}\[RED TEXT\]/u.test(String(cell ?? ""))
+			&& !(typeof process !== "undefined" && process.env && process.env[rqp.env ?? "CELLTAGREDREQ_OFF"])) {
+			const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
+			cell = String(cell).split(/(\s+\/\s+)/).map((seg, i) => {
+				if (i % 2 || !/^\s*\u{1f534}\[RED TEXT\]/u.test(seg)) return seg;
+				if (seg.replace(RED, " ").replace(/https?:\/\/\S+|www\.\S+/gi, " ").trim()) return seg;
+				const words = [...seg.matchAll(RED)].map((m) => m[1]).join(" ").replace(/\s+/g, " ").trim();
+				if (/[[\]]/.test(words) || words.split(" ").filter((w) => /[\p{L}\p{N}]/u.test(w)).length < (rqp.min_words ?? 3)) return seg;
+				if (!norm.HasInstructionCue(words)) return seg;
+				rqNotes.push(NotesAndComments.redFlag(seg.replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\s+/g, " ").trim(), run, "cs"));
+				return `⟦CV2RQ${rqNotes.length - 1}⟧`;
+			}).join("");
+		}
 		const parts = this.cellParts(cell);
 		if (!parts.length) return null;
 		const struct = new Set(cfg.structural_tags);
@@ -363,6 +384,8 @@ class TablesAndGrids {
 		const labelSegs = [];   // { bold, text }
 		const images = [];      // raw text for #cellImage
 		for (const part of parts) {
+			const rq = part.match(/^⟦CV2RQ(\d+)⟧$/);
+			if (rq) { labelSegs.push({ bold: false, text: "⟦", note: rqNotes[+rq[1]] }); continue; }
 			const m = part.match(/^\[([^\]]+)\]\s*([\s\S]*)$/);
 			const bracket = m ? m[1] : "";
 			const rest = m ? m[2] : part;
@@ -383,9 +406,10 @@ class TablesAndGrids {
 		}
 
 		const labels = labelSegs.filter((s) => String(s.text).trim() !== "");
-		if (labels.length) {
+		if (labels.some((s) => !s.note)) {
 			// a TEXT label is present → render it; decorative [Image] parts are DROPPED.
 			return labels.map((s) => {
+				if (s.note) return s.note;
 				let inner = ListsAndRuns.inlineMarkup(String(s.text).trim(), this.cellLinks(links));   // the cell's own hyperlinks
 				const wantBold = s.bold && !isHeader && (cfg.bold_in_data_cells_only !== false);
 				if (wantBold && !/^<(?:b|strong)>[\s\S]*<\/(?:b|strong)>$/.test(inner)) inner = `<b>${inner}</b>`;
@@ -395,6 +419,7 @@ class TablesAndGrids {
 		// image-only cell → render the in-cell image(s); a cell asking for the writing-process graphic in the older wording
 		// («[image] [Planning icon from English universal parameters]») renders the component (ContentConverter.WritingProcessCell)
 		const out = images.map((tx) => (ContentConverter.WritingProcessCell(tx, run) ?? this.cellImage(tx, run, links)).join("")).filter(Boolean);
+		if (out.length && labels.length) out.push(...labels.map((s) => s.note));   // the requests beside an image-only cell
 		return out.length ? out.join("") : null;
 	};
 
@@ -1213,6 +1238,74 @@ class TablesAndGrids {
 		const name = Utils.Fold(word).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").join(cfg.name_joiner ?? "-");
 		return Utils.FillTemplate(cfg.form, { name });
 	}
+
+	/**
+	 * THE WRITER'S RED REQUEST IN A KEPT CELL TO PUT THE LINES AFTER IT IN SPEECH BUBBLES. A part that is wholly red and matches
+	 * request_pattern, followed by quoted lines (line_pattern), is replaced by one token part whose fragment is the bubbles
+	 * (open + one bubble a line + close); the caller puts it back with fillBubbles. When the cell has paragraphs (sep), the token
+	 * stands as a paragraph of its own so the bubbles never sit inside a <p>. Data elements.table.cell_bubble_request; env
+	 * CELLBUBREQ_OFF; only while the speechBubble type is built.
+	 *
+	 * @param {string} cell - the cell text (red markers in)
+	 * @param {string|null} [sep] - the paragraph separator the caller joined the cell with
+	 * @returns {{text: string, frags: string[]}|null}
+	 */
+	static cellBubbleRequests(cell, sep = null) {
+		const cfg = DataService.Data.EmitTemplates.elements?.table?.cell_bubble_request;
+		if (!cfg || cfg.enabled === false || !cfg.request_pattern || !cfg.line_pattern) return null;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "CELLBUBREQ_OFF"]) return null;
+		if (typeof InteractiveBuilder !== "undefined" && typeof InteractiveBuilder.TypeIsOn === "function" && !InteractiveBuilder.TypeIsOn("speechBubble")) return null;
+		const s = String(cell ?? "");
+		if (!/\u{1f534}\[RED TEXT\]/u.test(s)) return null;
+		const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const bits = s.split(new RegExp("(\\s+\\/\\s+" + (sep ? "|" + esc(sep) : "") + ")"));
+		const RUN = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
+		const reqRe = new RegExp(cfg.request_pattern, "iu"), lineRe = new RegExp(cfg.line_pattern, "u");
+		const frags = [];
+		for (let i = 0; i < bits.length; i += 2) {
+			const part = bits[i];
+			if (!/^\s*\u{1f534}\[RED TEXT\]/u.test(part) || part.replace(RUN, "").trim()) continue;
+			const words = [...part.matchAll(RUN)].map((m) => m[1]).join(" ").replace(/\s+/g, " ").trim();
+			if (/[[\]]/.test(words) || !reqRe.test(words)) continue;
+			const lines = [];
+			let j = i + 2;
+			for (; j < bits.length; j += 2) {
+				const ln = bits[j].trim();
+				if (/\u{1f534}/u.test(ln) || !lineRe.test(ln)) break;
+				lines.push(ln);
+			}
+			if (lines.length < (cfg.min_lines ?? 1) || lines.length > (cfg.max_lines ?? 8)) continue;
+			const body = lines.map((ln) => {
+				const it = ln.match(/^\*(?!\*)([\s\S]*[^*])\*$/);
+				return Utils.FillTemplate(cfg.bubble, { text: ListsAndRuns.inlineMarkup(it ? it[1] : ln, [], true) });
+			}).join("");
+			frags.push(cfg.open + body + cfg.close);
+			const last = j - 2;
+			bits.splice(i, last - i + 1, `⟦CV2BUB${frags.length - 1}⟧`);
+			if (sep) { if (i > 0) bits[i - 1] = sep; if (i + 1 < bits.length) bits[i + 1] = sep; }
+		}
+		return frags.length ? { text: bits.join(""), frags } : null;
+	};
+
+	/**
+	 * Puts the bubbles of cellBubbleRequests back in a rendered cell: a token alone in a paragraph takes the paragraph's place,
+	 * a token between line breaks takes the breaks with it.
+	 *
+	 * @param {string} html
+	 * @param {string[]|null} frags
+	 * @returns {string}
+	 */
+	static fillBubbles(html, frags) {
+		if (!frags || !frags.length) return html;
+		let out = String(html ?? "");
+		frags.forEach((f, k) => {
+			const tok = `⟦CV2BUB${k}⟧`;
+			const alone = new RegExp(`<p\\b[^>]*>\\s*${tok}\\s*</p>`);
+			if (alone.test(out)) out = out.replace(alone, () => f);
+			else out = out.replace(new RegExp(`(?:<br\\s*/?>\\s*)*${tok}(?:\\s*<br\\s*/?>)*`), () => f);
+		});
+		return out;
+	};
 
 	/**
 	 * THE WRITER'S RED REQUEST IN A TABLE CELL. Each red run (consecutive red spans read as one) with no bracket, at least

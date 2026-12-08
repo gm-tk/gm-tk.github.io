@@ -2966,6 +2966,18 @@ class ContentConverter {
 					const b = bundles[c.consumedBy], qt = new Set(mtkCfg.quiz_bundle_types ?? []);
 					if (![b.type, ...(b.extraTypes ?? [])].some((t) => qt.has(t))) { mtk = null; return false; }
 				}
+				// the learner's model-answer box or submit checklist after the quiz button is the page's, not the quiz's: it ends
+				// the silence and renders (omit_quiz_content.page_widgets)
+				{
+					const pw = mtkCfg.page_widgets, b = bundles[c.consumedBy];
+					if (pw && pw.enabled !== false && (pw.types ?? []).includes(b.type)
+						&& !(typeof process !== "undefined" && process.env && process.env[pw.env ?? "SELBOXFORMS_OFF"])) {
+						const words = (b.memberItems ?? []).map((m) => m && (m.type === "black" ? m.text : m.blackAfter)).filter(Boolean).join(" ")
+							.replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\*+/g, "").replace(/\s+/g, " ")
+							.slice(0, pw.opener_chars ?? 200);
+						if (new RegExp(pw.opener_text_pattern, "iu").test(words)) { mtk = null; return false; }
+					}
+				}
 				bundles[c.consumedBy]._emitted = true;      // a silenced widget never renders later
 				bundles[c.consumedBy]._mtkSilenced = true;
 			}
@@ -6772,7 +6784,10 @@ class ContentConverter {
 	 *  Data container_auto_close.activity_close_before.side_alert_resume.before_submit. */
 	static #submitAhead(items, from, cfg) {
 		if (from < 0) return false;
-		const button = new RegExp(cfg.button_pattern, "i"), stop = new RegExp(cfg.stop_tag_pattern, "i");
+		// the activity's quiz button counts as its submit button too (before_submit.quiz_button; env ALERTSIDEQUIZ_OFF)
+		const qb = cfg.quiz_button;
+		const qbOn = !!qb && qb.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[qb.env ?? "ALERTSIDEQUIZ_OFF"]);
+		const button = new RegExp(cfg.button_pattern + (qbOn && qb.pattern ? "|" + qb.pattern : ""), "i"), stop = new RegExp(cfg.stop_tag_pattern, "i");
 		for (let k = from + 1; k < items.length && k <= from + (cfg.max_items ?? 10); k++) {
 			const x = items[k];
 			const p = x.type === "tag" ? x.parse?.primary : null;
@@ -14823,6 +14838,15 @@ class ContentConverter {
 				if (reOn && _kia && _kia.enabled !== false && (_kia.digits ?? []).includes(digit) && shifted !== digit
 					&& !(typeof process !== "undefined" && process.env && process.env[_kia.env || "INBOXDIGIT_OFF"]))
 					_hHtml = _hHtml.replace(/^<h(\d)>/, `<h$1 data-wdb="${digit}">`);
+			}
+			// A WRITER'S [H3] THAT OPENS AN INQUIRY PANEL (fundamentals_panels.first_heading_level.writer_digit_keep; env PANELWH3_OFF):
+			// a transient data-wdp marker carries the writer's digit to the panel-title post-pass, which reads and strips it
+			{
+				const _wdk = tpl.body_region?.fundamentals_panels?.first_heading_level?.writer_digit_keep;
+				if (_wdk && _wdk.enabled !== false && (_wdk.digits ?? [3]).includes(digit) && /^h\d$/.test(tag)
+					&& !(typeof process !== "undefined" && process.env && process.env[_wdk.env || "PANELWH3_OFF"])
+					&& (_wdk.template_types ?? ["Inquiry"]).map(String).includes(String(DataService.Data.ModuleStructureIndex?.module_meta?.[String(run?.moduleCode || "")]?.template_type ?? "")))
+					_hHtml = _hHtml.replace(/^<h(\d)/, `<h$1 data-wdp="${digit}"`);
 			}
 			out.push(_hHtml);
 			if (_hdgInstr) out.push(NotesAndComments.redFlag(`${_hdgInstr}`, run, "todo"));

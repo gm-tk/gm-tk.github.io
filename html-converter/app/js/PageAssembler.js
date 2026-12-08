@@ -115,7 +115,16 @@ class PageAssembler {
 			const b = it.block, rows = b?.rows ?? [];
 			if (rows.length !== 1 || (rows[0] ?? []).length !== 1) continue;
 			const cell = String(rows[0][0] ?? "");
-			if (!lead.test(cell)) continue;
+			if (!lead.test(cell)) {
+				// THE SAME CELL WITHOUT ITS «[Overview]» LINE (menu.overview_cell.tab_heading_lead; env OVERVIEWCELLTAB_OFF): a cell whose
+				// first words are the «[tab]» tag and a heading tag, with nothing before the table but the allowed front-matter tags
+				const tl = cfg.tab_heading_lead;
+				if (!tl || tl.enabled === false || !tl.lead_pattern
+					|| (typeof process !== "undefined" && process.env && process.env[tl.env || "OVERVIEWCELLTAB_OFF"])) continue;
+				if (!new RegExp(tl.lead_pattern, "iu").test(cell)) continue;
+				const after = new Set(tl.only_after_tags ?? []);
+				if (!items.slice(0, k).every((p) => p?.type === "tag" && after.has(p.parse?.primary?.tag ?? ""))) continue;
+			}
 			const own = b.cellParas?.[0]?.[0];
 			const paras = Array.isArray(own) && own.length ? own : [cell];
 			const clean = (t) => String(t).replace(RED, (m, inner) => {

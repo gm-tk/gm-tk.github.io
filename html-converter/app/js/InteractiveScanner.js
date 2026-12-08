@@ -692,6 +692,63 @@ class InteractiveScanner {
 			const _tableNext = !!_wsT && _wsT.enabled !== false && (_wsT.types ?? []).includes(type) && !reoMode
 				&& !(typeof process !== "undefined" && process.env && process.env[_wsT.env ?? "WSTABLEBUNDLE_OFF"])
 				&& !String(it.blackAfter ?? "").trim() && items[i + 1]?.type === "table";
+			// A RUN OF TERM LINES IS A LIST OF HOVER WORDS: «[Info trigger 2] ōrite» on its own line with «The te reo Māori word for
+			// equal.» on the next is one hover word; two or more in a row are built as list items, the term the anchor and the next line
+			// its hover text. Read as an inline trigger, the marker's number became the previous word's definition and the term was
+			// joined onto the previous definition. Data elements.info_trigger_inline.term_line_list; env TRIGTERMLIST_OFF.
+			{
+				const _tl = DataService.Data.EmitTemplates.elements?.info_trigger_inline?.term_line_list;
+				if (_tl && _tl.enabled !== false && it.type === "tag" && it.consumedBy === undefined
+					&& !(typeof process !== "undefined" && process.env && process.env[_tl.env ?? "TRIGTERMLIST_OFF"])) {
+					const red = (x) => String(x?.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").replace(/\s+/g, " ").trim();
+					const mRe = new RegExp(_tl.marker_pattern, "iu");
+					const nW = (s) => s.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+					// the term line at k: { term, def, sym, last } or null
+					const termAt = (k) => {
+						const x = items[k];
+						if (!x || x.type !== "tag" || x.consumedBy !== undefined || !mRe.test(red(x))) return null;
+						let ba = String(x.blackAfter ?? ""), def = "", sym = "", last = k;
+						const nl = ba.indexOf("\n");
+						if (nl >= 0) { def = ba.slice(nl + 1).trim(); ba = ba.slice(0, nl); }
+						const term = ba.replace(/\*+/g, "").trim();
+						if (!term || nW(term) > (_tl.max_term_words ?? 4) || /[.!?:;]$/.test(term) || /[[\]]/.test(term)) return null;
+						if (!def) {
+							const y = items[k + 1];
+							if (y && y.type === "tag" && y.block === x.block && y.consumedBy === undefined && String(y.blackAfter ?? "").includes("\n")) {
+								const yb = String(y.blackAfter);
+								sym = yb.slice(0, yb.indexOf("\n")).replace(/\*+/g, "").trim();
+								def = yb.slice(yb.indexOf("\n") + 1).trim();
+								last = k + 1;
+								if (sym.length > 3) return null;
+							} else if (y && y.type === "black" && y.block !== x.block && y.consumedBy === undefined && !String(y.blackAfter ?? "").trim()) {
+								def = String(y.text ?? "").trim();
+								last = k + 1;
+							}
+						}
+						if (!def || def.includes("\n") || nW(def) < (_tl.min_def_words ?? 2) || /[[\]\u{1f534}]/u.test(def)
+							|| (_tl.def_end_pattern && !new RegExp(_tl.def_end_pattern, "u").test(def))
+							|| (_tl.def_label_pattern && new RegExp(_tl.def_label_pattern, "u").test(def))) return null;
+						return { term, def, sym, last };
+					};
+					const here = termAt(i);
+					if (here) {
+						let run = 1, k = here.last + 1, t;
+						while ((t = termAt(k)) && run < (_tl.min_run ?? 2)) { run++; k = t.last + 1; }
+						if (run >= (_tl.min_run ?? 2) || items._ttlRunEnd === i) {
+							const nxt = termAt(here.last + 1);
+							const IT0 = String.fromCharCode(0xE000), IT1 = String.fromCharCode(0xE001), HK0 = String.fromCharCode(0xE005), HK1 = String.fromCharCode(0xE006);
+							it.type = "black";
+							it.text = (_tl.bullet ?? "• ") + HK0 + here.term + HK1 + IT0 + here.def + IT1 + (here.sym ? " " + here.sym : "");
+							it.blackAfter = "";
+							it.block = { ...it.block, list: "bullet", listLevel: 0 };
+							for (let q = i + 1; q <= here.last; q++) { items[q].type = "black"; items[q].text = ""; items[q].blackAfter = ""; }
+							items._ttlRunEnd = nxt ? here.last + 1 : -1;
+							i = here.last;
+							continue;
+						}
+					}
+				}
+			}
 			if ((_isWordSelect || _isStandalone) && !_hasTableQualifier && !_tailBundle && !_tableNext) {
 				// INFO-TRIGGER (a standalone hover/rollover DEFINITION) authored INLINE as
 				// "anchor [hovertrigger: DEFINITION] continuation". The parser splits that into the
