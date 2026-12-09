@@ -129,7 +129,14 @@ class NotesAndComments {
 			// elsewhere; OmitPlaceholderResidue (further down this file) removes both
 			// the empty bullet AND the marker itself once the whole page is assembled.
 			// No red flag is counted for an omitted placeholder.
-			if (hit) return "<p class=\"cv2-omit\"></p>";
+			if (hit) {
+				// the template's video prompt keeps a marker of its own: a lone linked video title after it is the video
+				// (omit_placeholders.video_prompt; env VIDPROMPTEMBED_OFF)
+				const vp = op.video_prompt;
+				if (vp && vp.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[vp.env ?? "VIDPROMPTEMBED_OFF"])
+					&& (vp.phrases ?? []).some((p) => f.startsWith(p))) return "<p class=\"cv2-omit\" data-omit=\"video\"></p>";
+				return "<p class=\"cv2-omit\"></p>";
+			}
 		}
 		run.CountRedFlag();
 		const rf = DataService.Data.EmitTemplates.red_flag;
@@ -531,7 +538,23 @@ class NotesAndComments {
 		if (!op || op.enabled === false) return html;
 		if (typeof process !== "undefined" && process.env && process.env.PLACEHOLDER_OFF) return html;
 		let out = html
-			.replace(/(?:<ul[^>]*>\s*<li[^>]*>\s*<\/li>\s*<\/ul>\s*)+(?=<p[^>]*cv2-omit)/gi, "")
+			.replace(/(?:<ul[^>]*>\s*<li[^>]*>\s*<\/li>\s*<\/ul>\s*)+(?=<p[^>]*cv2-omit)/gi, "");
+		// the video prompt's marker, then a paragraph that is only a link to a video: that paragraph is the video
+		// (omit_placeholders.video_prompt; env VIDPROMPTEMBED_OFF — the marker is only written while it is on)
+		const vp = op.video_prompt;
+		if (vp && vp.enabled !== false && out.includes("data-omit=\"video\"")) {
+			const tpl = DataService.Data.EmitTemplates, host = new RegExp(vp.host_pattern, "i");
+			const ytId = new RegExp(DataService.Data.AcksFormats?.extraction_regexes?.youtube_id ?? "youtube\\.com/watch\\?v=([\\w-]{11})", "i");
+			out = out.replace(/(<p[^>]*class="cv2-omit"[^>]*data-omit="video"[^>]*>\s*<\/p>\s*)<p><a href="([^"]+)"[^>]*>[^<]*<\/a><\/p>/gi, (all, mark, url) => {
+				const u = url.replace(/&amp;/g, "&");
+				if (!host.test(u)) return all;
+				const id = u.match(ytId)?.[1];
+				const embed = id ? Utils.FillTemplate(tpl.video.youtube, { videoId: id, params: "" })
+					: Utils.FillTemplate(tpl.video.generic_iframe, { url: Utils.EscapeHtml(u.replace(/^https?:\/\/(?:www\.)?vimeo\.com\/(\d+).*$/i, "https://player.vimeo.com/video/$1")) });
+				return mark + embed;
+			});
+		}
+		out = out
 			.replace(/<p[^>]*class="cv2-omit"[^>]*>\s*<\/p>\s*/gi, "");
 		// the template's own BLACK prompt line typed in a cell («(leave blank if not applicable)») — a paragraph that is only the
 		// prompt is template text, never learner content (omit_placeholders.black_lines; env BLACKPROMPT_OFF)
@@ -673,6 +696,11 @@ class NotesAndComments {
 		const _dt = cfg.drop_tag_notes;
 		if (_dt && _dt.enabled !== false && !env[_dt.env || "TAGNOTEDROP_OFF"] && _dt.pattern) {
 			html = html.replace(new RegExp("[ \\t]*<p class=\"cv2-note\"[^>]*>\\s*" + _dt.pattern + "\\s*<\\/p>\\n?", "gi"), "");
+		}
+		// a note whose only words are the journal mark goes (note_tidy.drop_journal_mark_notes; env JOURNALNOTEDROP_OFF)
+		const _dj = cfg.drop_journal_mark_notes;
+		if (_dj && _dj.enabled !== false && !env[_dj.env || "JOURNALNOTEDROP_OFF"] && _dj.pattern) {
+			html = html.replace(new RegExp("[ \\t]*<p class=\"cv2-note\"[^>]*>\\s*" + _dj.pattern + "\\s*<\\/p>\\n?", "gi"), "");
 		}
 
 		// ---- (5a) relocate menu-region notes to the top of the body -----------

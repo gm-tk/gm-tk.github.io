@@ -587,6 +587,51 @@ class TagNormaliser {
 			}
 		}
 
+		// THE TAG THAT OPENS WITH «INTERACTIVE –» NAMES ITS WIDGET BY AN ACTION: when its words name no widget but an action
+		// listed in verb_widgets, that widget replaces whatever smaller word they held (_meta.interactive_dash_lead; env IQDASHLEAD_OFF)
+		{
+			const dl = this.#lexicon?._meta?.interactive_dash_lead;
+			if (dl && dl.enabled !== false && brackets.length
+				&& !(typeof process !== "undefined" && process.env && process.env[dl.env || "IQDASHLEAD_OFF"])
+				&& brackets.every((b) => new RegExp(dl.bracket_pattern, "iu").test(Utils.Fold(b)))
+				&& !tags.some((t) => t.directive === "INTERACTIVE")) {
+				// the widget its words describe by an action they name («hover and drop» → drag and drop; data verb_widgets)
+				const f = Utils.Fold(brackets.join(" "));
+				const vw = (dl.verb_widgets ?? []).find((v) => new RegExp(v.pattern, "iu").test(f));
+				const g = vw ? this.#resolveFragment(Utils.Fold(vw.widget)).filter((t) => !t.instruction && t.directive === "INTERACTIVE") : [];
+				if (g.length) tags.splice(0, tags.length, g[0]);
+			}
+		}
+
+		// A NOTE ASKING FOR A BOX WITH AN EXEMPLAR IS A SIDE ALERT BOX: «[Box to the right with an exemplar of the following activity]»
+		// opens it, «[Finish box to right with exemplar]» ends it (_meta.exemplar_box; env EXEMPLARBOX_OFF)
+		{
+			const eb = this.#lexicon?._meta?.exemplar_box;
+			if (eb && eb.enabled !== false && brackets.length === 1
+				&& !(typeof process !== "undefined" && process.env && process.env[eb.env || "EXEMPLARBOX_OFF"])) {
+				const f = Utils.Fold(brackets[0]);
+				const close = new RegExp(eb.close_pattern, "iu").test(f);
+				if (close || new RegExp(eb.open_pattern, "iu").test(f)) {
+					const want = close ? "CONTAINER_CLOSE" : "CONTAINER_OPEN";
+					const g = this.#resolveFragment(Utils.Fold(close ? eb.close_tag : eb.open_tag)).filter((t) => !t.instruction && t.directive === want);
+					if (g.length) tags.splice(0, tags.length, g[0]);
+				}
+			}
+		}
+
+		// THE DROPBOX TASK TRIGGER OPENS THE TASK'S ACTIVITY BOX: «[Dropbox Engagement Trigger] Module Task 8B: Speaking»
+		// (_meta.dropbox_task_opener; env DBXTASKOPEN_OFF)
+		{
+			const dt = this.#lexicon?._meta?.dropbox_task_opener;
+			if (dt && dt.enabled !== false && brackets.length === 1
+				&& !(typeof process !== "undefined" && process.env && process.env[dt.env || "DBXTASKOPEN_OFF"])
+				&& new RegExp(dt.bracket_pattern, "iu").test(Utils.Fold(brackets[0]))) {
+				const g = this.#resolveFragment(Utils.Fold(dt.tag)).filter((t) => !t.instruction && t.directive === "CONTAINER_OPEN");
+				// marked as the dropbox task: a task box, never a widget to build from a table after it
+				if (g.length) tags.splice(0, tags.length, { ...g[0], dropboxTask: true });
+			}
+		}
+
 		// Step 4 CLASSIFY the span
 		let primary = null;
 		let promotedMark = null;      // set by a tag_promote rule carrying `mark`

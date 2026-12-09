@@ -92,6 +92,13 @@
 					"_doc": "THE TITLED '[interactive: video – <title>]' SPAN IS AN ALIAS ELEMENT TOO. The dash-titled form parses with the 'embedded' how that exclude_primary_hows keeps out (for '[interactive image like this]', '[interactive as a flow diagram …]'), so it was swallowed as the box opener: the video vanished and its title shipped as the note 'video note: biomass energy' (TWHK901 '[interactive: video – Biomass Energy]'; TWHA902 '[interactive: Video – The art of listening]'). A span whose text matches pattern — the alias word, a colon or dash, then the media word — is an alias element whatever its how."
 				}
 			},
+			"later_section_widget": {
+				"_doc": "A WIDGET TAG UNDER A LATER SECTION HEADING IS THAT SECTION'S OWN. An activity opener that names no widget looks ahead for a table to decide whether it is a build task, and stopped at the first widget tag, leaving that widget to claim it. When the activity's own button and then a section heading listed here stand between the opener and the widget tag, the tag belongs to the later section: the look-ahead reads on past it. Env IQDASHLEAD_OFF.",
+				"enabled": true,
+				"env": "IQDASHLEAD_OFF",
+				"heading_tags": ["h2", "h3"],
+				"button_tags": ["button"]
+			},
 			"heading_table_owner": {
 				"_doc": "THE HEADING-THEN-TABLE SHAPE AFTER AN EMPTY TYPED-WIDGET INVOCATION TAKES THE OWNER FORM. A task-typed invocation with no activity opener before it (`[interactive: drag and drop]`, `[Interactive activity]`, `[Activity: Embedded]`) or with its id embedded in the span (`[Activity 2C][drag and drop]`) is followed by the writer's `[H3]` title, an instruction paragraph and the widget's TABLE; headings terminate the member walk, so the bundle would hold only its invocation — skip_empty would render no box, the heading and prose would render free and the table as a kept <table>. The gold boxes the section: <h3> title + <p> + the BUILT widget (for most such bundles, across Standard, Fundamentals and Inquiry). With this on, InteractiveScanner (right after the member walk): a listed-type bundle with no owner, no captured table and no member beyond its invocation whose walk stopped at a heading_tags heading, followed within max_between prose / between_tags / instruction items by a TABLE and nothing else, becomes an OWNED bundle — a synthetic bare owner (the `_aliasElementOwner` shape: an embedded `[Activity 2C]` id keeps its number, an id-less one takes the positional letter), the heading + prose = activityLeadItems (the converter's lead loop renders the <h3> title and the free prose inside the box), instruction spans join the bundle's instructions (the red Writers Note), and the walk resumes AT the table so it is captured as the widget's data for the builders. Env HEADTABLE_OFF turns this off.",
 				"enabled": true,
@@ -100,6 +107,9 @@
 				"heading_tags": ["h1", "h2", "h3", "h4", "h5", "h6", "heading"],
 				"between_tags": ["body", "list"],
 				"max_between": 6,
+				"max_between_lines": 12,
+				"_doc_max_between_lines": "Plain lines between the heading and the table (the labels of a diagram the writer typed above the widget's table) count apart from tags, up to this many, for a widget no activity opener owns and no activity number names; the widget's capture then stops at its table. Env IQDASHLEAD_OFF (then every item counts toward max_between).",
+				"max_between_lines_env": "IQDASHLEAD_OFF",
 				"owned_bundles": {
 					"_doc": "THE OWNED HALF of the heading-then-table rule. A real `[Activity N]` / `[Interactive: activity]` opener (or the synthetic owner) OWNS the task-typed invocation whose walk ended at the writer's `[H3]` title, then prose / an instruction, then the TABLE — without this the box would be EMPTY (the `no content captured` flag) and the heading / prose / table free AFTER it (as in AGH1004 lessons 1 + 5, TEDC401 1E / 2A / 3B / 6A, TEDC402 6A / 6B, WJFUN109 1B / 2A, TEFUN05 1B). Where the gold carries the heading it almost always sits INSIDE the same box, with the widget built after it. With this on, #headingTableOwner also accepts an OWNED bundle when the owner carries no title tail (empty, or the id itself) and its existing lead holds no heading tag: the real owner stays, the heading + prose are APPENDED to activityLeadItems, instruction spans join the instructions, the walk resumes AT the table. An opener with its own title tail, or a lead already holding a heading, is left alone (the heading after the invocation would demote to prose under the lead loop's first-line-is-the-title rule). Env HEADTABLEOWNED_OFF turns this half off; HEADTABLE_OFF turns off both halves.",
 					"enabled": true,

@@ -832,7 +832,15 @@ class BilingualBuilder {
 		let boxTail = "";
 		if (labelled) {
 			boxedInner = boxedInner.replace(/^(\s*)<p reo>([^<]*)<\/p>(\s*)<p eng>([^<]*)<\/p>/, "$1<h3 reo>$2</h3>$3<h3 eng>$4</h3>");
-			const cut = boxedInner.search(new RegExp(lblCfg.close_pattern, "i"));
+			let cut = boxedInner.search(new RegExp(lblCfg.close_pattern, "i"));
+			// the box closes at a picture-led row alert too, which the published page builds after the activity box
+			// (dual_language.row_callout.picture_lead.close_box_pattern; env REOROWALERTPIC_OFF)
+			const plc = DataService.Data.EmitTemplates.elements?.dual_language?.row_callout?.picture_lead;
+			if (plc && plc.enabled !== false && plc.close_box_pattern
+				&& !(typeof process !== "undefined" && process.env && process.env[plc.env ?? "REOROWALERTPIC_OFF"])) {
+				const ac = boxedInner.search(new RegExp(plc.close_box_pattern, "i"));
+				if (ac > 0 && (cut <= 0 || ac < cut)) cut = ac;
+			}
 			if (cut > 0) { boxTail = boxedInner.slice(cut); boxedInner = boxedInner.slice(0, cut); }
 		}
 		// the box's class: the widget box, the dropbox box, or both when the section holds both
@@ -1585,6 +1593,33 @@ class BilingualBuilder {
 	}
 
 	/**
+	 * Joins a soft line break the writer typed in the middle of a sentence: the part before has
+	 * at least min_words words and ends in a letter, the part after is at most max_words_after words, starts in lower case and closes
+	 * the sentence. Bold/italic markers and red spans are ignored when the parts are read; a part
+	 * holding a red span or a bracketed tag is never joined. Data: dual_language.soft_break_join.
+	 */
+	static #softBreakJoin(cell) {
+		const cfg = DataService.Data.EmitTemplates?.elements?.dual_language?.soft_break_join;
+		if (!cfg || cfg.enabled === false || typeof cell !== "string") return cell;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "REOSOFTJOIN_OFF"]) return cell;
+		const sep = DataService.Data.InputDocRules?.table_markers?.in_cell_line_break ?? " / ";
+		if (!cell.includes(sep)) return cell;
+		const endRe = new RegExp(cfg.before_end_pattern, "u"), nextRe = new RegExp(cfg.after_pattern, "u");
+		const bare = (s) => String(s).replace(/[*_]+/g, "").replace(/\s+/g, " ").trim();
+		const plain = (s) => !/\u{1f534}|\[/u.test(s);
+		const segs = cell.split(sep), out = [segs[0]];
+		for (let i = 1; i < segs.length; i++) {
+			const prev = out[out.length - 1], cur = segs[i], pb = bare(prev), cb = bare(cur);
+			if (plain(prev) && plain(cur) && pb.split(" ").filter(Boolean).length >= (cfg.min_words ?? 3) && endRe.test(pb) && nextRe.test(cb) && cb.split(" ").length <= (cfg.max_words_after ?? 3)) {
+				// one emphasis run on each side («*He whakaaro … te* / *mokopuna.*») becomes one run
+				const a = prev.replace(/\s+$/, ""), z = cur.replace(/^\s+/, ""), mk = (a.match(/[*_]+$/) ?? [""])[0];
+				out[out.length - 1] = mk && z.startsWith(mk) ? a.slice(0, -mk.length) + " " + z.slice(mk.length) : a + " " + z;
+			}
+			else out.push(cur);
+		}
+		return out.join(sep);
+	}
+	/**
 	 * Splits ONE bilingual table cell (which may mix ordinary text with
 	 * `[Item]`/`[Image]`/`[Audio]`/`[video]` markers) into two separate
 	 * output streams: rendered TEXT elements and rendered MEDIA embeds.
@@ -1602,6 +1637,8 @@ class BilingualBuilder {
 	 * @returns {{text: string[], media: string[]}} the rendered text elements and media embeds, each in source order
 	 */
 	static bilingualSplit(cell, run, norm, wtPage = null, links = null) {
+		// a line broken in the middle of a sentence is one paragraph (dual_language.soft_break_join; env in its block)
+		cell = this.#softBreakJoin(cell);
 		const text = [], media = [], buf = [];
 		// Each media embed remembers how many text elements preceded it in the
 		// cell (mediaPos), so bilingualRows can put it back IN PLACE between the paragraphs
@@ -1879,7 +1916,17 @@ class BilingualBuilder {
 		const tag = tagOf(row[0]);
 		if (!tag || tag !== tagOf(row[1]) || !(c.tags ?? []).includes(tag)) return null;
 		const body = new RegExp(c.body_pattern, "i");
-		if (!body.test(clean(next[0])) || !body.test(clean(next[1]))) return null;
+		// THE PICTURE-LED FORM: both cells of the next row open with a picture item (and the writer's layout note) before their
+		// [Body] — the alert's heading pair, then the picture in a narrow column beside its lines (row_callout.picture_lead;
+		// env REOROWALERTPIC_OFF)
+		const pl = c.picture_lead;
+		let picLed = false;
+		if (!body.test(clean(next[0])) || !body.test(clean(next[1]))) {
+			if (!pl || pl.enabled === false || (typeof process !== "undefined" && process.env && process.env[pl.env ?? "REOROWALERTPIC_OFF"])) return null;
+			const lead = new RegExp(pl.lead_pattern, "i"), inCell = new RegExp(pl.body_in_cell_pattern, "i");
+			if (!next.slice(0, 2).every((x) => lead.test(clean(x)) && inCell.test(clean(x)))) return null;
+			picLed = true;
+		}
 		// A NOTE TYPED UNDER THE ALERT'S TITLE IN THE SAME CELL («[Alert Solid] / Remember / [Supervisors note] Learning about …») is
 		// the adult's note, not the alert's words: it leaves the title (and the title's word count) and renders as the supervisor
 		// panel before the box (row_callout.note_split; env NESTEDTBL_OFF)
@@ -1913,6 +1960,25 @@ class BilingualBuilder {
 		if (!def?.open) return null;
 		const sc = DataService.Data.EmitTemplates.activity_wrapper?.super_content;
 		const panel = notes.length && sc?.panel_open ? `${sc.panel_open}\n${notes.join("\n")}\n${sc.panel_close}\n` : "";
+		if (picLed) {
+			// the heading pair (the title's words after the tag), then a row: the picture's column and the lines' column, reo then English
+			const title = (x) => ListsAndRuns.inlineMarkup(String(x ?? "").replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, "")
+				.replace(/\*+/g, "").replace(/\s+/g, " ").trim());
+			const he = pl.head_element ?? "h4";
+			const R =this.bilingualSplit(next[1], run, norm, block?.wtPage, block?.links);
+			const E = this.bilingualSplit(next[0], run, norm, block?.wtPage, block?.links);
+			const drop = pl.drop_text_pattern ? new RegExp(pl.drop_text_pattern, "i") : null;
+			const keep = (h) => !(drop && drop.test(String(h).replace(/<[^>]+>/g, " ").trim()));
+			const lines = [...R.text.filter(keep).map((h) => this.langAttr(h, "reo")), ...E.text.filter(keep).map((h) => this.langAttr(h, "eng"))];
+			const pics = R.media.length ? R.media : E.media;
+			// the writer-digit marker pins the pair at its level through the page's heading re-levelling (the pass strips it)
+			const wd = pl.pin_heading !== false ? ` data-wd="${he.replace(/\D/g, "")}"` : "";
+			const heads = `<${he}${wd} reo>${title(head[1])}</${he}>\n<${he}${wd} eng>${title(head[0])}</${he}>`;
+			const inner = pics.length
+				? `<div class="row">\n<div class="${pl.picture_column ?? "col-md-4 col-12"}">\n${pics.join("\n")}\n</div>\n<div class="${pl.text_column ?? "col-md-8 col-12"}">\n${lines.join("\n")}\n</div>\n</div>`
+				: `<div class="row">\n<div class="col-12">\n${lines.join("\n")}\n</div>\n</div>`;
+			return `${panel}${Utils.FillTemplate(def.open, { modifiers: "" })}\n${heads}\n${inner}\n${def.close}`;
+		}
 		const parts = [];
 		for (const x of [head, next]) {
 			const R = this.bilingualSplit(x[1], run, norm, block?.wtPage, block?.links);

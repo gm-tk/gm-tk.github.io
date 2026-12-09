@@ -128,6 +128,31 @@
 				"env": "SPELLVAR_OFF"
 			}
 		],
+		"dropbox_task_opener": {
+			"_doc": "THE DROPBOX TASK TRIGGER OPENS THE TASK'S ACTIVITY BOX. A writer types «[Dropbox Engagement Trigger] Module Task 8B: Speaking» (GENO901, SPNO901) at the start of each kaiako-marked task; the published page opens a dropbox activity box numbered 8B. The tag read as the dropdown interactive, so the line printed as a paragraph inside the box before it. A bracket that is exactly this trigger now opens an activity box, never read as a widget to build from a table after it. Env DBXTASKOPEN_OFF.",
+			"enabled": true,
+			"env": "DBXTASKOPEN_OFF",
+			"bracket_pattern": "^\\s*drop\\s*box\\s+engagement\\s+trigger\\s*$",
+			"tag": "activity"
+		},
+		"exemplar_box": {
+			"_doc": "A NOTE ASKING FOR A BOX WITH AN EXEMPLAR IS A SIDE ALERT BOX. A writer types «[Box to the right with an exemplar of the following activity]» above a worked example (an ode written out with its word lists, ENGJ402 lesson 2) and «[Finish box to right with exemplar]» after it; the published page sets the example in an alert box. The word «activity» in the note opened an activity box, and the finish note read as a sub-tag. A single bracket naming a box and an exemplar now opens the alert box; one that starts with finish, end or close ends it. Env EXEMPLARBOX_OFF.",
+			"enabled": true,
+			"env": "EXEMPLARBOX_OFF",
+			"open_pattern": "^\\s*(?!(?:finish|end|close)\\b).*\\bbox\\b.*\\bexemplars?\\b",
+			"close_pattern": "^\\s*(?:finish|end|close)\\b.*\\bbox\\b.*\\bexemplars?\\b",
+			"open_tag": "alert box",
+			"close_tag": "end alert"
+		},
+		"interactive_dash_lead": {
+			"_doc": "THE TAG THAT OPENS WITH «INTERACTIVE –» IS AN INTERACTIVE. A writer types «[interactive – hover and drop image over cycle]» (AGH1004 lesson 3, before its drag-and-drop table): the words after the dash describe the interactive, and when they name a known widget («[Interactive – Tabs]», «[interactive – Drag and drop]») that widget is read as before. When they name none, the longest word the reader found inside them won — «image» made it a picture request, «option» a sub-tag, «Individual» a plain instruction — and no interactive was built. A bracket that opens with the word interactive and a dash, reads as no widget, and names an action listed in verb_widgets («drag», «drop») is that widget; any other is left as it was. Env IQDASHLEAD_OFF.",
+			"enabled": true,
+			"env": "IQDASHLEAD_OFF",
+			"bracket_pattern": "^\\s*interactive\\s*[\u2013\u2014-]\\s*\\S",
+			"verb_widgets": [
+				{ "pattern": "\\b(?:drag|drop)\\b", "widget": "drag and drop" }
+			]
+		},
 		"interactive_qualifier_free_widget": {
 			"_doc": "KB constraint 14: the writer's tag decides the component (as with `[Activity 1A drag and drop]`). `[interactive activity] drag and drop`, `[Interactive tool] Flip cards`, `[interactive] please create a drag and drop activity`, `[Interactive activity] drop down options`: the bracket is a generic 'an interactive goes here' qualifier and the widget is named AFTER it in the same red span, so without this rule the span parses as a plain activity box and the widget is never recognised. When EVERY bracket of the span matches bracket_pattern and no widget tag was found, the span's free text is resolved as a fragment and its first INTERACTIVE tag joins the span (the precedence makes it primary). Common forms: drag and drop, flip cards, drop down, multiple choice. Env IQFREEWIDGET_OFF.",
 			"enabled": true,

@@ -249,6 +249,18 @@ class MediaBuilder {
 		// residue left behind once the URL is gone (shared stripMediaResidue below; env
 		// MEDIAPAREN_OFF), which the reference site never ships as visible text.
 		const caption = this.stripMediaResidue(keep);
+		// THE CAPTION ON THE PICTURE'S OWN LINE. A picture from outside the stock libraries whose own line carries one short line
+		// of words (and nothing follows it) is captioned: those words are the caption paragraph (image.own_line_caption; env in
+		// its block). Every other caption keeps the plain paragraph.
+		const olc = tpl.own_line_caption;
+		if (caption && olc && olc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[olc.env ?? "IMGCAPCLASS_OFF"])
+			&& url && !istockId && !os && !caption.includes("\n")
+			&& String(it.blackAfter ?? "").trim() && gathered.trim() === String(it.blackAfter ?? "").trim()
+			&& caption.split(/\s+/).length <= (olc.max_words ?? 20) && caption.split(/\s+/).length >= (olc.min_words ?? 2)
+			&& !(olc.reject_pattern && new RegExp(olc.reject_pattern, "iu").test(caption.trim()))) {
+			out.push(Utils.FillTemplate(olc.template, { text: ListsAndRuns.inlineMarkup(caption) }));
+			return out;
+		}
 		if (caption) out.push(...ListsAndRuns.renderBlackText(caption, run));
 		return out;
 	};

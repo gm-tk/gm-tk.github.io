@@ -2014,7 +2014,12 @@ class DocxExtractor {
 		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "JOURNALACTTABLE_OFF"])) return null;
 		if (!(c.series_prefixes ?? []).some((p) => String(run?.moduleCode ?? "").startsWith(p))) return null;
 		if (b.rows.length !== 1 || b.rows[0].length !== 1) return null;
-		const m = new RegExp(c.opener_pattern, "iu").exec(String(segs[0]).trim());
+		let m = new RegExp(c.opener_pattern, "iu").exec(String(segs[0]).trim());
+		// the same box typed with the bare «[journal]» tag (tables.journal_activity_table.bare_tag; env in its block)
+		const bt = c.bare_tag;
+		if (!m && bt && bt.enabled !== false && bt.opener_pattern && !(typeof process !== "undefined" && process.env && process.env[bt.env ?? "JOURNALBARE_OFF"])) {
+			m = new RegExp(bt.opener_pattern, "iu").exec(String(segs[0]).trim());
+		}
 		if (!m) return null;
 		const para = (text) => ({ kind: "para", text, links: (b.rowLinks?.[0] ?? []).filter((l) => l && l.text && text.includes(String(l.text))), wtPage: b.wtPage, list: "", listLevel: 0 });
 		const O = "\u{1f534}[RED TEXT] ", X = " [/RED TEXT]\u{1f534}";
@@ -3928,6 +3933,13 @@ class DocxExtractor {
 			const _ulc = new RegExp(_ulCfg.content_pattern ?? "[\\p{L}\\p{N}]", "u");
 			const plainBlack = pieces.some((p) => !p.red && !p.under && _ulc.test(p.text));
 			const urlLine = !!_ulCfg.url_pattern && pieces.some((p) => !p.red && new RegExp(_ulCfg.url_pattern, "i").test(p.text));
+			// a list item the writer underlined whole is a group heading inside the list: its words turn bold
+			// (formatting_markers.underline.whole_list_item_bold; env ULLISTBOLD_OFF)
+			const _wlb = _ulCfg.whole_list_item_bold;
+			if (list && !plainBlack && !urlLine && _wlb && _wlb.enabled !== false
+				&& !(typeof process !== "undefined" && process.env && process.env[_wlb.env ?? "ULLISTBOLD_OFF"])) {
+				for (const p of pieces) if (p.under && !p.red && _ulc.test(p.text)) p.bold = true;
+			}
 			for (const p of pieces) if (p.under && (!plainBlack || urlLine || p.red || !_ulc.test(p.text))) delete p.under;
 			if (_ulCfg.before_instruction !== false) {
 				for (let k = 0; k < pieces.length; k++) {
@@ -4145,7 +4157,11 @@ class DocxExtractor {
 						// words both bold and italic keep both (formatting_markers.bold_italic; env BOLDITALIC_OFF)
 						const bi = rules.formatting_markers.bold_italic;
 						// not beside another styled run: their markers would run together
-						const _styledNext = !!pieces[i] && !pieces[i].red && (pieces[i].bold || pieces[i].italic) && !!String(pieces[i].text ?? "").trim();
+						// (a space at the edge between them keeps the markers apart: formatting_markers.bold_italic.spaced_next; env BOLDITALICSPACE_OFF)
+						const _bisn = bi?.spaced_next;
+						const _spacedNext = !!_bisn && _bisn.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_bisn.env ?? "BOLDITALICSPACE_OFF"])
+							&& !!pieces[i] && (bTail === " " || /^s/.test(String(pieces[i].text ?? "")));
+						const _styledNext = !_spacedNext && !!pieces[i] && !pieces[i].red && (pieces[i].bold || pieces[i].italic) && !!String(pieces[i].text ?? "").trim();
 						if (bold && italic && bi && bi.enabled !== false && /[\p{L}\p{N}]/u.test(blackText) && !blackText.includes("*") && !_styledNext && !/\*\s*$/.test(out)
 							&& !(typeof process !== "undefined" && process.env && process.env[bi.env ?? "BOLDITALIC_OFF"])) {
 							const mk = rules.formatting_markers.italic + rules.formatting_markers.bold;

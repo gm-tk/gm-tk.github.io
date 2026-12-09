@@ -6344,6 +6344,32 @@ class InteractiveBuilder {
 			if (!openerIsBubble || !cfg.plain_cell_bubbles) return null;
 			const flat = cellParts.flat();
 			if (flat.some((p) => (p ?? []).some((x) => x.role !== "text" && x.role !== "note"))) return null;
+			// FRONT / BACK GRID. Rows labelled in their first cell («front», «back»), one
+			// column per speaker: each column is ONE bubble — its first labelled row's text,
+			// then the later rows' text as the bubble's following lines — read speaker by
+			// speaker, never row by row. Data: rich.plain_cell_front_back; env in its block.
+			{
+				const fb = cfg.plain_cell_front_back;
+				const envFb = (typeof process !== "undefined" && process.env) ? process.env : {};
+				if (fb && fb.enabled !== false && !envFb[fb.env ?? "SBFRONTBACK_OFF"] && cols >= 3) {
+					const lab = (c) => String(c ?? "").replace(/\u{1f534}\[\/?RED TEXT\]\u{1f534}?|\u{1f534}/gu, "").replace(/\[\/?RED TEXT\]/g, "").replace(/\s+/g, " ").trim();
+					const re = new RegExp(fb.row_label_pattern, "i");
+					const labelled = rows.map((r, i) => re.test(lab(r[0])) ? i : -1).filter((i) => i >= 0);
+					const others = rows.map((r, i) => i).filter((i) => !labelled.includes(i));
+					if (labelled.length >= (fb.min_rows ?? 2) && others.every((i) => !lab(rows[i][0]))) {
+						const out = [];
+						const notes = others.flatMap((i) => cellParts[i].flat()).filter((x) => x.role === "note");
+						if (notes.length) out.push(notes);
+						for (let c = 1; c < cols; c++) {
+							const texts = labelled.map((i) => (cellParts[i][c] ?? []).filter((x) => x.role === "text").map((x) => x.text).join(" ").trim()).filter(Boolean);
+							const cn = labelled.flatMap((i) => (cellParts[i][c] ?? []).filter((x) => x.role === "note"));
+							if (!texts.length) { if (cn.length) out.push(cn); continue; }
+							out.push([...cn, { role: "bubble", text: texts[0], tagText: "" }, ...texts.slice(1).map((t) => ({ role: "text", text: t }))]);
+						}
+						if (out.some((g) => g.some((x) => x.role === "bubble"))) return out;
+					}
+				}
+			}
 			const out = [];
 			for (const p of flat) {
 				const txt = (p ?? []).filter((x) => x.role === "text").map((x) => x.text).join(" ").trim();

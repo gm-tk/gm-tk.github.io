@@ -708,6 +708,74 @@ class ModuleResolver {
 				"No media list found — acknowledgements will hold the standing items plus per-lesson designer-media check lines only.");
 		}
 
+		// THE WORDS BEFORE «[insert item N – hyperlink]» LINK TO MEDIA LIST ROW N: «a website [insert item 19 – hyperlink] – great
+		// for …» links «a website» to row 19's address and drops the request. Data media_item_link_request; env MLITEMLINK_OFF.
+		{
+			const ml = DataService.Data.InputDocRules?.media_item_link_request;
+			if (ml && ml.enabled !== false && run.mediaItems?.length
+				&& !(typeof process !== "undefined" && process.env && process.env[ml.env ?? "MLITEMLINK_OFF"])) {
+				const open = "\u{1f534}[RED TEXT]", close = "[/RED TEXT]\u{1f534}";
+				const reqRe = new RegExp(ml.request_pattern, "iu");
+				for (const b of wt.doc.blocks) {
+					if (b.kind !== "para" || (b.links?.length ?? 0) > 0) continue;
+					const t = String(b.text ?? "");
+					const s = t.indexOf(open);
+					if (s <= 0) continue;
+					// the request may be split over several red runs that touch each other: read them as one
+					let red = "";
+					const spanRe = /^(?:\u{1f534}\[RED TEXT\]([^\u{1f534}]*?)\[\/RED TEXT\]\u{1f534})+/u;
+					const sm = spanRe.exec(t.slice(s));
+					if (!sm) continue;
+					red = sm[0].split(open).join("").split(close).join("").replace(/\s+/g, " ").trim();
+					const rm = reqRe.exec(red);
+					if (!rm) continue;
+					const words = t.slice(0, s).trim();
+					if (!/\p{L}/u.test(words) || words.includes(open) || words.split(/\s+/).length > (ml.max_words ?? 12)) continue;
+					const n = parseInt(rm[1], 10);
+					const items = run.mediaItems;
+					const item = items.find((x) => parseInt(String(x.itemNo ?? "").replace(/\D/g, ""), 10) === n) ?? null;
+					const url = String(item?.url ?? "").trim();
+					if (!/^https?:\/\//i.test(url)) continue;
+					const tail = t.slice(s + sm[0].length);
+					b.text = words + (tail && !/^\s/.test(tail) ? " " : "") + tail;
+					// the link is the words, never the list marker the extractor keeps in front of them
+					const lw = words.replace(/^[•·▪◦*-–]s*/u, "");
+					b.links = [{ text: lw, target: url }];
+					run.AddNote("info", "ModuleResolver", `Media List item ${n}: «${lw}» linked to its address (the writer's [insert item ${n} – link]).`);
+				}
+			}
+		}
+
+		// THE WRITER'S RED REPLACEMENT ADDRESS: «Unit Standard US27106 [link] [URL: …28090.pdf] (Version 4)» — the red address
+		// typed straight after a link is the one to use, and the request is dropped. Data link_replacement_address; env LINKREPLACE_OFF.
+		{
+			const lr = DataService.Data.InputDocRules?.link_replacement_address;
+			if (lr && lr.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[lr.env ?? "LINKREPLACE_OFF"])) {
+				const open = "\u{1f534}[RED TEXT]", close = "[/RED TEXT]\u{1f534}";
+				const urlRe = new RegExp(lr.request_pattern, "iu");
+				for (const b of wt.doc.blocks) {
+					if (b.kind !== "para" || !(b.links?.length)) continue;
+					let t = String(b.text ?? "");
+					const s = t.indexOf(open);
+					if (s < 0) continue;
+					const e = t.indexOf(close, s);
+					if (e < 0) continue;
+					const inner = t.slice(s + open.length, e);
+					const um = urlRe.exec(inner);
+					if (!um) continue;
+					// the link it replaces is the last one whose words end right before the red span
+					const before = t.slice(0, s).replace(/[\s*_]+$/u, "");
+					const link = [...b.links].reverse().find((l) => l?.text && before.endsWith(String(l.text).replace(/[\s*_]+$/u, "")));
+					if (!link) continue;
+					link.target = um[1];
+					const rest = (inner.slice(0, um.index) + inner.slice(um.index + um[0].length)).replace(/\s+/g, " ").trim();
+					// what else the writer typed in the red span stays, as plain words
+					b.text = t.slice(0, s) + (rest ? " " + rest + " " : " ") + t.slice(e + close.length).replace(/^\s+/, "");
+					run.AddNote("info", "ModuleResolver", `«${link.text}» linked to the writer's red replacement address ${um[1]}.`);
+				}
+			}
+		}
+
 		// WT pagination trustworthy? (drives acks evidence rule 2)
 		run.pageRecordsUsable = Math.max(...wt.doc.blocks.map((b) => b.wtPage ?? 1))
 			>= DataService.Data.InputDocRules.wt_page_tracking.min_pages_for_trust;

@@ -994,7 +994,8 @@ class PageSplitter {
 					closed = false;
 					run.AddNote("info", "PageSplitter",
 						"[end page] before a heading tag over [MODULE INTRODUCTION] disregarded — the introduction stays on the overview page (intro_heading_after_end).");
-					current.items.push(it);
+					// the heading's only words are the tag itself: it is a marker, not a heading to print (drop_heading)
+					if (_ih.drop_heading !== true) current.items.push(it);
 					continue;
 				}
 			}

@@ -162,7 +162,9 @@ class InteractiveScanner {
 			// this activity item instead).
 			if (it.type === "tag" && it.consumedBy === undefined
 				&& it.parse.primary?.tag === "activity"
-				&& it.parse.primary?.directive === "CONTAINER_OPEN") {
+				&& it.parse.primary?.directive === "CONTAINER_OPEN"
+				// the dropbox task trigger opens a task box, never a widget read from a table (Tag_Lexicon _meta.dropbox_task_opener)
+				&& !it.parse.primary?.dropboxTask) {
 				let tableAhead = false;
 				for (let j = i + 1; j < items.length; j++) {
 					const peek = items[j];
@@ -182,6 +184,9 @@ class InteractiveScanner {
 					if (peek.type !== "tag") continue;
 					const pp = peek.parse.primary;
 					if (!pp) continue;
+					// a widget tag under a later section heading is that section's own: the window reads on past it
+					// (opener_rule.later_section_widget; env IQDASHLEAD_OFF)
+					if (pp.directive === "INTERACTIVE" && InteractiveScanner.#laterSectionWidget(items, i, j)) continue;
 					if (pp.directive === "INTERACTIVE") break;        // normal path owns it
 					if (pp.tag === "activity" || absolute.has(pp.tag)
 						|| pp.directive === "PAGE_BOUNDARY") break;    // window over, no table
@@ -4193,6 +4198,25 @@ class InteractiveScanner {
 	 * @param {Object} run              - the conversion run
 	 * @param {Object} normaliser       - the tag normaliser
 	 */
+	/** A widget tag at items[j] that the activity's own end (a button) and then a section heading (opener_rule.later_section_widget)
+	 *  separate from the unnamed activity opener at items[i] belongs to that later section, not to the opener. */
+	static #laterSectionWidget(items, i, j) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.later_section_widget;
+		if (!cfg || cfg.enabled === false) return false;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "IQDASHLEAD_OFF"]) return false;
+		const heads = new Set((cfg.heading_tags ?? ["h2", "h3"]).map((t) => String(t).toLowerCase()));
+		// only after the activity's own end (a button tag listed in button_tags, the writer's «Complete activity 3A …» line)
+		const btns = new Set((cfg.button_tags ?? ["button"]).map((t) => String(t).toLowerCase()));
+		let ended = !(cfg.button_tags ?? ["button"]).length;
+		for (let q = i + 1; q < j; q++) {
+			const x = items[q], t = String(x.parse?.primary?.tag ?? "").toLowerCase();
+			if (x.type !== "tag") continue;
+			if (btns.has(t)) ended = true;
+			else if (ended && heads.has(t)) return true;
+		}
+		return false;
+	}
+
 	static #headingTableOwner(bundle, items, i, headingTerminates, absolute, run, normaliser) {
 		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.heading_table_owner;
 		if (!cfg || cfg.enabled === false) return;
@@ -4224,6 +4248,8 @@ class InteractiveScanner {
 		// A media element between the heading and the table (`[image]` — WJFUN109 1B) is the box's own lead media (the lead_media rule renders it inside the box)
 		const betweenMedia = new Set(((ocOn && oc.between_media_tags) || []).map((t) => String(t).toLowerCase()));
 		const maxBetween = cfg.max_between ?? 6;
+		const _lineCap = (cfg.max_between_lines && !owned && bundle.activityId == null && !(typeof process !== "undefined" && process.env && process.env[cfg.max_between_lines_env || "IQDASHLEAD_OFF"])) ? cfg.max_between_lines : 0;
+		let lines = 0;
 		const isBlank = (x) => x.type === "black" && !String(x.text ?? "").trim();
 		// the walk must have stopped AT a heading (blank lines aside)
 		let j = bundle.endIndex;
@@ -4240,6 +4266,10 @@ class InteractiveScanner {
 			if (x.consumedBy !== undefined) break;
 			if (isBlank(x)) continue;
 			if (x.type === "table") { tIdx = k; break; }
+			// plain lines (a diagram's labels typed before its table) count apart from tags, up to max_between_lines (a widget
+			// with no owner and no activity number only: an owned or numbered box's lead already holds its own prose)
+			// (heading_table_owner.max_between_lines; env IQDASHLEAD_OFF)
+			if ((x.type === "black" || x.type === "assettodo") && _lineCap > maxBetween) { if (++lines > _lineCap) break; continue; }
 			if (++between > maxBetween) break;
 			if (x.type === "black" || x.type === "assettodo") continue;
 			if (x.type !== "tag") break;
@@ -4273,7 +4303,8 @@ class InteractiveScanner {
 		bundle.activityLeadItems = [post[0], ...(owned ? (bundle.activityLeadItems ?? []) : []), ...post.slice(1)];
 		bundle._headTableOwner = true;
 		for (const x of instr) this.#collectMember(bundle, x, run);
-		bundle.endIndex = this.#swallowMembers(bundle, items, tIdx, headingTerminates, absolute, run, normaliser);
+		// reached past plain lines (max_between_lines): the widget's data is the table, and the capture stops there
+		bundle.endIndex = this.#swallowMembers(bundle, lines > 0 ? items.slice(0, tIdx + 1) : items, tIdx, headingTerminates, absolute, run, normaliser);
 		if (run && typeof run.AddNote === "function") {
 			run.AddNote("info", "InteractiveScanner",
 				`[${String(inv?.text ?? "").trim()}] — the heading "${String(head.blackAfter ?? normaliser?.RenderText?.(head.text) ?? "").trim().slice(0, 60)}" and ${ntMode ? "the section after it are" : "its table are"} the widget's own (heading_table_owner${ntMode ? ", no_table" : ""}).`);

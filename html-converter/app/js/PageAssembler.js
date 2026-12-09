@@ -590,7 +590,11 @@ class PageAssembler {
 		const reqRe = new RegExp(cfg.bare_pattern, "iu");
 		// the highlighter spellings («[word highlighter]» …) join on their own toggle (highlight_forms.highlighter_pattern; env HILITEREJOIN_OFF)
 		const hlOn = !!cfg.highlighter_pattern && !(typeof process !== "undefined" && process.env && process.env[cfg.env_highlighter || "HILITEREJOIN_OFF"]);
-		const hlRe = hlOn ? new RegExp(cfg.highlighter_pattern, "iu") : null;
+		// a request that names its words after a comma («[word highlighter, both splash]») is the same request
+		// (highlight_forms.highlighter_named; env HILITENAMED_OFF)
+		const _hn = cfg.highlighter_named;
+		const _hnOn = hlOn && !!_hn && _hn.enabled !== false && !!_hn.pattern && !(typeof process !== "undefined" && process.env && process.env[_hn.env || "HILITENAMED_OFF"]);
+		const hlRe = hlOn ? new RegExp(_hnOn ? `(?:${cfg.highlighter_pattern})|(?:${_hn.pattern})` : cfg.highlighter_pattern, "iu") : null;
 		// the text before may end in the writer's own closing mark («**and** [bold] listen») — the sentence still runs
 		const mb = base.marked_before;
 		const mbOn = !!mb && mb.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[mb.env || "FMTREQMARKED_OFF"]);

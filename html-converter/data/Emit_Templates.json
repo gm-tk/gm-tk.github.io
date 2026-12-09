@@ -154,6 +154,13 @@
 			],
 			"lead_cue_pattern": "^(?:cs|cs note|note|writers? note|note to (?:the )?(?:designer|developer))\\s*:\\s*",
 			"lead_cue_env": "PLACEHOLDERCUE_OFF",
+			"video_prompt": {
+				"_doc": "THE TEMPLATE'S VIDEO PROMPT ABOVE A LINKED VIDEO TITLE IS THE VIDEO. The writer leaves the template's red «Insert appropriate introductory video to pique student interest [max. 3 minutes].» in place and types the chosen video's linked title on the next line, with no [video] tag (DTC1004 page 0: «The power of creative constraints – Brandon Rodriguez», linked to YouTube). The prompt is still omitted, but when the next paragraph is only a link to a YouTube or Vimeo video, that paragraph becomes the video, as the published page embeds it. A prompt with anything else after it is omitted as before. Env VIDPROMPTEMBED_OFF.",
+				"enabled": true,
+				"env": "VIDPROMPTEMBED_OFF",
+				"phrases": ["insert appropriate introductory video"],
+				"host_pattern": "youtube\\.com/watch\\?v=|youtu\\.be/|youtube\\.com/embed/|vimeo\\.com/\\d+"
+			},
 			"_doc_lead_cue": "The Writers Template's own standing lines reach the converter with the cue the template types before them («CS: If content is too large, please put the “Learning Intentions” … into Tab 2 - Information», the module-menu overflow line every template carries). The phrase test reads the words after such a cue (lead_cue_pattern, on the folded text), so a template line keeps out of the page whether or not its cue is typed. The overflow line itself is template text, never the writer's note: it is listed in phrases. Env PLACEHOLDERCUE_OFF tests the folded text with its cue, as typed.",
 			"note": "OMIT a writer instruction that is verbatim WT TEMPLATE-PLACEHOLDER text the writer never replaced. These are the template's default prompts ('Insert brief introductory text.' / 'Insert appropriate introductory video to pique student interest [max. 3 minutes].' / 'Start with a whakatauki' in [MODULE INTRODUCTION]; 'In this section outline any connections…' in [Connections]; 'Outline any relevant information relating to assessment…'; and the per-lesson [Lesson Overview] prompt 'Depending on the size and complexity of your module, it may or may not be relevant for you to add additional Learning Intentions and Success Criteria…'). Leaving them means the writer supplied NO content, so the human OMITS them entirely — they are NOT surfaced as a CS note. The Lesson Overview prompt is stored as the SHARED PREFIX 'depending on the size and complexity of your' because the Fundamentals subjects (HPFUN*/XFUN01) carry a variant ('…your FUNDAMENTAL, …frame THE LEARNING') of the standard ('…your MODULE, …frame EACH LESSON'); the prefix covers both. The #redFlag emitter (kind 'cs' only) folds the note text (Utils.Fold: lowercase, accents stripped, dashes→hyphen, whitespace collapsed) and, when match=='prefix', drops it if the folded text EQUALS or STARTS WITH any phrase (so the '[max. 3 minutes].' tail and trailing whitespace variants match); no red-flag is counted. These phrases are template boilerplate, never a unique writer note, and the human build never keeps them. Diagnostics (kind 'diagnostic': 'Empty [tag]…', missing URL) are never omitted. Env PLACEHOLDER_OFF surfaces every placeholder as a CS note."
 		},
@@ -180,6 +187,12 @@
 				"enabled": true,
 				"env": "TAGNOTEDROP_OFF",
 				"pattern": "Writers Note:\\s*\\[hoverbubble\\]"
+			},
+			"drop_journal_mark_notes": {
+				"_doc": "A NOTE WHOSE ONLY WORDS ARE THE JOURNAL MARK GOES. Writers type a bare «[journal]» after an activity's number, beside its heading or before its first line to say the task is done in the learner's journal (TEDC402, PWY1006, MXEX105); no published page prints it, and PageForge printed it as the red note «Writers Note: [journal]». Only a note that holds nothing but the mark is dropped; a note with other words after it stays. Env JOURNALNOTEDROP_OFF.",
+				"enabled": true,
+				"env": "JOURNALNOTEDROP_OFF",
+				"pattern": "Writers Note:\\s*\\[\\s*journal\\s*\\]"
 			},
 			"coalesce_enabled": true,
 			"menu_relocate_enabled": true,
@@ -540,6 +553,15 @@
 		},
 		"dual_language": {
 			"enabled": true,
+			"soft_break_join": {
+				"_doc": "A two-language cell line the writer broke in the middle of a sentence (the line before has at least min_words words and no closing punctuation, the line after is at most max_words_after words, starts in lower case and closes the sentence) is one paragraph: the soft break becomes a space. Off: every soft break starts a new paragraph.",
+				"enabled": true,
+				"env": "REOSOFTJOIN_OFF",
+				"min_words": 3,
+				"max_words_after": 3,
+				"before_end_pattern": "[\\p{L}]$",
+				"after_pattern": "^\\p{Ll}[^\\[\\]]*[.!?]$"
+			},
 			"intro_label_row": {
 				"enabled": true,
 				"env": "INTROLABEL_OFF",
@@ -789,6 +811,20 @@
 				"tags": ["alert", "important"],
 				"title_max_words": 6,
 				"body_pattern": "^\\[\\s*body\\s*\\]",
+				"picture_lead": {
+					"enabled": true,
+					"env": "REOROWALERTPIC_OFF",
+					"lead_pattern": "^\\[\\s*item\\b",
+					"body_in_cell_pattern": "\\[\\s*body\\s*\\]",
+					"drop_text_pattern": "^\\s*(?:writers note:\\s*)?\\[?\\s*layout\\s*:",
+					"head_element": "h3",
+					"pin_heading": false,
+					"_doc_head_element": "Body headings go in one level deeper and the page's heading pass ranks them back (a writer [H3] goes in at h4 and ships at h3, as «Finished!» does); the pair goes in at h3 with no level pin and the heading pass ranks it to h4 on the page, the published alert title's level.",
+					"picture_column": "col-md-4 col-12",
+					"text_column": "col-md-8 col-12",
+					"close_box_pattern": "<div class=\"alert(?: solid)?\">\\s*<h[2-6]\\b[^>]*\\breo>",
+					"_doc": "THE PICTURE-LED FORM. The alert's title row is followed by a row whose two cells open with a picture item («[Item] [ Tiki 1 ] / [IMAGE] / [Layout: Place Tiki image to the left of text …] / [Body] …», TRR304) instead of [Body]: it is the same alert. It renders as the published page has it: the title pair as headings, then a row with the picture in a narrow column and the lines beside it, reo then English; the writer's layout note is followed, not printed. A labelled lesson box closes before it, as the published page closes the activity box before the reminder. Env REOROWALERTPIC_OFF."
+				},
 				"note_split": {
 					"enabled": true,
 					"env": "NESTEDTBL_OFF",
@@ -2759,6 +2795,12 @@
 				"highlighter_closer_pattern": "\\b(?:stop|end|close|off)\\s*\\]?\\s*$",
 				"_doc_closer": "THE OPENER / CLOSER PAIR: «for [word highlight] young children [word highlight stop] at the library» — the words between the two tags are the marked words (the opener finds no ✅ or emphasised word, so it remembers where its words begin; the closer, matching highlighter_closer_pattern, marks everything from there). Both tags join the sentence.",
 				"env_highlighter": "HILITEREJOIN_OFF",
+				"highlighter_named": {
+					"_doc": "A HIGHLIGHTER REQUEST THAT NAMES ITS WORDS IS THE SAME REQUEST. «*The river splashed* [word highlighter, both splash] ***splash, splash*** *against the rocks.*»: the writer adds after a comma which words the highlight covers. The request did not match highlighter_pattern, so the sentence broke at it and the marked words started a paragraph of their own; it now joins the sentence and marks the emphasised run after it, as the plain request does. Env HILITENAMED_OFF.",
+					"enabled": true,
+					"env": "HILITENAMED_OFF",
+					"pattern": "^\\[\\s*(?:word|letter|phrase)s?\\s*highlight(?:er|ing)?\\s*,\\s*[^\\[\\]]{1,40}?\\s*\\]?$"
+				},
 				"_doc_highlighter": "THE HIGHLIGHTER TAG INSIDE A SENTENCE REJOINS IT TOO. The «[word highlighter]» / «[letter highlighter]» / «[phrase highlighter]» spellings (a colour word after them allowed) are the word-select widget's own tag names, so they were left to the scanner — which took the in-sentence tag for a widget and cut the sentence («These words are called ✅homophones [Word highlighter]. Watch …», «*The* [word highlighter] ***excited*** *dog …»). They join the rejoin through highlighter_pattern, on their own toggle: env HILITEREJOIN_OFF restores the cut (and, having nothing to mark, the highlighter_span block below does nothing).",
 				"highlighter_span": {
 					"_doc": "THE HIGHLIGHTED WORD IS MARKED, THE WAY THE KB MARKS IT. At a rejoined highlighter request the marked word is the writer's own: the yellow-highlighted word right before the tag (the extractor's ✅ glyph — «✅homophones [Word highlighter]») or, failing that, the emphasised run right after it («[word highlighter] ***excited***»); nothing is guessed, and a request with neither only rejoins. The form follows the module's family (forms, first module_pattern that matches): in the WJFUN series the designer's static span — `span.highlight` with an inline background colour, #00ffff unless the writer names a colour in the tag («[word highlighter yellow]»), the named colour as given; everywhere else the interactive form — `span.highlightBtn colour=\"primary-N\"` (N cycling 1 → 3 through the paragraph's marked words) inside a `div.wordHighlighter` wrapper around the paragraph. The marked word travels from the rejoin pass to the renderer as a private-use sentinel pair (the same mechanism as the hover definition), so the writer's own bold / italics inside it are kept. Env HILITESPAN_OFF leaves the rejoined sentence unmarked.",
@@ -3628,6 +3670,14 @@
 				"exclude_code_prefixes": ["OSGM"],
 				"exclude_code_prefixes_note": "The one series whose human pages close the box at the note's closer and set the next paragraph and its widget free (measured over the 23 pool modules that type the closer: the other seven series that change gain)."
 			},
+			"before_heading": {
+				"_doc": "A CLOSED SUPERVISOR NOTE BEFORE THE SECTION HEADING BELONGS TO THE ACTIVITY AFTER IT. A writer types «[Supervisor note] … / [end supervisor note]» at the top of a page, then the section heading «[H1] Consonant blend 'spr'», then «[Activity 2A]»; the published page shows the heading first and the note as the top panel of activity 2A. The note's lines move to just after the opener, where the supervisor-note rule nests them. Only a closed note, one heading from heading_tags, then a numbered activity opener. Env SUPBEFOREHEAD_OFF.",
+				"enabled": true,
+				"env": "SUPBEFOREHEAD_OFF",
+				"closer_pattern": "supervisor",
+				"max_note_items": 12,
+				"heading_tags": ["h1", "h2"]
+			},
 			"scan_within_activity": {
 				"enabled": true,
 				"_note": "The writer also places the note MID-activity ([Activity][body][supervisor note][video][end activity]); the human STILL hoists it into the box panel as the FIRST child (as in BLL225-2.0 2E). Some human super-content boxes have no WT note at all (human-added/duplicated notes) — editorial, not generated. The opener lookahead scans forward to the activity's natural boundary (mirroring container_auto_close.activity_close_before semantics: section heading after content / next activity / any auto-close directive or tag / closer / section marker), skipping bundle-consumed members (a note after an embedded interactive still belongs to the box). The found note is consumed IN PLACE (loop index unchanged — the content between opener and note must render); the main loop skips it on arrival via its consumedBy mark. Env SUPSCAN_OFF uses the immediate-only lookahead; SUPNOTE_OFF turns off the whole super-content mechanism."
@@ -3855,7 +3905,14 @@
 			"types_standalone": ["dragAndDrop", "dropDown", "reorder", "typing", "unclassified", "modal", "radioQuiz"],
 			"types_owned": ["dragAndDrop", "typing", "reorder", "modal", "radioQuiz"],
 			"exclude_code_prefixes": ["SSCI", "SSFUN", "SSOG", "ARFUN"],
-			"require_remaining_member": true
+			"require_remaining_member": true,
+			"handed_off_types": {
+				"_doc": "WHILE A TYPE IS HANDED OFF, ITS INSTRUCTION STAYS ON THE PAGE. For the types listed here the instruction folds into the widget only when PageForge builds the widget; while the type is switched off (data/Interactive_Switches.json) the widget is a placeholder and its content goes to the hand-off page, so folding would take the learner's instruction off the lesson page. The published flip-card boxes keep the instruction paragraph in the box above the cards in 464 of 468 boxes. body_tag_lead: the instruction may be typed after a red [Body] tag (ANZH205 «[Activity: flip cards] Activity 3A: Te tiriti transport» / «[Body] Can you use the videos above …»); that sentence is the lead too. Env LEADFREEFLIP_OFF.",
+				"enabled": true,
+				"env": "LEADFREEFLIP_OFF",
+				"body_tag_lead": true,
+				"types": ["flipCard"]
+			}
 		},
 		"empty_box_drop": {
 			"enabled": true,
@@ -4072,6 +4129,15 @@
 			"row_open": "<div class=\"row\">\n<div class=\"col-md-8 col-12 paddingR\">",
 			"between": "</div>\n<div class=\"col-md-4 offset-md-0 col-12 paddingL\">",
 			"row_close": "</div>\n</div>"
+		},
+		"own_line_caption": {
+			"_doc": "A picture from outside the stock libraries (an address that is neither iStock nor another listed stock library) whose own line carries one short line of words (min_words to max_words, none matching reject_pattern: a bracket, or a line ending in a word no caption ends with), with nothing following, is captioned: those words are written as the caption paragraph. Off: the words are a plain paragraph after the picture.",
+			"enabled": true,
+			"env": "IMGCAPCLASS_OFF",
+			"max_words": 20,
+			"min_words": 2,
+			"reject_pattern": "[\\[\\]]|\\b(?:from|of|by|to|in|at|on|for|with|the|a|an|and|or)$",
+			"template": "<p class=\"captionText\">{text}</p>"
 		},
 		"side_by_side": {
 			"_doc": "THE WRITER'S «[2 images next to each other]» IS A LAYOUT, NOT A PICTURE. The science and ConnectED writers ask for a pair or a row of pictures side by side with a bracket of its own — «[2 images next to each other]», «[two images next to each other]», «[3 images with captions next to each other]» — before the pictures' own [image] lines. Read as an image tag it became a placeholder picture named from the request (images/next-to-each-other.jpg) and the real pictures stacked full width; the human build puts them side by side in one row, one column each (div.row > div.col-md-6 col-12 > img + p.captionText). The request emits only a marker; the page post-pass (MediaBuilder.sideBySidePostpass) wraps the next N picture groups — a picture, its file comment, its caption — in row_open / col_open (col width 12 / N) when exactly N follow one another with nothing between them, and otherwise just drops the marker. Env SIDEBYSIDE_OFF (or enabled:false) keeps the old reading.",
@@ -4711,6 +4777,15 @@
 			"unwrap": true,
 			"_unwrap": "true: the released pairs join the column the box stands in (the bilingual activity's own column, as the finished pages place them), without the content table's own row / column wrapper.",
 			"cell_tag_pattern": "\\[\\s*(?:h[1-6]|body|body text)\\s*\\]"
+		},
+		"cell_lead_release": {
+			"_doc": "THE TITLE AND INSTRUCTION TYPED IN THE WIDGET'S OWN TABLE CELL ARE PAGE TEXT. A writer types a widget's tag, the activity's number and title, and its [Body] instruction in the first cell of the table that holds the widget's content («[Multichoice [autocheck]] 3F: Attendance patterns» / «[Body] Check out these attendance patterns and answer the questions that follow:» / the questions). The published page shows the title as the activity's heading and the instruction as its first paragraph, and only the rest is the widget; the capture took the whole cell into the hand-off box. When the cell's first line is the widget's own tag followed by an activity number and title (title_pattern), the title renders as the heading and the [Body] line straight after it as a paragraph, before the box, and both leave the box. Env CELLLEADREL_OFF.",
+			"enabled": true,
+			"env": "CELLLEADREL_OFF",
+			"title_pattern": "^\\s*\\d{1,2}[A-Z]\\s*:?\\s*(\\S.{0,120})$",
+			"line_separator": "\\s\\/\\s|\\n",
+			"body_pattern": "^\\s*\\[\\s*body\\s*\\]\\s*",
+			"heading_form": "<h3>{text}</h3>"
 		},
 		"lead_body_release": {
 			"_doc": "THE WIDGET'S LEAD INSTRUCTION IS PAGE TEXT. The writer opens a quiz, drag or typing activity with its tag, then a «[Body]» line telling the learner what to do («[drag and drop] / [Body] Drag the words into the right order. / <the table>»), then the widget's data. When the widget is not built, the hand-off box captured that line with the data and the learner saw only the collapsed box. The human build shows the lead line as the activity's text above the widget (the leading [Body] lines: 538 shown outside the widget against 61 inside it; about 0.95 in the types listed). The box renderer releases every [Body] member that stands before the bundle's first table and before a second non-body tag, as page text just before the box, when the box keeps other content; black lines (often the widget's own questions) stay in the box, and the hand-off file keeps the whole capture. Only bundles whose every type is listed (container widgets — accordion, tabs, modal, click-drop, carousel — keep their panel bodies). Env BOXLEADBODY_OFF (or enabled:false) keeps every captured line in the box.",
@@ -5980,6 +6055,13 @@
 			"rich": {
 				"enabled": true,
 				"plain_cell_bubbles": true,
+				"plain_cell_front_back": {
+					"_doc": "A plain-cell bubble grid whose rows are labelled in their first cell (front, back) and whose columns are the speakers is read column by column: one bubble per speaker, its first labelled row's text and then the later rows' text as the bubble's following lines. Off: the cells are read row by row.",
+					"enabled": true,
+					"env": "SBFRONTBACK_OFF",
+					"row_label_pattern": "^(front|back)$",
+					"min_rows": 2
+				},
 				"soft_break_paragraphs": {
 					"enabled": true,
 					"env": "SBSOFTBR_OFF",
@@ -11042,7 +11124,12 @@
 			"enabled": true,
 			"env": "HDGINSTRTAIL_OFF",
 			"min_title_words": 2,
-			"pattern": "\\s[–—-]\\s+((?:drag|drop|click|match|select|choose|hover|tick|press)\\b.*)$"
+			"pattern": "\\s[–—-]\\s+((?:drag|drop|click|match|select|choose|hover|tick|press)\\b.*)$",
+			"in_box": {
+				"_doc": "The same title line opening an activity box: the words before the dash are the box's h3 title and the instruction is the writer's note under it; the whole line was read as a sentence and the box got a «no title» note. Env IQDASHLEAD_OFF.",
+				"enabled": true,
+				"env": "IQDASHLEAD_OFF"
+			}
 		},
 		"body_line_video": {
 			"_doc": "A BARE VIDEO ADDRESS TYPED IN A LEARNER'S LINE IS THE EMBEDDED VIDEO. A writer types «[body] Here are some tips for organising a dedicated space to do your work. https://www.youtube.com/watch?v=…» (OSOH401) or a line of two bare addresses (TWHK903); the address became a link to itself, where the published page shows the sentence and the video player under it. A paragraph holding bare YouTube addresses (the link's words are the address itself) keeps its other words as the paragraph and a player follows for each address. A titled link (words that are not the address) stays a link. Env BODYLINEVID_OFF.",
@@ -12659,7 +12746,13 @@
 				"env": "BOXLEADLIST_OFF",
 				"box_open_pattern": "<div class=\"(?:alert|activity)\\b",
 				"pair_pattern": "\\s[=→]\\s",
-				"lead_skip_pattern": "^(?:tick|circle|select|choose|underline|highlight)\\b"
+				"lead_skip_pattern": "^(?:tick|circle|select|choose|underline|highlight)\\b",
+				"tick_lines": {
+					"_doc": "A LINE OPENING WITH A TICK IS THE TICK LIST'S. Lines the writer starts with a tick (✔ or ✓) are left for the tick-line list, which makes every one of them a list item and drops the ticks, as the published pages do; without this the box list took the short ones first, kept their ticks and left a longer last line out of the list. Env BOXLEADTICK_OFF.",
+					"enabled": true,
+					"env": "BOXLEADTICK_OFF",
+					"pattern": "^\\s*(?:<[^>]+>\\s*)*[\\u2714\\u2713]"
+				}
 			},
 			"_doc": "Short lines typed one per paragraph after a lead-in ending in a colon are a list: the published pages make a bulleted list of them in 22 of 30 places with three or more lines (15 of 17 with four or more), across some twenty modules. Env LEADLINELIST_OFF keeps them paragraphs."
 		},
@@ -13078,8 +13171,10 @@
 			"intro_heading_after_end": {
 				"enabled": true,
 				"env": "INTROH1PAGE_OFF",
-				"pattern": "^\\[?\\s*module introduction\\s*\\]?\\s*:?$",
-				"_doc": "A HEADING TAG WHOSE TEXT IS «[MODULE INTRODUCTION]», TYPED AFTER AN [END PAGE], STAYS ON THE OVERVIEW. The writer opens the module introduction as «[H1] [MODULE INTRODUCTION]» (a heading tag, the words in black after it) and closes the overview page just before it; the published module keeps that block on its overview page, the same as it does for the bare [MODULE INTRODUCTION] tag, so the page break is disregarded and the block continues the overview. Env INTROH1PAGE_OFF restores the page of its own."
+				"drop_heading": true,
+				"_doc_drop_heading": "The heading tag whose only words are the bracketed [MODULE INTRODUCTION] is a marker, not a heading: it is not printed (the published module opens the introduction with its text, no heading over it). Rides with the rule and its switch.",
+				"pattern": "^\\[\\s*module introduction\\s*\\]\\s*:?$",
+				"_doc": "A HEADING TAG WHOSE TEXT IS «[MODULE INTRODUCTION]», TYPED AFTER AN [END PAGE], STAYS ON THE OVERVIEW. The writer opens the module introduction as «[H1] [MODULE INTRODUCTION]» (a heading tag, the bracketed tag typed in black after it) and closes the overview page just before it; the published module keeps that block on its overview page, the same as it does for the bare [MODULE INTRODUCTION] tag, so the page break is disregarded and the block continues the overview. The square brackets are required: a heading whose words are a real title, «[H1] Module Introduction» with no brackets, is the writer's own page heading and keeps its page of its own (the published module starts a page there). Env INTROH1PAGE_OFF restores the page of its own."
 			},
 			"intro_page_label": {
 				"enabled": true,

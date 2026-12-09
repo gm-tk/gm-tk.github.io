@@ -1,4 +1,17 @@
 {
+	"link_replacement_address": {
+		"_doc": "THE WRITER'S RED REPLACEMENT ADDRESS IS THE ONE TO USE. A writer links a standard's number and types, in red straight after it, the address to use instead: «Unit Standard US27106 [link to 27106.pdf] [URL: https://…/28090.pdf] (Version 4)» (CEDW501, CEDO502); the published pages link to the red address in every such place. The link whose words end right before the red span takes the red address; the request is dropped and any other words in the red span stay as plain words. Env LINKREPLACE_OFF.",
+		"enabled": true,
+		"env": "LINKREPLACE_OFF",
+		"request_pattern": "\\[\\s*URL\\s*:\\s*(https?:\\/\\/[^\\s\\]]+)\\s*\\]?"
+	},
+	"media_item_link_request": {
+		"_doc": "THE WORDS BEFORE A REQUEST FOR A MEDIA LIST ITEM'S LINK ARE THE LINK. A writer types «a website [insert item 19 – hyperlink] – great for finding …» (the request red, after the words); the published page links «a website» to the address on row 19 of the module's Media List. The words from the start of the paragraph to the request become a link to that row's address and the request is dropped. Only a paragraph with no link of its own, words before the request (max_words at most), and a numbered row with a web address. Env MLITEMLINK_OFF.",
+		"enabled": true,
+		"env": "MLITEMLINK_OFF",
+		"request_pattern": "^\\[\\s*insert\\s+item\\s+(\\d+)\\s*[-–—]?\\s*(?:hyper)?link\\s*[\\]}]\\s*$",
+		"max_words": 12
+	},
 	"nested_tables": {
 		"_doc": "A TABLE TYPED INSIDE A TABLE CELL NEVER ENDS ITS OUTER TABLE. Word stores a table a writer puts in a cell (an activity's own word table inside a lesson table) inside the outer table's cell. The outer table is read to its own close (a table's settings element, <w:tblPr>, is no nesting level), each row and cell by depth, and every inner table leaves its cell as a table of its own, placed after the row that holds it; the outer table's later rows follow as the same table's continuation. Before, the outer table ended at the inner table's close and its later rows (a closing alert, «Finished!», «What have I learned?») were read as loose paragraphs, English cell then te reo cell.",
 		"enabled": true,
@@ -563,7 +576,13 @@
 			"enabled": true,
 			"env": "JOURNALACTTABLE_OFF",
 			"series_prefixes": ["PWY"],
-			"opener_pattern": "^\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*learning journal\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*(\\d{1,2}[A-Z])\\s*[:.\\-–]?\\s*(.+)$"
+			"opener_pattern": "^\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*learning journal\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*(\\d{1,2}[A-Z])\\s*[:.\\-–]?\\s*(.+)$",
+			"bare_tag": {
+				"_doc": "The same box typed with the bare «[journal]» tag, its number written with or without the word «Activity» («[journal] 2B: Your personal details», «[journal] Activity 2C: Whanaungatanga»). Off: the tag is a writer's note and the number and title a plain line.",
+				"enabled": true,
+				"env": "JOURNALBARE_OFF",
+				"opener_pattern": "^\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*journal\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*(?:activity\\s+)?(\\d{1,2}[A-Z])\\s*[:.\\-–]?\\s*(.+)$"
+			}
 		},
 		"hover_layout_table": {
 			"_doc": "A one-row layout table of lesson text (a heading first) whose only widget tags are inline hover definitions is lesson text, not a widget. Env HOVERTABLE_OFF.",
@@ -626,7 +645,12 @@
 		"bold_italic": {
 			"_doc": "A run that is both bold and italic is marked with both, so the page keeps both. Env BOLDITALIC_OFF.",
 			"enabled": true,
-			"env": "BOLDITALIC_OFF"
+			"env": "BOLDITALIC_OFF",
+			"spaced_next": {
+				"_doc": "A BOLD-ITALIC WORD BEFORE AN ITALIC ONE, A SPACE BETWEEN THEM, KEEPS BOTH. «Subitise » (bold and italic) followed by «might be a new word …» (italic) was marked bold only, because a styled run beside it could run its markers together; a space at the edge between the two runs keeps the markers apart («***Subitise*** *might …*»), so the word keeps its italics. Env BOLDITALICSPACE_OFF.",
+				"enabled": true,
+				"env": "BOLDITALICSPACE_OFF"
+			}
 		},
 		"bold": "**",
 		"italic": "*",
@@ -686,6 +710,11 @@
 			"before_instruction": true,
 			"url_pattern": "https?://|www\\.",
 			"word_edges": true,
+			"whole_list_item_bold": {
+				"_doc": "A LIST ITEM UNDERLINED WHOLE IS A BOLD GROUP HEADING. A writer underlines a whole bullet to head the bullets after it («• Care and respect» over its points); a whole underlined line otherwise stays plain, and published pages make such a bullet bold. The underlined words of a list paragraph with no other black words turn bold. Env ULLISTBOLD_OFF.",
+				"enabled": true,
+				"env": "ULLISTBOLD_OFF"
+			},
 			"_doc_word_edges": "An underlined PHRASE (its text holds a space) that starts or ends inside a word is the writer's selection slip («the d__ecimal number system__», «T__he base-10 …__») and takes the rest of that word; an underline inside one word (phonics letters «du__ck__s», a digit of a number) has no space and stays exactly as typed.",
 			"_doc_authoring_marks": "Two underlines are the writer's authoring marks, not emphasis, and stay plain: a phrase whose next non-blank piece is a red writer instruction (before_instruction — `__techniques__ [definition: …]`, `__open question__ [roll-over definition: …]`: the underline shows which words the hover or link acts on, and the hover builder needs those words untouched), and any underline in a paragraph whose black text carries a raw address (url_pattern — `[Recording link] https://… __Please clip at:__`, a typed link label)."
 		},

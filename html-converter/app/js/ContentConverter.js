@@ -3009,6 +3009,40 @@ class ContentConverter {
 			}
 		}
 
+		// A CLOSED SUPERVISOR NOTE BEFORE THE SECTION HEADING BELONGS TO THE ACTIVITY AFTER IT: «[Supervisor note] … /
+		// [end supervisor note] / [H1] Consonant blend 'spr' / [Activity 2A] …» — the heading comes first and the note is the
+		// top panel of activity 2A, so the note's lines move to just after the opener, where the rule below nests them.
+		// Data activity_wrapper.super_content.before_heading; env SUPBEFOREHEAD_OFF.
+		{
+			const bh = tpl.activity_wrapper.super_content?.before_heading;
+			if (bh && bh.enabled !== false && !(typeof process !== "undefined" && process.env && (process.env[bh.env ?? "SUPBEFOREHEAD_OFF"] || process.env.SUPNOTE_OFF))) {
+				const blank = (x) => x && x.type === "black" && !(x.text ?? "").trim();
+				const next = (k) => { while (k < bodyItems.length && blank(bodyItems[k])) k++; return k; };
+				for (let a = 0; a < bodyItems.length; a++) {
+					const it0 = bodyItems[a];
+					if (it0.type !== "tag" || it0.consumedBy !== undefined || it0.parse?.primary?.tag !== "supervisor note") continue;
+					let b = -1;
+					for (let k = a + 1; k < Math.min(bodyItems.length, a + 1 + (bh.max_note_items ?? 12)); k++) {
+						const x = bodyItems[k];
+						if (x.type !== "tag") continue;
+						if (x.parse?.primary?.directive === "CONTAINER_CLOSE" && new RegExp(bh.closer_pattern ?? "supervisor", "i").test(x.parse.primary.tag ?? "")) b = k;
+						break;
+					}
+					if (b < 0) continue;
+					const h = next(b + 1), hp = bodyItems[h]?.parse?.primary;
+					if (bodyItems[h]?.type !== "tag" || !(bh.heading_tags ?? []).includes(hp?.tag)) continue;
+					const o = next(h + 1), op = bodyItems[o]?.parse;
+					if (bodyItems[o]?.type !== "tag" || op?.primary?.tag !== "activity"
+						|| op.primary.directive !== "CONTAINER_OPEN" || !op.numbers?.[0]) continue;
+					const note = bodyItems.splice(a, b - a + 1);
+					const at = o - note.length + 1;
+					bodyItems.splice(at, 0, ...note);
+					run.AddNote("info", "ContentConverter", `Page ${page.lessonLabel}: supervisor note typed before its section heading moved into activity ${op.numbers[0].toUpperCase()}.`);
+					a = at + note.length;
+				}
+			}
+		}
+
 		// WITHIN-ACTIVITY SUPERVISOR-NOTE SCAN, shared by the two different ways an activity box
 		// can be opened (the ordinary CONTAINER_OPEN opener tag, and the case where an activity
 		// is owned by a bundled interactive widget instead). Starting from item index `from`, this walks
@@ -3779,7 +3813,17 @@ class ContentConverter {
 							if (!text) return;
 							if (!titleDone) {
 								const nl = text.search(/\n/);
-								const title = (nl >= 0 ? text.slice(0, nl) : text).replace(/\*/g, "").trim();
+								let title = (nl >= 0 ? text.slice(0, nl) : text).replace(/\*/g, "").trim();
+								// a widget instruction after a dash on the title line is the writer's note, not the title
+								// (body_region.heading_instruction_tail.in_box; env IQDASHLEAD_OFF)
+								let _boxInstr = null;
+								{
+									const _hit = tpl.body_region?.heading_instruction_tail, _ib = _hit?.in_box;
+									if (_hit && _hit.pattern && _ib && _ib.enabled !== false && !(typeof process !== "undefined" && process.env && (process.env[_ib.env || "IQDASHLEAD_OFF"] || process.env[_hit.env || "HDGINSTRTAIL_OFF"]))) {
+										const _hm = new RegExp(_hit.pattern, "iu").exec(title);
+										if (_hm && _hm.index > 0 && title.slice(0, _hm.index).trim().split(/\s+/).length >= (_hit.min_title_words ?? 2)) { _boxInstr = _hm[1].trim(); title = title.slice(0, _hm.index).trim(); }
+									}
+								}
 								const rest = nl >= 0 ? text.slice(nl + 1).trim() : "";
 								// A WHOLE SENTENCE IS NOT THE BOX'S TITLE: it stays the box's first paragraph and the box carries
 								// the flag that asks for one. Data activity_wrapper.sentence_lead; env SENTLEAD_OFF.
@@ -3801,6 +3845,7 @@ class ContentConverter {
 									return;
 								}
 								if (title) { emit(`<h3>${ListsAndRuns.inlineMarkup(title)}</h3>`); titleDone = true; actProse = true; }
+								if (title && _boxInstr) emit(NotesAndComments.redFlag(_boxInstr, run, "todo"));
 								if (rest) leadBuf.push(rest);
 							} else {
 								leadBuf.push(text);
@@ -3999,7 +4044,12 @@ class ContentConverter {
 						// Data: activity_wrapper.lead_free_after_tag   Env: LEADFREE_OFF
 						{
 							const _lfCfg = tpl.activity_wrapper.lead_free_after_tag;
-							const _lfList = bundle.activityOwner ? (_lfCfg?.types_owned ?? []) : (_lfCfg?.types_standalone ?? []);
+							const _lfList = (bundle.activityOwner ? (_lfCfg?.types_owned ?? []) : (_lfCfg?.types_standalone ?? [])).slice();
+							// a listed type that is handed off keeps its instruction on the page (lead_free_after_tag.handed_off_types; env LEADFREEFLIP_OFF)
+							const _lfHo = _lfCfg?.handed_off_types;
+							if (_lfHo && _lfHo.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_lfHo.env ?? "LEADFREEFLIP_OFF"])
+								&& (_lfHo.types ?? []).includes(bundle.type) && !InteractiveBuilder.TypeIsOn(bundle.type)) _lfList.push(bundle.type);
+							const _lfHoOn = _lfList.includes(bundle.type) && !!_lfHo && (_lfHo.types ?? []).includes(bundle.type) && !InteractiveBuilder.TypeIsOn(bundle.type);
 							const _lfCode = String(run?.moduleCode ?? "").toUpperCase();
 							const _lfOn = !!_lfCfg && _lfCfg.enabled !== false && !!actOwner && !reoMode && !mtkMode
 								&& !(typeof process !== "undefined" && process.env && process.env[_lfCfg.env || "LEADFREE_OFF"])
@@ -4014,7 +4064,17 @@ class ContentConverter {
 								const m0 = mi[start];
 								const _lfUrl = (t) => /^\s*(?:\[?\s*link\b|https?:\/\/|www\.)/i.test(String(t || ""));
 								const rest = mi.slice(start + 1);
-								if (m0 && m0.type === "black" && String(m0.text ?? "").trim()
+								// for a handed-off type, an instruction the writer typed after a red [Body] tag is the lead too (handed_off_types.body_tag_lead)
+								const _lfBodyTag = _lfHoOn && _lfHo.body_tag_lead !== false && !!m0 && m0.type === "tag" && m0.parse?.primary?.tag === "body"
+									&& !(m0.parse?.tags ?? []).some((t) => t.tag !== "body") && !!String(m0.blackAfter ?? "").trim()
+									&& !_lfUrl(m0.blackAfter) && String(m0.blackAfter).trim().split(/\s+/).length >= (_lfCfg.min_words ?? 2) && rest.length > 0;
+								if (_lfBodyTag) {
+									emit(...actDeBold(ListsAndRuns.renderBlackText(String(m0.blackAfter).trim(), run)));
+									m0.consumedBy = "lead-free"; m0._leadFree = true; bundle.memberItems = mi.filter((m) => m !== m0);
+									actProse = true;
+									run.AddNote("info", "ContentConverter",
+										`Page ${page.lessonLabel}: the [Body] instruction after [${it.text}] stays on the page while the ${bundle.type} type is handed off (lead_free_after_tag.handed_off_types).`);
+								} else if (m0 && m0.type === "black" && String(m0.text ?? "").trim()
 									&& (_lfCfg.require_remaining_member === false || rest.some((m) => m && m.type !== "black"))) {
 									const _paras = String(m0.text).split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
 									const _first = _paras[0] ?? "";
@@ -6915,7 +6975,10 @@ class ContentConverter {
 		const stop = new RegExp(c.end_pattern), skip = new RegExp(c.skip_pattern);
 		// in a box a line holding « = » is a pair of words (a word and its meaning), which the published pages keep as lines of one paragraph
 		const pairRe = boxOnly && bo.pair_pattern ? new RegExp(bo.pair_pattern) : null;
-		const item = (inner) => { const t = bare(inner); const w = t.split(/\s+/).filter(Boolean).length; return w >= 1 && w <= c.max_words && !stop.test(t) && !skip.test(inner) && !(pairRe && pairRe.test(t)); };
+		// a line opening with a tick is left for the tick-line list (lead_lines_list.box_only.tick_lines; env BOXLEADTICK_OFF)
+		const tl = boxOnly ? bo.tick_lines : null;
+		const tickRe = tl && tl.enabled !== false && !envOn(tl.env ?? "BOXLEADTICK_OFF") ? new RegExp(tl.pattern) : null;
+		const item = (inner) => { const t = bare(inner); const w = t.split(/\s+/).filter(Boolean).length; return w >= 1 && w <= c.max_words && !stop.test(t) && !skip.test(inner) && !(pairRe && pairRe.test(t)) && !(tickRe && tickRe.test(inner)); };
 		const re = /(<p>(?:(?!<\/p>)[\s\S])*:(?:\s*<\/(?:b|i|u)>)*\s*<\/p>)((?:\s*<p>(?:(?!<\/p>)[\s\S])*<\/p>)+)/g;
 		return html.replace(re, (all, lead, rest, offset) => {
 			if (boxOnly && !insideBox(offset)) return all;
@@ -17054,6 +17117,9 @@ ${nx.blackAfter ?? ""}`;
 			}
 		}
 		const tailRel = new Set([...midRel, ...tailOnly]);
+		// THE TITLE AND [BODY] LINE TYPED IN THE WIDGET'S OWN TABLE CELL render before the box and leave the cell
+		// (interactive_placeholder.cell_lead_release; env CELLLEADREL_OFF)
+		const cellLead = this.#cellLeadRelease(bundle, tpl, run, opts);
 		// A writer instruction EMBEDDED inside the interactive is moved to JUST BEFORE the
 		// placeholder box: notesBefore prepends the bundle's instructions at the return point
 		// instead of nesting them inside the dashed placeholder box itself.
@@ -17194,7 +17260,7 @@ ${nx.blackAfter ?? ""}`;
 			if (released.has(m) && !released.keepInBox) continue;   // the lead instruction renders before the box (a whole-released box keeps its prose for the hand-off)
 			if (tailRel.has(m)) continue;   // the writer's text after the widget renders after the box
 			if (reoTables.before.includes(m) || reoTables.after.includes(m)) continue;   // a bilingual content table renders outside the box
-			if (m.type === "table") { flushText(); lastBlk = null; parts.push(TablesAndGrids.contentTable(ak ? this.#answerKeyTable(m.block, ak) : m.block, run, true, this.#norm)); continue; }
+			if (m.type === "table") { const blk = cellLead?.member === m ? cellLead.block : m.block; flushText(); lastBlk = null; parts.push(TablesAndGrids.contentTable(ak ? this.#answerKeyTable(blk, ak) : blk, run, true, this.#norm)); continue; }
 			let text = m.type === "black" ? m.text : (String(m.blackAfter ?? "").trim() ? m.blackAfter : embeddedText(m));   // the bracket-line words of an element member
 			if (ak) {
 				text = this.#answerKeyText(m, text, ak);
@@ -17220,7 +17286,7 @@ ${nx.blackAfter ?? ""}`;
 		const relHtml = (m) => m._leadHeadingLevel
 			? `<h${m._leadHeadingLevel}>${ListsAndRuns.inlineMarkup(String(m.blackAfter ?? "").replace(/\*+/g, "").trim(), m.block?.links ?? [], false)}</h${m._leadHeadingLevel}>`
 			: ListsAndRuns.renderBlackText(String(m.type === "black" ? (m.text ?? "") : (m.blackAfter ?? "")).trim(), run, m.block?.links ?? []).join("\n");
-		const releasedHtml = [reoHtml(reoTables.before), [...released].map(relHtml).join("\n")]
+		const releasedHtml = [cellLead?.html ?? "", reoHtml(reoTables.before), [...released].map(relHtml).join("\n")]
 			.filter(Boolean).join("\n");
 		// an activity-owned box hands the released tail to its caller, which ships it after the activity box closes
 		// (tail_body_release.owned_after_box; env BOXTAILAFTER_OFF)
@@ -17475,6 +17541,45 @@ ${nx.blackAfter ?? ""}`;
 	 * @param {Object} tpl - EmitTemplates.interactive_placeholder
 	 * @returns {Set<Object>} the released member items (empty when the rule does not apply)
 	 */
+	/**
+	 * The title and [Body] line a writer typed in the first cell of the widget's own table, after the widget's tag
+	 * («[Multichoice [autocheck]] 3F: Attendance patterns» / «[Body] Check out these …»): rendered as the heading and the
+	 * paragraph before the box, and the cell kept without them. Null when the rule is off or the cell has no such lead.
+	 * Data interactive_placeholder.cell_lead_release; env CELLLEADREL_OFF.
+	 * @returns {{member: Object, block: Object, html: string}|null}
+	 */
+	static #cellLeadRelease(bundle, tpl, run, opts) {
+		const cfg = tpl?.cell_lead_release;
+		if (!cfg || cfg.enabled === false) return null;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "CELLLEADREL_OFF"]) return null;
+		// only inside an activity box: the published page's heading and paragraph are the box's own lines
+		if (cfg.activity_only !== false && !opts?.tailOut) return null;
+		const m = (bundle.memberItems ?? []).find((x) => x?.type === "table");
+		if (!m || (bundle.memberItems ?? []).indexOf(m) !== 0 && (bundle.memberItems ?? []).slice(0, (bundle.memberItems ?? []).indexOf(m)).some((x) => this.#bundleItemHasText(x))) return null;
+		const rows = m.block?.rows;
+		if (!Array.isArray(rows) || !Array.isArray(rows[0]) || rows[0].length < 1) return null;
+		const c0 = rows[0][0];
+		const raw = String(typeof c0 === "string" ? c0 : (c0?.text ?? ""));
+		const lines = raw.split(new RegExp(cfg.line_separator ?? "\\s\\/\\s|\\n"));
+		const lead = /^\s*\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}\s*(.*)$/u.exec(lines[0] ?? "");
+		if (!lead || this.#norm.Parse(lead[1]).primary?.directive !== "INTERACTIVE") return null;
+		const t = new RegExp(cfg.title_pattern).exec(lead[2].replace(/\*+/g, "").trim());
+		if (!t) return null;
+		const out = [Utils.FillTemplate(cfg.heading_form ?? "<h3>{text}</h3>", { text: Utils.EscapeHtml(t[1].trim()) })];
+		let k = 1;
+		const bodyRe = new RegExp(cfg.body_pattern, "i");
+		const plain = (s) => s.replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "");
+		if (k < lines.length && bodyRe.test(plain(lines[k]).trim())) {
+			const b = plain(lines[k]).trim().replace(bodyRe, "").trim();
+			if (b) out.push(...ListsAndRuns.renderBlackText(b, run, m.block?.links ?? []));
+			k++;
+		}
+		const rest = lines.slice(k).join(" / ");
+		const cell = typeof c0 === "string" ? rest : { ...c0, text: rest };
+		const block = { ...m.block, rows: [[cell, ...rows[0].slice(1)], ...rows.slice(1)] };
+		return { member: m, block, html: out.join("\n") };
+	};
+
 	static #leadBodyRelease(bundle, tpl) {
 		const out = new Set();
 		const cfg = tpl?.lead_body_release;
