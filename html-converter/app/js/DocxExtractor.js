@@ -2020,6 +2020,11 @@ class DocxExtractor {
 		if (!m && bt && bt.enabled !== false && bt.opener_pattern && !(typeof process !== "undefined" && process.env && process.env[bt.env ?? "JOURNALBARE_OFF"])) {
 			m = new RegExp(bt.opener_pattern, "iu").exec(String(segs[0]).trim());
 		}
+		// the same box opened by the dropbox tag (tables.journal_activity_table.dropbox_tag; env in its block)
+		const dx = c.dropbox_tag;
+		if (!m && dx && dx.enabled !== false && dx.opener_pattern && !(typeof process !== "undefined" && process.env && process.env[dx.env ?? "DBXJOURNALTABLE_OFF"])) {
+			m = new RegExp(dx.opener_pattern, "iu").exec(String(segs[0]).trim());
+		}
 		if (!m) return null;
 		const para = (text) => ({ kind: "para", text, links: (b.rowLinks?.[0] ?? []).filter((l) => l && l.text && text.includes(String(l.text))), wtPage: b.wtPage, list: "", listLevel: 0 });
 		const O = "\u{1f534}[RED TEXT] ", X = " [/RED TEXT]\u{1f534}";
@@ -2588,6 +2593,21 @@ class DocxExtractor {
 			if (b.kind !== "para" || typeof b.text !== "string" || !(b.links ?? []).length) continue;
 			const urls = new Set((b.links ?? []).map((l) => key(l?.target ?? l)));
 			b.text = b.text.replace(re, (m, url, offset, whole) => (urls.has(key(url)) && whole.slice(0, offset).trim() && whole.slice(offset + m.length).trim() ? " " : m));
+		}
+		// a red «[external link]» with no address straight after the linked words, the sentence going on in plain words: dropped
+		// (link_echo_tag.bare_tag; env LINKTAGECHO_OFF)
+		const bt = c.bare_tag;
+		if (!bt || bt.enabled === false || (typeof process !== "undefined" && process.env && process.env[bt.env ?? "LINKTAGECHO_OFF"])) return;
+		const bre = new RegExp(bt.tag_pattern, "giu"), minAfter = Number(bt.min_words_after ?? 3);
+		for (const b of blocks) {
+			if (b.kind !== "para" || typeof b.text !== "string" || !(b.links ?? []).length) continue;
+			const texts = (b.links ?? []).map((l) => String(l?.text ?? "").trim()).filter(Boolean);
+			b.text = b.text.replace(bre, (m, offset, whole) => {
+				const before = whole.slice(0, offset).replace(/\s+$/, ""), after = whole.slice(offset + m.length);
+				if (!texts.some((t) => before.endsWith(t))) return m;
+				if (/https?:|www\.|\u{1f534}/iu.test(after) || after.trim().split(/\s+/).filter(Boolean).length < minAfter) return m;
+				return " ";
+			});
 		}
 	};
 

@@ -7299,8 +7299,15 @@ class ContentConverter {
 		const WD = /\s+data-wd="(\d)"/i;
 		// the in-box marker (keep_writer_digit.in_activity): pinned only inside an activity box, dropped elsewhere
 		const WDB = /\s+data-wdb="(\d)"/i;
-		const hasWd = /\sdata-wdb?="\d"/i.test(html);
-		const stripWd = (attrs) => String(attrs ?? "").replace(WD, "").replace(WDB, "");
+		// the in-alert marker (keep_writer_digit.in_alert): pinned only when the innermost callout box round it is an alert
+		const WDA = /\s+data-wda="(\d)"/i;
+		const alertCls = new Set(kwd?.in_alert?.classes ?? ["alert"]);
+		// an unmarked heading already at a listed level directly in an alert box (the box built from a one-cell table) holds it too
+		const kal = kwd?.in_alert;
+		const kalLv = new Set(kal && kal.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[kal.env || "ALERTH5KEEP_OFF"]) ? (kal.digits ?? []) : []);
+		const hasWd = /\sdata-wd[ab]?="\d"/i.test(html);
+		const stripWd = (attrs) => String(attrs ?? "").replace(WD, "").replace(WDB, "").replace(WDA, "");
+		const wdaOf = (attrs) => { const m = String(attrs ?? "").match(WDA); return m ? parseInt(m[1], 10) : null; };
 		const wdOf = (attrs) => { const m = String(attrs ?? "").match(WD); return m ? parseInt(m[1], 10) : null; };
 		const wdbOf = (attrs) => { const m = String(attrs ?? "").match(WDB); return m ? parseInt(m[1], 10) : null; };
 		// the level a pinned digit ships at — keep_writer_digit.pin_levels {"1": 2} (the gold ships a
@@ -7314,7 +7321,7 @@ class ContentConverter {
 		const walk = (onFreeHeadingOpen, onTag) => {
 			let depth = 0;
 			const wstack = [];   // div-depths at which a widget container opened
-			const wkind = [], xstack = [];
+			const wkind = [], xstack = [], xalert = [];
 			let m;
 			tagRe.lastIndex = 0;
 			while ((m = tagRe.exec(html))) {
@@ -7323,7 +7330,7 @@ class ContentConverter {
 				if (tag === "div" || tag === "section") {
 					if (isClose) {
 						if (wstack.length && wstack[wstack.length - 1] === depth) { wstack.pop(); wkind.pop(); }
-						if (xstack.length && xstack[xstack.length - 1] === depth) xstack.pop();
+						if (xstack.length && xstack[xstack.length - 1] === depth) { xstack.pop(); xalert.pop(); }
 						depth--;
 					} else {
 						depth++;
@@ -7332,7 +7339,7 @@ class ContentConverter {
 							wstack.push(depth);
 							wkind.push(cls.some((c) => skip.has(c) && !actCls.has(c)) ? "w" : "act");
 						}
-						if (cls.some((c) => xCls.has(c))) xstack.push(depth);
+						if (cls.some((c) => xCls.has(c))) { xstack.push(depth); xalert.push(cls.some((c) => alertCls.has(c))); }
 					}
 					continue;
 				}
@@ -7340,7 +7347,8 @@ class ContentConverter {
 				const pinnable = kwdOn && !isClose && wdOf(m[3]) !== null && xstack.length === 0 && wkind.every((k) => k === "act");
 				// the in-box marker pins only inside an activity box (no widget, no excluded callout between)
 				const boxPin = !isClose && wdbOf(m[3]) !== null && inside && xstack.length === 0 && wkind.every((k) => k === "act");
-				if (onTag) onTag(m, pinnable, inside, boxPin);
+				const alertPin = !isClose && (wdaOf(m[3]) !== null || kalLv.has(parseInt(m[2].slice(1), 10))) && !inside && xstack.length > 0 && xalert[xalert.length - 1] === true;
+				if (onTag) onTag(m, pinnable, inside, boxPin, alertPin);
 				if (isClose || inside) continue;
 				if (fixedLevelHeading(m[3])) continue;   // a fixed-level heading never joins the pool
 				// a PINNED heading keeps its intermediate level IN the pool: the page's other headings
@@ -7367,14 +7375,15 @@ class ContentConverter {
 		const edits = [];
 		let fixedOpen = false;   // latch: the OPEN fixed-level heading's close tag must be left alone too
 		let pinClose = null;     // latch: the OPEN pinned heading's close tag takes the pinned digit
-		walk(() => {}, (m, pinnable, inside, boxPin) => {
+		walk(() => {}, (m, pinnable, inside, boxPin, alertPin) => {
 			const isClose = m[1] === "/";
 			const lv = parseInt(m[2].toLowerCase()[1], 10);
 			if (!isClose) {
-				const wd0 = wdOf(m[3]), wdb = wdbOf(m[3]); const clean = stripWd(m[3]);
-				const wd = wd0 !== null ? wd0 : (wdb !== null ? wdb : null);   // any marker must leave the tag
+				const wd0 = wdOf(m[3]), wdb = wdbOf(m[3]), wda = wdaOf(m[3]); const clean = stripWd(m[3]);
+				const wd = wd0 !== null ? wd0 : (wdb !== null ? wdb : wda);   // any marker must leave the tag
 				if (pinnable) { const pl = pinLevelOf(wd0); pinClose = pl; edits.push([m.index, m[0].length, `<h${pl}${clean}>`]); return; }
 				if (boxPin) { pinClose = wdb; edits.push([m.index, m[0].length, `<h${wdb}${clean}>`]); return; }
+				if (alertPin && !pinnable) { pinClose = wda ?? lv; edits.push([m.index, m[0].length, `<h${pinClose}${clean}>`]); return; }
 				const put = (l) => edits.push([m.index, m[0].length, `<h${l}${clean}>`]);
 				if (fixedLevelHeading(m[3])) { fixedOpen = true; if (wd !== null) put(lv); return; }
 				if (inside) { if (wd !== null) put(lv); return; }                 // inside a widget — leave it
@@ -11777,10 +11786,23 @@ class ContentConverter {
 			const re = /<(\/?)div\b[^>]*>/g; re.lastIndex = h.index; let d = 0, x;
 			while ((x = re.exec(html)) !== null) { d += x[1] ? -1 : 1; if (d === 0) { spans.push([h.index, x.index + x[0].length]); break; } }
 		}
-		return html.replace(/<p\b[^>]*>\s*<a\b[^>]*href="([^"]*)"[^>]*>((?:(?!<\/a>)[\s\S])*?)<\/a>\s*<\/p>/gi, (m, url, inner, off) => {
+		// the writer's red «[download …]» note just before the file is its download button (file_link_note.download_tag; env DLTAGBUTTON_OFF)
+		const dt = cfg.download_tag;
+		const dtOn = dt && dt.enabled !== false && dt.note_pattern && !(typeof process !== "undefined" && process.env && process.env[dt.env || "DLTAGBUTTON_OFF"]);
+		const dtNote = dtOn ? new RegExp(dt.note_pattern, "i") : null, dtSkip = dtOn && dt.exclude_pattern ? new RegExp(dt.exclude_pattern, "i") : null;
+		return html.replace(/(?:(<p class="cv2-note"[^>]*>([^<]{0,120})<\/p>)(\s*))?<p\b[^>]*>\s*<a\b[^>]*href="([^"]*)"[^>]*>((?:(?!<\/a>)[\s\S])*?)<\/a>\s*<\/p>/gi, (m, noteP, noteText, gap, url, inner, off) => {
+			const linkOff = off + (noteP ? noteP.length + gap.length : 0);
 			const label = inner.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-			if (!href.test(url) || !name.test(label) || spans.some(([a, z]) => off >= a && off < z)) return m;
-			return NotesAndComments.redFlag(Utils.FillTemplate(cfg.todo_text, { label, url }), run, "cs");
+			if (!href.test(url) || !name.test(label) || spans.some(([a, z]) => linkOff >= a && linkOff < z)) return m;
+			const todo = NotesAndComments.redFlag(Utils.FillTemplate(cfg.todo_text, { label, url }), run, "cs");
+			const dm = noteP && dtNote ? dtNote.exec(noteText.trim()) : null;
+			if (dm && !(dtSkip && dtSkip.test(dm[1]))) {
+				const words = dm[1].replace(/\s+/g, " ").trim();
+				// the file name and the note's words are read from the page, already HTML-escaped: they go in as they are
+				const btn = Utils.FillTemplate(dt.form, { file: label, label: words.charAt(0).toUpperCase() + words.slice(1) });
+				return `${btn}\n${todo}`;
+			}
+			return `${noteP ?? ""}${gap ?? ""}${todo}`;
 		});
 	}
 
@@ -12487,7 +12509,69 @@ class ContentConverter {
 	 *  summary whose column goes on to the end-of-module dropbox (skip_if_rest_pattern) is that box's (HIS1006's last page:
 	 *  the gold's `activity dropbox` holds the summary). Data body_region.summary_heading_alert {rules [{pattern, families,
 	 *  level, hint_inside}], exclude_ancestor_pattern, skip_if_rest_pattern, box_open, box_close}; env SUMALERT_OFF. */
+	/** THE BOX THE WRITER ASKED FOR ROUND THE WORDS THAT FOLLOW («[Please put this sample article in a text box]»; data
+	 *  callouts.text_box_display_alert, env TEXTBOXALERT_OFF). The alert built from it carries a marker; it takes the rows after
+	 *  its own, one column each, up to a heading ranked at or above the box's first heading, a row of several columns, or a
+	 *  nested row — the whole article, its sub-headings and pictures, sits in the box as published. */
+	static #textBoxRun(html, run) {
+		const MARK = "<!--pf-textbox-run-->";
+		if (!html || !html.includes(MARK)) return html;
+		const cfg = DataService.Data.EmitTemplates?.callouts?.text_box_display_alert ?? {};
+		const emptyRe = cfg.empty_flag_pattern ? new RegExp(cfg.empty_flag_pattern, "i") : /(?!)/;
+		const ROW = "<div class=\"row\">";
+		const divEnd = (s, from) => { const re = /<(\/?)div\b[^>]*>/gi; re.lastIndex = from; let d = 0, x; while ((x = re.exec(s)) !== null) { d += x[1] ? -1 : 1; if (d === 0) return x.index + x[0].length; } return -1; };
+		let out = html, n = 0, at;
+		while ((at = out.indexOf(MARK)) >= 0) {
+			const alertStart = out.lastIndexOf("<div class=\"alert", at);
+			const rowStart = alertStart < 0 ? -1 : out.lastIndexOf(ROW, alertStart);
+			const alertEnd = alertStart < 0 ? -1 : divEnd(out, alertStart);
+			const rowEnd = rowStart < 0 ? -1 : divEnd(out, rowStart);
+			if (alertEnd < 0 || rowEnd < alertEnd) { out = out.replace(MARK, ""); continue; }
+			// only when the box is the last thing in its row: anything after it would be moved below the taken rows
+			if (!/^(?:\s*<\/div>)*\s*$/.test(out.slice(alertEnd, rowEnd))) { out = out.replace(MARK, ""); continue; }
+			const hm = /<h([1-6])\b/i.exec(out.slice(at, alertEnd));
+			let lead = hm ? +hm[1] : 0;
+			const taken = [];
+			let p = rowEnd, rest = "", stop = false;
+			while (!stop) {
+				const ws = /^\s*/.exec(out.slice(p))[0].length;
+				if (!out.startsWith(ROW, p + ws)) break;
+				const rEnd = divEnd(out, p + ws);
+				if (rEnd < 0) break;
+				const inner = out.slice(p + ws + ROW.length, rEnd - "</div>".length);
+				const cols = this.#calloutBlocksOf(inner);
+				if (cols.length !== 1 || cols[0].name !== "div" || !/\bcol-/.test(cols[0].cls)) break;
+				const col = inner.slice(cols[0].start, cols[0].end);
+				const colOpen = col.slice(0, col.indexOf(">") + 1);
+				const body = col.slice(colOpen.length, col.length - "</div>".length);
+				const bl = this.#calloutBlocksOf(body);
+				let k = 0;
+				for (; k < bl.length; k++) {
+					const b = bl[k], h = /^h([1-6])$/.exec(b.name);
+					if (h && !lead && !taken.length && k === 0) { lead = +h[1]; continue; }
+					if (h && lead && +h[1] <= lead) { stop = true; break; }
+					if (b.name === "div" && /\brow\b/.test(b.cls)) { stop = true; break; }
+				}
+				if (k === 0) break;
+				taken.push(body.slice(0, k < bl.length ? bl[k].start : body.length).trim());
+				if (k < bl.length) rest = `${ROW}\n${colOpen}\n${body.slice(bl[k].start).trim()}\n</div>\n</div>`;
+				p = rEnd;
+			}
+			if (!taken.length) { out = out.replace(MARK, ""); continue; }
+			// the box's own column closes at the third </div> from the box's end
+			let ins = alertEnd;
+			for (let k = 0; k < 3; k++) ins = out.lastIndexOf("</div>", ins - 1);
+			if (ins < 0 || !/^(?:\s*<\/div>){3}\s*$/.test(out.slice(ins, alertEnd))) { out = out.replace(MARK, ""); continue; }
+			const boxHead = out.slice(alertStart, ins).replace(MARK, "").replace(emptyRe, "");
+			out = `${out.slice(0, alertStart)}${boxHead}${taken.join("\n")}\n${out.slice(ins, rowEnd)}${rest ? `\n${rest}` : ""}${out.slice(p)}`;
+			n++;
+		}
+		if (n && run && typeof run.AddNote === "function") run.AddNote("info", "ContentConverter", `${n} text box${n > 1 ? "es" : ""} the writer asked for took the rows after it (callouts.text_box_display_alert).`);
+		return out;
+	}
+
 	static #summaryHeadingAlert(html, run) {
+		html = this.#textBoxRun(html, run);   // TEXTBOXALERT_OFF: the marker is only written while the rule is on
 		html = this.#emptyCalloutHeadingBox(html, run);   // runs first, so #summaryHeadingAlert never re-boxes a heading it took
 		const cfg = DataService.Data.EmitTemplates.body_region?.summary_heading_alert;
 		if (!cfg || cfg.enabled === false || !html) return html;
@@ -14902,6 +14986,14 @@ class ContentConverter {
 					&& !(typeof process !== "undefined" && process.env && process.env[_kia.env || "INBOXDIGIT_OFF"]))
 					_hHtml = _hHtml.replace(/^<h(\d)>/, `<h$1 data-wdb="${digit}">`);
 			}
+			// INSIDE AN ALERT BOX THE WRITER'S [H5] HOLDS (keep_writer_digit.in_alert; env ALERTH5KEEP_OFF): a transient data-wda
+			// marker the re-leveller pins only when the innermost callout box round the heading is an alert, and drops elsewhere
+			{
+				const _kal = _kwd?.in_alert;
+				if (reOn && _kal && _kal.enabled !== false && (_kal.digits ?? []).includes(digit) && /^h\d$/.test(tag)
+					&& !(typeof process !== "undefined" && process.env && process.env[_kal.env || "ALERTH5KEEP_OFF"]))
+					_hHtml = _hHtml.replace(/^<h(\d)/, `<h$1 data-wda="${digit}"`);
+			}
 			// A WRITER'S [H3] THAT OPENS AN INQUIRY PANEL (fundamentals_panels.first_heading_level.writer_digit_keep; env PANELWH3_OFF):
 			// a transient data-wdp marker carries the writer's digit to the panel-title post-pass, which reads and strips it
 			{
@@ -14936,6 +15028,35 @@ class ContentConverter {
 		// widget) is a different code path and never reaches this guard.
 		// Data flag: elements.caption_not_media
 		// Env toggle: CAPTIONMEDIA_OFF
+		// a picture request that also asks for a caption («[Image with caption]», «[Insert image … with caption][caption words]») is the
+		// picture, its second bracket the caption (elements.caption_not_media.image_request; env IMGCAPREQ_OFF)
+		const _icr = tpl.elements?.caption_not_media?.image_request;
+		const _icrOn = tag === "image" && !!_icr && _icr.enabled !== false
+			&& !(typeof process !== "undefined" && process.env && process.env[_icr.env || "IMGCAPREQ_OFF"])
+			&& /\bcaption\b/i.test(it.text || "") && new RegExp(_icr.lead_pattern, "i").test(it.text || "");
+		if (_icrOn) {
+			const cm = new RegExp(_icr.caption_pattern).exec(String(it.text || ""));
+			const ct = cm ? cm[1].replace(/\s+/g, " ").trim() : "";
+			// the picture builder may take up the lines after the request; a fall-back below gives them back untouched
+			const kept = bodyItems.slice(i, i + 12).map((b) => (b && typeof b === "object" ? { ...b } : b));
+			const img = MediaBuilder.image(it, bodyItems, i, run);
+			// a request that names no picture (no file, no picture number) builds a nameless placeholder: the rule below keeps it as before
+			// named = the request or the line after it gives an address, and the picture built is not the nameless placeholder
+			const _lk = (b) => (b && typeof b === "object" ? `${b.text ?? ""} ${JSON.stringify(b.block?.links ?? b.links ?? "")}` : "");
+			const _src = [_lk(it), it.blackAfter ?? "", _lk(kept[1])].join(" ");
+			const named = /https?:\/\//i.test(_src)
+				&& [].concat(img).some((h) => /^\s*<img[ >]/.test(String(h)) && !/[?]text=image"/.test(String(h)));
+			if (!named) kept.forEach((b, k) => { const cur = bodyItems[i + k]; if (cur && b && typeof cur === "object") { for (const key of Object.keys(cur)) if (!(key in b)) delete cur[key]; Object.assign(cur, b); } });
+			if (named) {
+			const capHtml = ct && ct.split(" ").length >= (_icr.min_caption_words ?? 3)
+				? [Utils.FillTemplate(_icr.caption_template ?? "<p class=\"captionText\">{text}</p>", { text: Utils.EscapeHtml(ct) })] : [];
+			// the caption sits under the picture (and its commented copy), before any lines the picture builder took after it
+			const _parts = [].concat(img);
+			let _after = -1;
+			_parts.forEach((h, k) => { if (/^\s*(?:<!--\s*)?<img[ >]/.test(String(h))) _after = k; });
+			return out.concat(_parts.slice(0, _after + 1), capHtml, _parts.slice(_after + 1));
+			}
+		}
 		if (["image", "video", "audio", "embed"].includes(tag)
 			&& (tpl.elements?.caption_not_media?.enabled !== false)
 			&& !(typeof process !== "undefined" && process.env && process.env.CAPTIONMEDIA_OFF)
@@ -15540,6 +15661,17 @@ class ContentConverter {
 			// Poster.pdf__» linked to the school's SharePoint frames a sign-in page, never the document. The red flag names
 			// the writer's line and the address over the empty frame. Data elements.embeds.login_wall; env EMBEDLOGINWALL_OFF.
 			const _elw = tpl.embeds?.login_wall;
+			// a page of a Te Kura course on the school's learning site is on the same wall (login_wall.course_pages; env EMBEDCOURSEPAGE_OFF)
+			const _ecp = _elw?.course_pages;
+			if (_elw && _elw.enabled !== false && _ecp && _ecp.enabled !== false && _ecp.host_pattern
+				&& !(typeof process !== "undefined" && process.env && (process.env[_elw.env || "EMBEDLOGINWALL_OFF"] || process.env[_ecp.env || "EMBEDCOURSEPAGE_OFF"]))
+				&& new RegExp(_ecp.host_pattern, "i").test(String(url))) {
+				const _lbl = `${it.text ?? ""} ${it.blackAfter ?? ""}`.replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ")
+					.replace(/\[LINK:[^\]]*\]/g, " ").replace(/https?:\/\/\S+/g, " ").replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim();
+				out.push(MediaBuilder.MediaListRowFlag(it, run, url, _lbl, _ecp.flag ?? _elw.flag));
+				out.push(_elw.shell ?? "<div class=\"ratio ratio-16x9\">\n<iframe></iframe>\n</div>");
+				return out;
+			}
 			if (_elw && _elw.enabled !== false && _elw.host_pattern
 				&& !(typeof process !== "undefined" && process.env && process.env[_elw.env || "EMBEDLOGINWALL_OFF"])
 				&& new RegExp(_elw.host_pattern, "i").test(String(url))) {
@@ -16159,6 +16291,7 @@ class ContentConverter {
 		}
 		const out = [...flags];
 		out.push(Utils.FillTemplate(def.open, { modifiers }));
+		if (it._textBoxDisplay) out.push("<!--pf-textbox-run-->");   // callouts.text_box_display_alert: #textBoxRun extends this box
 
 		// embedded payload (e.g. "[Alert Box] A Living Taonga") — original
 		// case via RenderText (§1.2: matching folds, render content never)

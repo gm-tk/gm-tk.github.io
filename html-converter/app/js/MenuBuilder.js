@@ -2475,6 +2475,10 @@ class MenuBuilder {
 		const sectionRe = new RegExp(cfg.section_heading_match ?? "^(learning intentions|success criteria)\\b", "i");
 		const splitRe = new RegExp(cfg.column_split_match ?? "^(planning your time|what do i need)", "i");
 		const twoColRe = new RegExp(cfg.two_column_match ?? "^(learning intentions|success criteria|planning your time)", "i");
+		const _sl = cfg.section_list_tabs;
+		const _slOn = !!_sl && _sl.enabled !== false && !!_sl.form_match && !(typeof process !== "undefined" && process.env && process.env[_sl.env ?? "MTKSECTIONTABS_OFF"]);
+		const _slForm = new RegExp(_sl?.form_match ?? "(?!)", "i"), _slInfo = new RegExp(_sl?.info_match ?? "(?!)", "i");
+		let _slSeen = false;
 		const clean = (s) => String(s ?? "").replace(/\*\*/g, "").replace(/^\*+|\*+$/g, "").trim();
 		const firstPart = (s) => TablesAndGrids.cellParts(s)[0] ?? "";
 		const restParts = (s) => TablesAndGrids.cellParts(s).slice(1).join(" / ");
@@ -2548,7 +2552,19 @@ class MenuBuilder {
 					// the next section heading open a pane of its own (overview_table_tabs.role_reopen_after; env MTKROLEAFTER_OFF)
 					const _reopen = pane?.role === "overview" || (_rra && _rra.enabled !== false && (_rra.roles ?? []).includes(pane?.role)
 						&& !(typeof process !== "undefined" && process.env && process.env[_rra.env ?? "MTKROLEAFTER_OFF"]));
-					const def = (!tableLabelSeen || _reopen) ? this.#mtkRole(E.text, R.text, cfg) : null;
+					// THE WRITER'S OWN SECTION LIST (overview_table_tabs.section_list_tabs; env MTKSECTIONTABS_OFF): once the menu table
+					// typed a Perspective section, Key Objectives and Learning Intentions let the next section open its own tab too
+					const _hF = this.#mtkFold(firstPart(E.text)), _hR = this.#mtkFold(firstPart(R.text));
+					if (_slOn && _slForm.test(_hF || _hR)) _slSeen = true;
+					const _slReopen = _slOn && _slSeen && (_sl.reopen_roles ?? []).includes(pane?.role);
+					if (_slReopen && _slInfo.test(_hF || _hR) && pane?.role !== "information") {
+						newPane("information", { eng: _sl.info_label?.eng ?? "Information", reo: _sl.info_label?.reo ?? "Mōhiohio" });
+						tableLabelSeen = true;
+						pushHeading(E, R);
+						continue;
+					}
+					let def = (!tableLabelSeen || _reopen || _slReopen) ? this.#mtkRole(E.text, R.text, cfg) : null;
+					if (def && _slReopen && def.role === "learning_intentions" && _sl.li_label) def = { ...def, label: _sl.li_label };
 					const opening = def && (!tableLabelSeen || def.role !== "overview");
 					tableLabelSeen = true;
 					if (opening) {
@@ -3232,6 +3248,8 @@ class MenuBuilder {
 		const urlTextRe = mfOn && mf.url_text_pattern ? new RegExp(mf.url_text_pattern, "i") : null;
 		const urlLabelRe = mfOn && mf.url_label_pattern ? new RegExp(mf.url_label_pattern, "i") : null;
 		const isStd = (t) => stdRe.test(t) || (!!bareStdRe && bareStdRe.test(t));
+		const ln = mf?.linked_bare_number;
+		const lnOn = mfOn && !!bareStdRe && !!ln && ln.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ln.env ?? "STDLINKEDNUM_OFF"]);
 		const textOf = (s) => String(s).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 		const isUrl = (s) => /^(?:https?:\/\/|www\.)\S+$/i.test(String(s).trim());
 		const linkRe = /<a\b[^>]*\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/i;
@@ -3253,6 +3271,9 @@ class MenuBuilder {
 				const lt = textOf(l0[2]);
 				// the writer linked the standard's own words: with no title to carry it, the link stays on them
 				if (stdRe.test(lt) && !stdRe.test(stdText)) { stdLink = { words: lt, rest: stdText }; stdText = (lt + " " + stdText).trim(); }
+				// the bare number itself linked: the number is the standard, its link the entry's address, the title takes it
+				// (standard_entry.more_forms.linked_bare_number; env STDLINKEDNUM_OFF)
+				else if (lnOn && bareStdRe.test(lt) && !isStd(stdText) && (!stdText || verRe.test(stdText))) { if (/\d/.test(stdText)) version = stdText; stdText = lt; }
 				else linkText = lt;
 			}
 			if (!isStd(stdText)) continue;
@@ -3517,7 +3538,13 @@ class MenuBuilder {
 		const cfg = DataService.Data.EmitTemplates.menu?.unit_standard_prefix;
 		if (!cfg || cfg.enabled === false || !html || !cfg.pattern) return html;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "UNITSTDPREFIX_OFF"]) return html;
-		return html.replace(new RegExp(cfg.pattern, "g"), (all, open) => `${open}${cfg.prefix} ${all.slice(open.length).replace(/^#\s*/, "")}`);
+		const head = (all, open) => `${open}${cfg.prefix} ${all.slice(open.length).replace(/^#\s*/, "")}`;
+		html = html.replace(new RegExp(cfg.pattern, "g"), head);
+		// the title below links the standard's NZQA detail page for the same number (unit_standard_prefix.detail_page; env UNITSTDDETAIL_OFF)
+		const dp = cfg.detail_page;
+		if (dp && dp.enabled !== false && dp.pattern && !(typeof process !== "undefined" && process.env && process.env[dp.env || "UNITSTDDETAIL_OFF"]))
+			html = html.replace(new RegExp(dp.pattern, "g"), head);
+		return html;
 	}
 
 	/**

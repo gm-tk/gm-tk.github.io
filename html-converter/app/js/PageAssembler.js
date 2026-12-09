@@ -1144,6 +1144,27 @@ class PageAssembler {
 		if (n) run.AddNote("info", "PageAssembler", `${n} bare [Summary] tag${n > 1 ? "s" : ""} read as an alert titled '${cfg.title}' (callouts.bare_summary_alert).`);
 	}
 
+	/**
+	 * THE WRITER'S «PUT THIS … IN A TEXT BOX» IS A BOX ROUND WHAT FOLLOWS. A request standing alone on its line asking for the
+	 * words under it to sit in a text box is re-read as the plain alert callout (no words of its own); the ordinary alert path
+	 * gathers the run. Data callouts.text_box_display_alert; env TEXTBOXALERT_OFF.
+	 */
+	static #textBoxDisplayAlert(items, run, normaliser) {
+		const cfg = DataService.Data.EmitTemplates?.callouts?.text_box_display_alert;
+		if (!cfg || cfg.enabled === false || !normaliser) return;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "TEXTBOXALERT_OFF"]) return;
+		const re = new RegExp(cfg.pattern, "i");
+		let n = 0;
+		for (const it of items) {
+			if (!it || it.type !== "tag" || String(it.blackAfter ?? "").trim() || !re.test(String(it.text ?? ""))) continue;
+			const parse = normaliser.Parse(cfg.retag_as);
+			if (!parse?.primary) continue;
+			it.parse = parse; it.text = cfg.retag_as; it._textBoxDisplay = true;
+			n++;
+		}
+		if (n) run.AddNote("info", "PageAssembler", `${n} «put this in a text box» request${n > 1 ? "s" : ""} read as an alert box (callouts.text_box_display_alert).`);
+	}
+
 	/** The data block for a floating (sticky) menu the writer asks for, or null when it is switched off. */
 	static #stickyAskedCfg() {
 		const c = DataService.Data.EmitTemplates.skeleton?.sticky_nav_asked;
@@ -1407,6 +1428,7 @@ class PageAssembler {
 		PageAssembler.#overviewCellUnfold(items, run, normaliser);   // OVERVIEWCELL_OFF — first: every later pass reads the menu's own items
 		PageAssembler.#journalBracketSentence(items, run);   // before the split, the scanner and the converter all read the item
 		PageAssembler.#bareSummaryAlert(items, run, normaliser);   // SUMMARYALERT_OFF
+		PageAssembler.#textBoxDisplayAlert(items, run, normaliser);   // TEXTBOXALERT_OFF
 		PageAssembler.#cotagDuplicateId(items, run);   // ACTHDCOTAG_OFF — the co-tag rule's own guard
 		PageAssembler.#boldIdWidgetActivity(items, run, normaliser);   // BOLDIDACT_OFF
 		PageAssembler.#untaggedProverb(items, run, normaliser);   // UNTAGPROVERB_OFF

@@ -499,7 +499,14 @@
 				"_doc": "A RED «[URL: x]» THAT ONLY REPEATS THE HYPERLINK ON THE SENTENCE'S OWN WORDS, with the sentence going on after it, is not a link element: it is dropped so the sentence stays one paragraph. Env URLECHO_OFF.",
 				"enabled": true,
 				"env": "URLECHO_OFF",
-				"tag_pattern": "\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*url:\\s*([^\\]\\s]+)\\s*\\]\\s*\\[/RED TEXT\\]\\u{1f534}\\s*"
+				"tag_pattern": "\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*url:\\s*([^\\]\\s]+)\\s*\\]\\s*\\[/RED TEXT\\]\\u{1f534}\\s*",
+				"bare_tag": {
+					"_doc": "A RED «[external link]» (or «[link]», «[hyperlink]») WITH NO ADDRESS, typed straight after words the writer already linked, with the sentence going on after it, only says those words are a link: it is dropped so the sentence stays whole with its one link (OSAH401 lesson 2: «… the first agency to go to is netsafe.org.nz [external link] for any digital or online harm issues …»). Followed by an address, another link or another red tag, it is left as it was. Env LINKTAGECHO_OFF.",
+					"enabled": true,
+					"env": "LINKTAGECHO_OFF",
+					"tag_pattern": "\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*(?:external\\s+link|hyper\\s*link|link)\\s*\\]\\s*\\[/RED TEXT\\]\\u{1f534}\\s*",
+					"min_words_after": 3
+				}
 			},
 			"hover_marker_word_definition": {
 				"_doc": "THE MARKER, THE WORD, THEN THE DEFINITION IN RED BRACKETS: «[Mouseover definition] sprite [A picture that moves around the screen.]» is the hover word with its pop-up, never a split sentence and a picture request. The definition's brackets may sit inside one red run or around black words. Env MOUSEOVERDEF_OFF.",
@@ -582,6 +589,12 @@
 				"enabled": true,
 				"env": "JOURNALBARE_OFF",
 				"opener_pattern": "^\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*journal\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*(?:activity\\s+)?(\\d{1,2}[A-Z])\\s*[:.\\-–]?\\s*(.+)$"
+			},
+			"dropbox_tag": {
+				"_doc": "The same box opened by the dropbox tag, with or without a journal or engagement-trigger tag after it, in one or several red runs («[Dropbox] [Learning journal + engagement trigger] 3B: Skills in use», «[Dropbox] [Engagement trigger] 3D: Complete a draft CV»): the published pages build the activity dropbox box with that number and title. Read as the drop-down quiz, the whole cell went to the hand-off page and every later box number moved up one. Off: the cell is read as before.",
+				"enabled": true,
+				"env": "DBXJOURNALTABLE_OFF",
+				"opener_pattern": "^\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*drop\\s*box\\s*\\][^\\u{1f534}]*\\[\\/RED TEXT\\]\\u{1f534}(?:\\s*\\u{1f534}\\[RED TEXT\\][^\\u{1f534}]*\\[\\/RED TEXT\\]\\u{1f534})*\\s*(?:activity\\s+)?(\\d{1,2}[A-Z])\\s*[:.\\-–]?\\s*(.+)$"
 			}
 		},
 		"hover_layout_table": {

@@ -159,7 +159,13 @@
 				"enabled": true,
 				"env": "VIDPROMPTEMBED_OFF",
 				"phrases": ["insert appropriate introductory video"],
-				"host_pattern": "youtube\\.com/watch\\?v=|youtu\\.be/|youtube\\.com/embed/|vimeo\\.com/\\d+"
+				"host_pattern": "youtube\\.com/watch\\?v=|youtu\\.be/|youtube\\.com/embed/|vimeo\\.com/\\d+",
+				"link_runs": {
+					"_doc": "THE LINKED TITLE MAY BE SEVERAL LINKS TO THE SAME VIDEO. The writer often links each part of the title separately (the title, a dash, the speaker's name, each linked to the same address), so the paragraph after the prompt holds two or more links with the same address and only short joining text between them. That paragraph is the video too. Links to different addresses, or longer text between them, leave the paragraph as it is. Env VIDPROMPTRUN_OFF.",
+					"enabled": true,
+					"env": "VIDPROMPTRUN_OFF",
+					"max_joiner_chars": 12
+				}
 			},
 			"_doc_lead_cue": "The Writers Template's own standing lines reach the converter with the cue the template types before them («CS: If content is too large, please put the “Learning Intentions” … into Tab 2 - Information», the module-menu overflow line every template carries). The phrase test reads the words after such a cue (lead_cue_pattern, on the folded text), so a template line keeps out of the page whether or not its cue is typed. The overflow line itself is template text, never the writer's note: it is listed in phrases. Env PLACEHOLDERCUE_OFF tests the folded text with its cue, as typed.",
 			"note": "OMIT a writer instruction that is verbatim WT TEMPLATE-PLACEHOLDER text the writer never replaced. These are the template's default prompts ('Insert brief introductory text.' / 'Insert appropriate introductory video to pique student interest [max. 3 minutes].' / 'Start with a whakatauki' in [MODULE INTRODUCTION]; 'In this section outline any connections…' in [Connections]; 'Outline any relevant information relating to assessment…'; and the per-lesson [Lesson Overview] prompt 'Depending on the size and complexity of your module, it may or may not be relevant for you to add additional Learning Intentions and Success Criteria…'). Leaving them means the writer supplied NO content, so the human OMITS them entirely — they are NOT surfaced as a CS note. The Lesson Overview prompt is stored as the SHARED PREFIX 'depending on the size and complexity of your' because the Fundamentals subjects (HPFUN*/XFUN01) carry a variant ('…your FUNDAMENTAL, …frame THE LEARNING') of the standard ('…your MODULE, …frame EACH LESSON'); the prefix covers both. The #redFlag emitter (kind 'cs' only) folds the note text (Utils.Fold: lowercase, accents stripped, dashes→hyphen, whitespace collapsed) and, when match=='prefix', drops it if the folded text EQUALS or STARTS WITH any phrase (so the '[max. 3 minutes].' tail and trailing whitespace variants match); no red-flag is counted. These phrases are template boilerplate, never a unique writer note, and the human build never keeps them. Diagnostics (kind 'diagnostic': 'Empty [tag]…', missing URL) are never omitted. Env PLACEHOLDER_OFF surfaces every placeholder as a CS note."
@@ -1118,6 +1124,16 @@
 					"enabled": true,
 					"env": "MTKROLEAFTER_OFF",
 					"roles": ["perspective"]
+				},
+				"section_list_tabs": {
+					"_doc": "THE WRITER'S OWN SECTION LIST HAS A TAB FOR EACH SECTION. A menu table that types a Perspective section (PMT101: Overview, Perspective, Key Objectives, Learning Intentions with its Success Criteria, then the planning rows) is the writer's own list of tabs; the finished menu has five: Overview, Perspective, Key Objectives, Learning Intentions and «Information / Mōhiohio» holding «Planning your time», «What do I need to get started?» and «Connections». Once such a section was seen, a Key Objectives or Learning Intentions pane lets the next section open a tab of its own (Learning Intentions under its own name), and the first planning heading (info_match) opens the Information tab. Env MTKSECTIONTABS_OFF.",
+					"enabled": true,
+					"env": "MTKSECTIONTABS_OFF",
+					"form_match": "^(perspective|tirohanga)$",
+					"reopen_roles": ["key_objectives", "learning_intentions"],
+					"li_label": { "eng": "Learning Intentions", "reo": "Ngā Whāinga Ako" },
+					"info_match": "^(planning your time|whakamaheretia)",
+					"info_label": { "eng": "Information", "reo": "Mōhiohio" }
 				},
 				"section_heading_match": "^(learning intentions|success criteria|nga whainga ako|paeru angitu)\\b",
 				"two_column_match": "^(learning intentions|success criteria|planning your time|what do i need|nga whainga ako|paeru angitu|whakamaheretia|he aha taku)",
@@ -2169,7 +2185,16 @@
 		},
 		"caption_not_media": {
 			"enabled": true,
-			"note": "A writer's CAPTION marker that embeds a media word — '[Insert caption with video]', '[caption with image]', '[Caption text for image]' — resolves to the embedded media tag (video/image) via the longest-suffix embedded match, so without this rule ContentConverter would build/red-flag a media element from a caption (ENGS302-00 'RED FLAG: [video] with no URL found' on '[Insert caption with video] Watch this clever Lord of the Rings…'). When a media-resolved tag's RAW text contains the word 'caption', it is a CAPTION: its following text renders as ordinary body, never an embed/red-flag. The bare [Caption]/[Insert caption] (data-marker SUBTAG, image-caption widget) never reaches a media branch, so it is untouched. Env CAPTIONMEDIA_OFF builds the (red-flagged) media element."
+			"note": "A writer's CAPTION marker that embeds a media word — '[Insert caption with video]', '[caption with image]', '[Caption text for image]' — resolves to the embedded media tag (video/image) via the longest-suffix embedded match, so without this rule ContentConverter would build/red-flag a media element from a caption (ENGS302-00 'RED FLAG: [video] with no URL found' on '[Insert caption with video] Watch this clever Lord of the Rings…'). When a media-resolved tag's RAW text contains the word 'caption', it is a CAPTION: its following text renders as ordinary body, never an embed/red-flag. The bare [Caption]/[Insert caption] (data-marker SUBTAG, image-caption widget) never reaches a media branch, so it is untouched. Env CAPTIONMEDIA_OFF builds the (red-flagged) media element.",
+			"image_request": {
+				"_doc": "A PICTURE REQUEST THAT ALSO ASKS FOR A CAPTION IS THE PICTURE. «[Image with caption]», «[Insert image in a centred textbox with caption][The Auckland skyline and Waitematā Harbour. …]» followed by the picture's link (ENWJ304, AGH1002, ANZH303): the tag opens with the picture word, so it is a picture with a caption, not a caption — the rule above dropped the picture and printed its link title. Such a tag builds the picture; the words of its second bracket, when it holds a caption of three words or more, are the picture's caption. Env IMGCAPREQ_OFF.",
+				"enabled": true,
+				"env": "IMGCAPREQ_OFF",
+				"lead_pattern": "^\\s*\\[?\\s*(?:insert\\s+(?:an?\\s+|the\\s+)?)?(?:image|picture|photo)\\b",
+				"caption_pattern": "^\\s*\\[[^\\]]*\\]\\s*\\[([^\\]]{3,})\\]",
+				"min_caption_words": 3,
+				"caption_template": "<p class=\"captionText\">{text}</p>"
+			}
 		},
 		"media_hyperlinked_lead": {
 			"enabled": true,
@@ -2923,6 +2948,14 @@
 			"href_pattern": "sharepoint\\.com/:[wix]:",
 			"label_pattern": "\\.(?:docx?|xlsx?|png|jpe?g)\\s*$",
 			"todo_text": "Designer To Do: the writer's file «{label}». Link: {url}",
+			"download_tag": {
+				"_doc": "THE WRITER'S «[DOWNLOAD …]» BEFORE A LINKED FILE IS THE DOWNLOAD BUTTON. ENGC404 lesson 6 types «[download assessment sheet]» in red, then the bold file name «ENGC404 6 Exploring reports response sheet lesson 6.docx» linked to its team copy; the published page builds «Download assessment sheet» as a download button to the file. A red note that is only «[download …]» (not one that asks the developer to insert or link something, as ENWJ106's «[download PDF and insert link]») directly before a paragraph that is wholly such a file link becomes the button, labelled with the bracket's words, with the developer's note on the file kept after it. Env DLTAGBUTTON_OFF.",
+				"enabled": true,
+				"env": "DLTAGBUTTON_OFF",
+				"note_pattern": "^Writers Note:\\s*\\[\\s*(download\\s[^\\]]{2,60}?)\\s*\\]\\s*$",
+				"exclude_pattern": "\\b(?:insert|link|pdf|embed)\\b",
+				"form": "<a href=\"docs/{file}\" target=\"_blank\"><div class=\"button downloadButton\">{label}</div></a>"
+			},
 			"plain_name": {
 				"enabled": true,
 				"env": "FILENAMENOTE_OFF",
@@ -3154,6 +3187,14 @@
 			"pattern": "^\\s*\\[\\s*summary\\s*\\]\\s*$",
 			"retag_as": "[Alert]",
 			"title": "Summary"
+		},
+		"text_box_display_alert": {
+			"_doc": "THE WRITER'S «PUT THIS … IN A TEXT BOX» IS A BOX ROUND THE WORDS THAT FOLLOW, NOT A TYPE-IN BOX. A red request standing alone on its line, «[Please put this sample article in a text box]» (ENWJ304), asks for the article under it to sit in a box: the published page draws an alert round it. The tag lexicon reads «text box» as the learner's type-in box, so PageForge built an empty textarea and left the article loose. Such a request is re-read as the plain alert callout, and the ordinary alert path gathers what follows. A line that also carries other requests (a recording, a picture) is left as it was. Env TEXTBOXALERT_OFF.",
+			"enabled": true,
+			"env": "TEXTBOXALERT_OFF",
+			"pattern": "^\\s*\\[\\s*(?:please\\s+)?(?:put|place|display|show)\\s[^\\]]*?\\b(?:in|into|inside)\\s+(?:a\\s+)?text\\s?box\\b[^\\]]*\\]\\s*$",
+			"retag_as": "[Alert]",
+			"empty_flag_pattern": "<p class=\"cv2-note\"[^>]*>Red Flag: Empty \\[(?:alert|important)\\][^<]*</p>\\s*"
 		},
 		"untagged_proverb": {
 			"_doc": "THE UNTAGGED WHAKATAUKĪ. A writer who types a proverb and its translation without the [Whakatauki] tag leaves two free black paragraphs: the reo line (every word Māori-phonotactic — open syllables over the Māori alphabet, ≥ min_reo_words) and the English line right after it. The human mostly boxes the pair as div.whakatauki, and KB 07B §7 names the dedicated whakatauki component. The reo item is re-typed as the retag_as tag with the reo line as its payload, so the existing proverb-only callout (by_tag.whakatauki: reo + english, bold / italic stripped, 2 paragraphs) builds the box. Skipped: a pair the writer already tagged (the item before it is a whakatauki tag), a greeting (exclude_pattern), a reo line over max_reo_chars. The English is handed to the box as the writer's one-line `reo | english` form and its own item emptied (by emit time a later pass has merged it with the paragraphs after it, so the proverb gather would read it as commentary and leave it out); an English line over max_english_chars is commentary and stays free; a proverb right after an INTERACTIVE tag is that widget's content (ANZH301 / 302's [interactive]), and one right after an owner_tags callout with a payload or more content is that box's; a payload-free owner_tags callout whose WHOLE content is the pair is the writer's proverb box under another name and is REPLACED by the whakatauki (AGH1002 / CBI1004 / CEDT207 / CEDT301 / XDLS901's [Important] + proverb: the human ships the whakatauki alone, where the callout alone would be an 'Empty [important]' red flag); a line with a whakatauki tag within tagged_lookback short lines before it belongs to that tag (so ENGC204's four-line box stays whole); the writer's bare label line before the pair (label_pattern: Whakataukī / [Whakataukī] / Whakatauki:) and an inline label prefix (label_prefix_pattern) are dropped — the human drops both (PHE1005, CEDR203, HES1003). Env UNTAGPROVERB_OFF.",
@@ -4647,7 +4688,14 @@
 			"env": "EMBEDLOGINWALL_OFF",
 			"host_pattern": "^https?://(?:[\\w-]+\\.)*sharepoint\\.com/",
 			"flag": "{label} — the file's address is on a login wall the page cannot embed; re-host the file in the module's files and embed it: {url}",
-			"shell": "<div class=\"ratio ratio-16x9\">\n<iframe></iframe>\n</div>"
+			"shell": "<div class=\"ratio ratio-16x9\">\n<iframe></iframe>\n</div>",
+			"course_pages": {
+				"_doc": "A TE KURA COURSE PAGE IS ON THE SAME WALL. The writer asks to «[Link or embed if possible]» a page of another course on the school's own learning site («https://tekura.desire2learn.com/d2l/le/content/18418/viewContent/186742/View», the Nathan Nukunuku reading in CEDR101): framed, it shows a sign-in or another course's shell. The published page embeds the reading's own PDF. Such an address takes the login-wall note and the empty frame, as the video decision of 1 Dec 2026 does for a web page in a video box. Env EMBEDCOURSEPAGE_OFF.",
+				"enabled": true,
+				"env": "EMBEDCOURSEPAGE_OFF",
+				"host_pattern": "^https?://(?:[\\w-]+\\.)*desire2learn\\.com/d2l/le/content/\\d+/viewContent/",
+				"flag": "{label} — this address is a page of a Te Kura course, behind its sign-in; embed the document it holds here: {url}"
+			}
 		},
 		"iframe": "<div class=\"ratio ratio-16x9\">\n<iframe src=\"{url}\" loading=\"lazy\" frameborder=\"0\" allowfullscreen></iframe>\n</div>",
 		"text_box": "<textarea class=\"form-control\" rows=\"4\" placeholder=\"{placeholder}\"></textarea>",
@@ -6018,7 +6066,12 @@
 			"whole_italic": {
 				"_doc": "Italics over a whole bubble paragraph are dropped, as published bubbles have it. Italics on part of a paragraph stay. Env SBITALIC_OFF.",
 				"enabled": true,
-				"env": "SBITALIC_OFF"
+				"env": "SBITALIC_OFF",
+				"sentence_runs": {
+					"_doc": "THE SAME WHEN THE WRITER ITALICISED EACH SENTENCE. OSOH501 lesson 5 types its bubble «*Imagine your digital footprint like footprints in wet concrete.* *Every step you take online leaves a mark …*»: a paragraph made only of italic runs with spaces between them is italic all over, and published bubbles are plain (OSSC501 lesson 4 the same). Env SBITALICRUNS_OFF.",
+					"enabled": true,
+					"env": "SBITALICRUNS_OFF"
+				}
 			},
 			"line_slash": {
 				"_doc": "A line break typed inside a table cell's bubble reaches the page as « / ». After a finished sentence, a bold run or an italic run, or before one, it is a line break again. A slash between two plain words stays as typed. Env SBSLASH_OFF.",
@@ -7404,6 +7457,12 @@
 					"env": "SPEECHCELL_OFF",
 					"pattern": "^\\[\\s*speech\\s*bubble\\b"
 				},
+				"prose_box": {
+					"_doc": "A TABLE OF ONE ROW AND ONE CELL HOLDING ONLY THE WRITER'S OWN WORDS IS A BOX ROUND THE TEXT. A writer frames the task given to other students in one cell (SPA1004 12A: «School / You will interact in spoken Spanish … You could cover: • …»), with no tag in it; with no second cell there is no data, and the published page shows the words in a bordered box in the lesson. It does not make the activity a build task. Env PROSEBOXTABLE_OFF.",
+					"enabled": true,
+					"env": "PROSEBOXTABLE_OFF",
+					"min_words": 20
+				},
 				"widget_lead_pattern": "^\\[\\s*(?:accordion|flip\\s*cards?|carousel|slide\\s*show|tabs?|hint\\s*sliders?|speech\\s*bubble|click\\s*drops?|drag\\s*(?:and|&|n)\\s*drop|drop\\s*downs?|modal|pop\\s*-?\\s*(?:up|out))\\b",
 				"lead_pattern": "^\\[\\s*(?:supervisor(?:'s)?\\s+(?:button|note)|alert|important|side\\s+alert|right[\\s-]*hand\\s+alert)\\b"
 			},
@@ -8636,7 +8695,12 @@
 				"env": "STDENTRYMORE_OFF",
 				"bare_std_pattern": "^\\d{4,6}$",
 				"url_text_pattern": "^URL\\s*:?\\s*(https?://\\S+?)\\.?$",
-				"url_label_pattern": "^URL\\s*:?$"
+				"url_label_pattern": "^URL\\s*:?$",
+				"linked_bare_number": {
+					"_doc": "THE STANDARD'S NUMBER TYPED AS A LINK. A writer links the bare number itself («28088» linked, then «(Version 3)», CEDO502) and types the title on the next line; the published page builds the same entry as for the unlinked number, the title carrying the link. The number's link is the entry's address and the title takes it. Env STDLINKEDNUM_OFF.",
+					"enabled": true,
+					"env": "STDLINKEDNUM_OFF"
+				}
 			}
 		},
 		"drop_tag_words": {
@@ -9555,7 +9619,13 @@
 			"enabled": true,
 			"env": "UNITSTDPREFIX_OFF",
 			"prefix": "Unit Standard",
-			"pattern": "(<b>\\s*)(?:#\\s*)?(\\d{4,5})(?=(?:\\s*\\([Vv]ersion\\s*\\d+\\))?\\s*</b>\\s*<br ?/?>\\s*<a href=\"[^\"]*/units/)"
+			"pattern": "(<b>\\s*)(?:#\\s*)?(\\d{4,5})(?=(?:\\s*\\([Vv]ersion\\s*\\d+\\))?\\s*</b>\\s*<br ?/?>\\s*<a href=\"[^\"]*/units/)",
+			"detail_page": {
+				"_doc": "The same heading when the title below links the standard's NZQA detail page («view-detailed.do?standardNumber=28088», the address CEDO502's writer typed in red) for that same number: the finished menu heads it «Unit Standard 28088 (Version 3)». An achievement standard's number (9xxxx) is left as it is. Env UNITSTDDETAIL_OFF.",
+				"enabled": true,
+				"env": "UNITSTDDETAIL_OFF",
+				"pattern": "(<b>\\s*)(?:#\\s*)?((?!9\\d{4})\\d{4,5})(?=(?:\\s*\\([Vv]ersion\\s*\\d+\\))?\\s*</b>\\s*<br ?/?>\\s*<a href=\"[^\"]*view-detailed\\.do\\?standardNumber=\\2\")"
+			}
 		},
 		"reo_learning_lists": {
 			"_doc": "A two-language menu's goal lines after a «…:» or «…» label are a list in each language. Env REOMENULIST_OFF.",
@@ -12458,6 +12528,13 @@
 				"goJournal"
 			],
 			"keep_writer_digit": {
+				"in_alert": {
+					"_doc": "INSIDE AN ALERT BOX THE WRITER'S [H5] STAYS LEVEL 5. A writer who types «[Alert] / [H5] Grasses, ferns, and trees are all plants that grow on land. / [End alert]» (SCBI101, ENGC204, ENGS201) gets an h5 on the published page in 7 of the 8 such places in the pool; the page's ranking moved it to h4. A heading whose writer digit is listed keeps it when the innermost callout box round it is an alert. Env ALERTH5KEEP_OFF.",
+					"enabled": true,
+					"env": "ALERTH5KEEP_OFF",
+					"digits": [5],
+					"classes": ["alert"]
+				},
 				"in_activity": {
 					"_doc": "INSIDE AN ACTIVITY BOX THE WRITER'S [H4] STAYS LEVEL 4. A free-body [H#] is built at the writer's digit + the body shift and the page's outline is then ranked, but activity boxes are left out of that ranking, so a writer's [H4] inside a box stayed h5 — one level below the human (BLL240's «Words making the 'ur' sound», ENWJ206, TWHA906). Across the pool's in-box [H4] headings that PageForge builds as h5, the human builds h4 at 11, h3 at 7 and h5 at 1. With this on, a listed digit is marked when it is built (a transient data-wdb marker) and the re-leveller pins it at the digit only when the heading sits inside an activity box, with no widget or excluded callout between; elsewhere the marker is dropped and the heading takes the standing treatment. Env INBOXDIGIT_OFF.",
 					"enabled": true,
@@ -12758,6 +12835,17 @@
 		},
 		"layout_table_grid": {
 			"enabled": true,
+			"picture_words": {
+				"_doc": "A TABLE THAT PAIRS A PICTURE WITH ITS WORDS IS A LAYOUT. The writer lays a picture beside each paragraph with a two-column table: one cell a picture request («Image: iStock: fiery sunset with toitoi bush:» and its link, «[IMAGE: image9.png]»), the other the paragraph (CEDK501 6.1, TWHK901, the ENGJ/ENGS/XTAS writers). The published pages lay these out without a table (side by side, the words alone with the picture beside the lesson, or a carousel) in 432 of the 455 cases found on them; PageForge kept 161 as a bordered table, because the side-by-side rule wants a bracket tag in every cell. A table whose every row is two cells, one a picture of few words and one of at least min_words words (an optional first row of short labels, «Image ║ Captions», dropped), is built as rows of two columns in the writer's order: the words in words_col, the picture in picture_col. Env PICWORDSGRID_OFF.",
+				"enabled": true,
+				"env": "PICWORDSGRID_OFF",
+				"picture_pattern": "(?:\\[\\s*(?:image|picture|photo|img)\\b[^\\]]*\\]|\\b(?:image|picture|photo)\\s*:|istockphoto\\.com|\\.(?:jpe?g|png|gif|webp)\\b)",
+				"picture_max_words": 2,
+				"min_words": 8,
+				"label_row_max_words": 3,
+				"words_col": "col-md-8 col-12",
+				"picture_col": "col-md-4 col-12"
+			},
 			"cell_video": {
 				"enabled": true,
 				"env": "CELLVIDEO_OFF",

@@ -6910,7 +6910,12 @@ class InteractiveBuilder {
 	static #bubblePlainParagraphs(html, tpl) {
 		const c = tpl.whole_italic ?? tpl.speechBubble?.whole_italic ?? tpl.interactive_builders?.speechBubble?.whole_italic;
 		if (!html || !c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "SBITALIC_OFF"])) return html;
-		return html.replace(/<p><i>((?:(?!<\/?i>|<\/p>)[\s\S])*)<\/i><\/p>/g, "<p>$1</p>");
+		const out = html.replace(/<p><i>((?:(?!<\/?i>|<\/p>)[\s\S])*)<\/i><\/p>/g, "<p>$1</p>");
+		// a paragraph made only of italic runs with spaces between them (each sentence italicised) is italic all over too
+		// (whole_italic.sentence_runs; env SBITALICRUNS_OFF)
+		const sr = c.sentence_runs;
+		if (!sr || sr.enabled === false || (typeof process !== "undefined" && process.env && process.env[sr.env ?? "SBITALICRUNS_OFF"])) return out;
+		return out.replace(/<p>((?:\s*<i>(?:(?!<\/?i>|<\/?p>)[\s\S])*<\/i>){2,}\s*)<\/p>/g, (m, inner) => `<p>${inner.replace(/<\/?i>/g, "").trim()}</p>`);
 	}
 
 	// a table cell's line break reaches a bubble as « / »: after a finished sentence or a bold or italic run it is a line

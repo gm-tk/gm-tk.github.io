@@ -553,6 +553,23 @@ class NotesAndComments {
 					: Utils.FillTemplate(tpl.video.generic_iframe, { url: Utils.EscapeHtml(u.replace(/^https?:\/\/(?:www\.)?vimeo\.com\/(\d+).*$/i, "https://player.vimeo.com/video/$1")) });
 				return mark + embed;
 			});
+			// the linked title typed as several links to the same video, joined by short text (video_prompt.link_runs;
+			// env VIDPROMPTRUN_OFF)
+			const lr = vp.link_runs, jmax = Number(lr?.max_joiner_chars ?? 12);
+			if (lr && lr.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[lr.env ?? "VIDPROMPTRUN_OFF"])) {
+				out = out.replace(/(<p[^>]*class="cv2-omit"[^>]*data-omit="video"[^>]*>\s*<\/p>\s*)<p>((?:<a href="[^"]+"[^>]*>[^<]*<\/a>[^<]*)+)<\/p>/gi, (all, mark, body) => {
+					const urls = [...body.matchAll(/<a href="([^"]+)"/gi)].map((m) => m[1]);
+					const joins = body.replace(/<a [^>]*>[^<]*<\/a>/gi, "\u0000").split("\u0000").slice(1, -1);
+					const tail = body.replace(/^[\s\S]*<\/a>/i, "");
+					if (urls.length < 2 || new Set(urls).size !== 1 || joins.some((j) => j.trim().length > jmax) || tail.trim().length > jmax) return all;
+					const u = urls[0].replace(/&amp;/g, "&");
+					if (!host.test(u)) return all;
+					const id = u.match(ytId)?.[1];
+					const embed = id ? Utils.FillTemplate(tpl.video.youtube, { videoId: id, params: "" })
+						: Utils.FillTemplate(tpl.video.generic_iframe, { url: Utils.EscapeHtml(u.replace(/^https?:\/\/(?:www\.)?vimeo\.com\/(\d+).*$/i, "https://player.vimeo.com/video/$1")) });
+					return mark + embed;
+				});
+			}
 		}
 		out = out
 			.replace(/<p[^>]*class="cv2-omit"[^>]*>\s*<\/p>\s*/gi, "");

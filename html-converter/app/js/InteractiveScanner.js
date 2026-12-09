@@ -173,6 +173,9 @@ class InteractiveScanner {
 					// «[Alert RHS]») — is page layout, not widget data: it never makes the activity a build task
 					// (interactive_builders.unclassified.callout_table_is_layout; env CALLOUTTABLE_OFF)
 					if (peek.type === "table" && InteractiveScanner.#calloutTable(peek)) continue;
+					// a one-row one-cell table of the writer's own words only is a box round the text, never widget data
+					// (interactive_builders.unclassified.callout_table_is_layout.prose_box; env PROSEBOXTABLE_OFF)
+					if (peek.type === "table" && InteractiveScanner.#proseBoxTable(peek)) continue;
 					// a bare [journal] mark before the table: a journal task, its table the task's own content
 					// (interactive_builders.unclassified.journal_task_window; env BAREACTTAG_OFF)
 					if (peek.type === "tag" && InteractiveScanner.#journalTaskMark(peek)) break;
@@ -5556,6 +5559,19 @@ class InteractiveScanner {
 	 * @param {string} [key] - which pattern to test
 	 * @returns {boolean}
 	 */
+	/** A table of one row and one cell holding only the writer's own words (no red run, no square-bracket tag): a box round the text.
+	 *  Data interactive_builders.unclassified.callout_table_is_layout.prose_box; env PROSEBOXTABLE_OFF. */
+	static #proseBoxTable(item) {
+		const cfg = DataService.Data.EmitTemplates?.interactive_builders?.unclassified?.callout_table_is_layout?.prose_box;
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "PROSEBOXTABLE_OFF"])) return false;
+		const rows = item?.block?.rows;
+		if (!Array.isArray(rows) || rows.length !== 1 || !Array.isArray(rows[0]) || rows[0].length !== 1) return false;
+		const c = rows[0][0];
+		const raw = String(typeof c === "string" ? c : c?.text ?? "");
+		if (/\u{1f534}|\[\/?RED TEXT\]|\[[^\]]{1,60}\]/u.test(raw)) return false;
+		return raw.split(/\s+/).filter(Boolean).length >= (cfg.min_words ?? 20);
+	}
+
 	static #calloutTable(item, key = "lead_pattern") {
 		const cfg = DataService.Data.EmitTemplates?.interactive_builders?.unclassified?.callout_table_is_layout;
 		if (!cfg || cfg.enabled === false || !cfg[key]

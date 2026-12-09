@@ -489,6 +489,9 @@ class TablesAndGrids {
 				if (!cellTagged) allTagged = false;
 			}
 		}
+		// A TABLE THAT PAIRS A PICTURE WITH ITS WORDS IS A LAYOUT (layout_table_grid.picture_words; env PICWORDSGRID_OFF)
+		const pw = this.#pictureWordsGrid(rows, run, norm, links, block, cfg);
+		if (pw) return pw;
 		if (!hasStruct) return null;
 		// MULTI-ROW GUARD: a 1-row table is always treated as a side-by-side panel set (see
 		// above). A MULTI-ROW table, on the other hand, is only converted to a grid when
@@ -517,6 +520,65 @@ class TablesAndGrids {
 		});
 		return out.length ? out.join("\n") : null;
 	};
+
+	/**
+	 * A TABLE THAT PAIRS A PICTURE WITH ITS WORDS IS A LAYOUT. Every row two cells, one a picture request of few words,
+	 * the other a paragraph; an optional first row of short labels («Image ║ Captions») is dropped. Each row becomes a
+	 * row of two columns in the writer's order, the words in words_col and the picture in picture_col, each cell rendered
+	 * through the grid's own cell renderer. Data body_region.layout_table_grid.picture_words; env PICWORDSGRID_OFF.
+	 *
+	 * @returns {string|null} the grid, or null when the table is not of this shape (or the rule is off)
+	 */
+	static #pictureWordsGrid(rows, run, norm, links, block, cfg) {
+		const pw = cfg?.picture_words;
+		if (!pw || pw.enabled === false) return null;
+		if (typeof process !== "undefined" && process.env && process.env[pw.env || "PICWORDSGRID_OFF"]) return null;
+		const picRe = new RegExp(pw.picture_pattern, "i");
+		const plain = (c) => String(c ?? "").replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, " ")
+			.replace(/\[[^\]]*\]/g, " ").replace(/https?:\/\/\S+/g, " ").replace(/\*\*|__/g, " ").trim();
+		const words = (c) => plain(c).split(/\s+/).filter(Boolean).length;
+		const isPic = (c) => picRe.test(String(c ?? "")) && words(c) <= (pw.picture_max_words ?? 25);
+		if (!rows.length || !rows.every((r) => (r || []).length === 2)) return null;
+		let body = rows, from = 0;
+		const lab = rows[0];
+		if (rows.length > 1 && !lab.some(isPic) && lab.every((c) => words(c) <= (pw.label_row_max_words ?? 3))) { body = rows.slice(1); from = 1; }
+		const minW = pw.min_words ?? 8;
+		const sides = [];
+		for (const [a, b] of body) {
+			const pa = isPic(a), pb = isPic(b);
+			if (pa && !pb && words(b) >= minW) sides.push(0);
+			else if (pb && !pa && words(a) >= minW) sides.push(1);
+			else return null;
+		}
+		if (!sides.length) return null;
+		const out = [];
+		if (pw.mode === "flow") {
+			// the table dissolves into the column it stands in: each row's words, then its picture
+			body.forEach((r, k) => {
+				const ri = k + from;
+				for (const ci of [1 - sides[k], sides[k]]) {
+					const bq = this.cellBubbleRequests(r[ci]);
+					const inner = this.renderCellParts(bq ? bq.text : r[ci], run, norm, links, this.gridCellNumbered(block, rows, ri, ci)).filter(Boolean);
+					out.push(this.fillBubbles(inner.join("\n"), bq ? bq.frags : null));
+				}
+			});
+			if (run && typeof run.AddNote === "function") run.AddNote("info", "TablesAndGrids", `a ${body.length}-row picture-and-words table laid out in the column (layout_table_grid.picture_words).`);
+			return out.join("\n");
+		}
+		body.forEach((r, k) => {
+			const ri = k + from;
+			const cols = r.map((c, ci) => {
+				// the writer's request in the cell to put the lines after it in speech bubbles builds them here too
+				const bq = this.cellBubbleRequests(c);
+				const inner = this.renderCellParts(bq ? bq.text : c, run, norm, links, this.gridCellNumbered(block, rows, ri, ci)).filter(Boolean);
+				const cls = ci === sides[k] ? pw.picture_col : pw.words_col;
+				return `${cfg.col_open.replace("{colClass}", cls)}\n${this.fillBubbles(inner.join("\n"), bq ? bq.frags : null)}\n${cfg.col_close}`;
+			});
+			out.push(`${cfg.row_open}\n${cols.join("\n")}\n${cfg.row_close}`);
+		});
+		if (run && typeof run.AddNote === "function") run.AddNote("info", "TablesAndGrids", `a ${body.length}-row picture-and-words table laid out as columns (layout_table_grid.picture_words).`);
+		return out.join("\n");
+	}
 
 	/**
 	 * Splits a table cell into its "/"-separated parts, with any red-span
