@@ -657,6 +657,7 @@ class BilingualBuilder {
 		const sideBoxes = [];
 		const sat = DataService.Data.EmitTemplates.callouts?.side_alert_table_body;
 		const satOn = !!sat && sat.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sat.env ?? "SIDEALERTTABLE_OFF"]);
+		let journalHtml = "";   // the learning-journal note set out after the box (journal_note_after_box)
 		let hasWidget = false;   // a TRUE interactive widget → the section is a div.activity (selective)
 		let number = null;       // the "Activity NX:" number → the box's number= attr
 		let j = i;
@@ -674,6 +675,27 @@ class BilingualBuilder {
 					&& nx.parse?.primary?.directive === "CONTAINER_OPEN") break;
 				// … and at the same closing alert when the writer's lesson table held a table: it arrives as the table's continuation
 				if (openedByLesson && nx.type === "table" && nx.consumedBy === undefined && this.#closingContinuation(nx.block, norm)) break;
+				// … and at the learning-journal note typed as its own table after the box's widget (section_grouping.journal_note_after_box;
+				// env JOURNALNOTEOUT_OFF): the published page sets it out after the box
+				const jAt = hasWidget && nx.type === "table" && nx.consumedBy === undefined ? this.journalNoteTable(nx.block) : -1;
+				if (jAt >= 0) {
+					// the note renders after the box as its own paired lines, its heading at the rule's level; when the writer typed
+					// the next lesson's heading on in the same table, those rows stay to open the next section
+					const rows = nx.block.rows ?? [];
+					const cut = this.#nextLessonRow(nx.block, jAt);
+					const jr = this.bilingualRows(cut > 0 ? { ...nx.block, rows: rows.slice(0, cut) } : nx.block, run, undefined, norm);
+					if (jr.length && cut > 0) {
+						const lvl = DataService.Data.EmitTemplates.elements?.dual_language?.section_grouping?.journal_note_after_box?.heading_level ?? 4;
+						journalHtml = `<div class="row">\n<div class="col-md-8 col-12">\n${jr.join("\n").replace(/<(\/?)h[2-6]\b/g, `<$1h${lvl}`)}\n</div>\n</div>`;
+						nx.block = { ...nx.block, rows: (jAt > 0 ? rows.slice(0, jAt) : []).concat(rows.slice(cut)) };
+					} else if (jr.length) {
+						const lvl = DataService.Data.EmitTemplates.elements?.dual_language?.section_grouping?.journal_note_after_box?.heading_level ?? 4;
+						journalHtml = `<div class="row">\n<div class="col-md-8 col-12">\n${jr.join("\n").replace(/<(\/?)h[2-6]\b/g, `<$1h${lvl}`)}\n</div>\n</div>`;
+						nx._consumed = true;
+						j++;
+					}
+					break;
+				}
 				// Also stop at the next section opener of EITHER style — another [H1] N.M
 				// table, a standalone callout table (which gets its own box instead), or
 				// (when the lesson-heading style is on) the next [H2] Lesson N table.
@@ -858,7 +880,8 @@ class BilingualBuilder {
 		else if (side) body = `<div class="row">${side}\n</div>`;
 		// A [H2] Lesson N opener prepends its bare-col <h2> title BEFORE the box (or
 		// bare body) that was just built.
-		const html = titleHtml ? (body ? `${titleHtml}\n${body}` : titleHtml) : body;
+		const html0 = titleHtml ? (body ? `${titleHtml}\n${body}` : titleHtml) : body;
+		const html = journalHtml ? (html0 ? `${html0}\n${journalHtml}` : journalHtml) : html0;
 		return { html, next: j };
 	};
 
@@ -1380,6 +1403,28 @@ class BilingualBuilder {
 		const row = block.rows?.[0] ?? [];
 		const t = tagOf(row[0]);
 		return !!t && t === tagOf(row[1]) && !!(callouts[t] || callouts.by_tag?.[t]) && t !== "side alert";
+	};
+
+	/** The row of a table's learning-journal heading (its first row, or the one after the header row), or -1
+	 *  (section_grouping.journal_note_after_box; env JOURNALNOTEOUT_OFF). */
+	static journalNoteTable(block) {
+		const c = DataService.Data.EmitTemplates.elements?.dual_language?.section_grouping?.journal_note_after_box;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "JOURNALNOTEOUT_OFF"])) return -1;
+		const re = new RegExp(c.heading_pattern ?? "^learning\\s*journal:?$", "i");
+		const bare = (x) => String(x ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]|\[[^\]]*\]|\*/gu, "").replace(/\s+/g, " ").trim();
+		const at = this.bilingualHeader(block) ? 1 : 0;   // the writer's «English ║ Te Reo Māori» header row comes first
+		const row = block?.rows?.[at] ?? [];
+		return row.length > 0 && row.length <= 3 && /^\s*(?:\u{1f534})?\s*\[RED TEXT\]\s*\[H\d\]/iu.test(String(row[0] ?? "").replace(/\*/g, "")) && re.test(bare(row[0])) ? at : -1;
+	};
+
+	/** The first row after «from» that opens the next lesson (a «[H2] Lesson N» row), or -1. */
+	static #nextLessonRow(block, from) {
+		const lcfg = DataService.Data.EmitTemplates.elements?.dual_language?.section_grouping?.lesson_heading;
+		const re = new RegExp(lcfg?.pattern || "\\[\\s*h2\\s*\\]\\s*(?:lesson|hei\\s*mahi|ngohe)\\s+(\\d+)", "i");
+		const strip = (s) => String(s ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").replace(/\*/g, "");
+		const rows = block?.rows ?? [];
+		for (let r = from + 1; r < rows.length; r++) if ((rows[r] ?? []).some((c) => re.test(strip(c)))) return r;
+		return -1;
 	};
 
 	static isCalloutTable(block, norm) {

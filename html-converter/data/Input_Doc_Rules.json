@@ -30,7 +30,7 @@
 	},
 	"alert_link_brackets": {
 		"_doc": "AN ALERT TAG WITH ITS ADDRESSES IN BRACKETS KEEPS ITS SENTENCE. A course writer types «[alert.top.] (address) (address) Not sure about a word? Visit the Collins Dictionary …», where the sentence's own words already carry the two links. Read as written, the box closed over the bracketed addresses and the sentence fell outside it. When every bracketed address is also linked in the paragraph, the bracketed copies leave the tag's line. Env ALERTLINKPARENS_OFF.",
-		"enabled": true,
+		"enabled": false,
 		"env": "ALERTLINKPARENS_OFF",
 		"pattern": "^(\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[(?:alert|important|side alert)[^\\]]*\\]\\s*)\\.?\\s*\\(\\s*((?:\\[/RED TEXT\\]\\u{1f534}\\s*https?://\\S+?\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\)\\s*(?:\\(\\s*)?)+)(\\[/RED TEXT\\]\\u{1f534})"
 	},
@@ -588,6 +588,13 @@
 				"_doc": "The same box typed with the bare «[journal]» tag, its number written with or without the word «Activity» («[journal] 2B: Your personal details», «[journal] Activity 2C: Whanaungatanga»). Off: the tag is a writer's note and the number and title a plain line.",
 				"enabled": true,
 				"env": "JOURNALBARE_OFF",
+				"journal_button": {
+					"_doc": "THE BARE-TAG JOURNAL BOX ENDS WITH ITS JOURNAL BUTTON. The writer's «[journal]» tag is the request for the box and its «Go to your journal» line; the published pages close each such box with it (PWY1001, PWY1004, PWY1006) though the cell types no button. Added only when no line of the cell is a button request. Env JOURNALBARECLOSE_OFF.",
+					"enabled": true,
+					"env": "JOURNALBARECLOSE_OFF",
+					"line": "\ud83d\udd34[RED TEXT] [Button] [/RED TEXT]\ud83d\udd34Go to your journal",
+					"has_button_pattern": "\\[\\s*(?:button|go to (?:your |the )?journals?|journal button)\\b"
+				},
 				"opener_pattern": "^\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*journal\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*(?:activity\\s+)?(\\d{1,2}[A-Z])\\s*[:.\\-–]?\\s*(.+)$"
 			},
 			"dropbox_tag": {
@@ -827,7 +834,7 @@
 			"max_passes": 4,
 			"picture_words": {
 				"_doc": "THE WORDS DRAWN ON A PICTURE ARE THE PICTURE'S, NOT THE PAGE'S. A writer draws a label, a mind map's boxes or a chemical equation as a text box over a pasted picture (the anchoring paragraph also holds the picture) or straight after the paragraph with the [Image] request; the human page shows those words inside the picture and has no paragraph for them, so printing them as loose paragraphs adds text the published page does not have. A text box of words with no tag in them (200 characters or fewer) in such a place is read as one red note, «[Words drawn on the picture: …]», so no writer's word is lost. A text box anywhere else is lifted as before. Env TBOXPICNOTE_OFF.",
-				"enabled": true,
+				"enabled": false,
 				"env": "TBOXPICNOTE_OFF",
 				"anchor_has_picture": false,
 				"prior_image_pattern": "^\\s*\\[\\s*image\\b",

@@ -2015,10 +2015,12 @@ class DocxExtractor {
 		if (!(c.series_prefixes ?? []).some((p) => String(run?.moduleCode ?? "").startsWith(p))) return null;
 		if (b.rows.length !== 1 || b.rows[0].length !== 1) return null;
 		let m = new RegExp(c.opener_pattern, "iu").exec(String(segs[0]).trim());
+		let bareHit = false;
 		// the same box typed with the bare «[journal]» tag (tables.journal_activity_table.bare_tag; env in its block)
 		const bt = c.bare_tag;
 		if (!m && bt && bt.enabled !== false && bt.opener_pattern && !(typeof process !== "undefined" && process.env && process.env[bt.env ?? "JOURNALBARE_OFF"])) {
 			m = new RegExp(bt.opener_pattern, "iu").exec(String(segs[0]).trim());
+			if (m) bareHit = true;
 		}
 		// the same box opened by the dropbox tag (tables.journal_activity_table.dropbox_tag; env in its block)
 		const dx = c.dropbox_tag;
@@ -2030,6 +2032,10 @@ class DocxExtractor {
 		const O = "\u{1f534}[RED TEXT] ", X = " [/RED TEXT]\u{1f534}";
 		const out = [para(`${O}[Activity ${m[1]}]${X}${m[2].trim()}`)];
 		for (const s of segs.slice(1)) if (String(s).trim()) out.push(para(String(s).trim()));
+		// the bare-tag box ends with its journal button when the cell types none (bare_tag.journal_button; env JOURNALBARECLOSE_OFF)
+		const jb = bareHit ? bt.journal_button : null;
+		if (jb && jb.enabled !== false && jb.line && !(typeof process !== "undefined" && process.env && process.env[jb.env ?? "JOURNALBARECLOSE_OFF"])
+			&& !segs.slice(1).some((s) => new RegExp(jb.has_button_pattern ?? "\\[\\s*button\\b", "iu").test(String(s)))) out.push(para(jb.line));
 		out.push(para(`${O}[End activity]${X}`));
 		return out;
 	}

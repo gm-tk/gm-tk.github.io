@@ -61,13 +61,13 @@
 			"codes": ["[TIB=Text input box]", "[TIB]"],
 			"template_labels": {
 				"_doc": "The writer's answer-box and layout labels typed after a line's own words («[Non-marking tickbox]», «[selected items in red]») leave the lines like the working codes do. Env TEMPLABEL_OFF.",
-				"enabled": true,
+				"enabled": false,
 				"env": "TEMPLABEL_OFF",
 				"codes": ["[Non-marking tickbox]", "[selected items in red]", "[ngā mea kua kōwhiria ]", "[ngā mea kua kōwhiria]", "[Transcript]"]
 			},
 			"colour_labels": {
 				"_doc": "A colour instruction typed after a line's own words (= \"purple text\") is not learner text. Only at the end of a paragraph or list item. Env COLOURLABEL_OFF.",
-				"enabled": true,
+				"enabled": false,
 				"env": "COLOURLABEL_OFF",
 				"pattern": "\\s*=\\s*(?:&quot;|[\"“])\\s*(?:purple|red|blue|green|orange|pink|yellow)\\s+(?:text|font)\\s*(?:&quot;|[\"”])(?=\\s*(?:</[bi]>\\s*)?</(?:p|li)>)"
 			},
@@ -960,6 +960,13 @@
 			},
 			"section_grouping": {
 				"enabled": true,
+				"journal_note_after_box": {
+					"_doc": "THE LEARNING-JOURNAL NOTE COMES AFTER THE ACTIVITY BOX. After an activity's game the writer types a separate two-language table headed «Learning journal» ║ «Hautaka ako» with a line telling the learner what to write; the published page closes the activity box before it and sets the note out on its own, its heading at level 4 (the rule writes level 3, the writer's own, and the page's heading pass lowers it one step to 4, as it does the other headings set out after a box). A table whose first row's heading, red marks and bold taken off, reads «Learning journal» stops a box that already holds a widget. Env JOURNALNOTEOUT_OFF.",
+					"enabled": true,
+					"env": "JOURNALNOTEOUT_OFF",
+					"heading_pattern": "^(?:learning\\s*journal|hautaka\\s*ako):?$",
+					"heading_level": 3
+				},
 				"box_every_section": {
 					"enabled": true,
 					"env": "REOBOXALL_OFF",
@@ -2167,6 +2174,12 @@
 			"enabled": true,
 			"env": "STOCKSRCLINK_OFF",
 			"host_pattern": "^https?://(?:www\\.)?(?:istockphoto|shutterstock|gettyimages|stock\\.adobe|unsplash|pexels|pixabay|freepik)\\.",
+			"any_words": {
+				"_doc": "A LINK TO A PICTURE LIBRARY IS NEVER THE LEARNER'S, WHATEVER ITS WORDS. A writer links «here» after «[Insert photo …]», a video's name, or the library page's own title to the stock page of the picture they want; the published pages show the picture and never such a link in the lesson (their only library links are in the acknowledgements, built elsewhere). A text link in the lesson whose address is a paid picture library's, on any of its hosts, becomes the developer note; its words go with it. The free picture sites (Unsplash, Pixabay, Pexels) are linked for learners on purpose and the published pages keep them; a link wrapped round a picture or a button stays. Env STOCKANYLINK_OFF.",
+				"enabled": true,
+				"env": "STOCKANYLINK_OFF",
+				"host_pattern": "^https?://(?:[a-z0-9-]+\\.)?(?:istockphoto|shutterstock|gettyimages|stock\\.adobe)\\.\\s?[a-z]"
+			},
 			"note": "<span class=\"cv2-note\" style=\"color: red; font-weight: bold;\">Designer To Do: the writer's picture source — {url}</span>"
 		},
 		"media_url_paren_strip": {
@@ -2569,7 +2582,7 @@
 			"env": "VIDEOURLEMBED_OFF",
 			"www_host": {
 				"_doc": "A video address typed from «www.» with no «https://» is the same bare video address and is embedded. Env VIDWWW_OFF.",
-				"enabled": true,
+				"enabled": false,
 				"env": "VIDWWW_OFF",
 				"pattern": "www\\.(?:youtube\\.com|youtu\\.be|vimeo\\.com)\\/[^\\s<\"]+"
 			},
@@ -4389,6 +4402,14 @@
 		}
 	},
 	"buttons": {
+		"bold_lead_label": {
+			"_doc": "THE BOLD WORDS BEFORE A BUTTON REQUEST ARE THE BUTTON'S LABEL. A writer types the label in bold, then the red request and the address on the same line — «**Source C** [Insert button to link to this video] <address>»; the published page makes one button labelled «Source C» (4 of 4 places). PageForge printed «Source C» as a paragraph and labelled the button «Go to video». A black item of nothing but bold words (at most max_words, a trailing colon dropped) straight before a tag whose words ask for a button, in the same paragraph and with an address after it, labels that button and prints nothing itself. Env BTNBOLDLEAD_OFF.",
+			"enabled": true,
+			"env": "BTNBOLDLEAD_OFF",
+			"label_pattern": "^\\s*\\*\\*\\s*([^*]+?)\\s*\\*\\*\\s*:?\\s*$",
+			"request_pattern": "\\b(?:insert|add|create)\\s+(?:a\\s+)?button\\b",
+			"max_words": 6
+		},
 		"kind_label_lead": {
 			"_doc": "«[Button] External Link» names the kind of button; a sentence typed in black after it («Find out more about earthquake faults in Canterbury here», GEO1005) is the writer's lead-in to the link and ships as its own paragraph before the button, never dropped. Env BTNKINDLEAD_OFF.",
 			"enabled": true,
@@ -4397,7 +4418,12 @@
 				"_doc": "A lead sentence that only says where the button goes («Find out more about earthquake faults in Canterbury here») is the button's label, the topic itself («Earthquake faults in Canterbury»), not a paragraph. Env BTNTOPICLABEL_OFF.",
 				"enabled": true,
 				"env": "BTNTOPICLABEL_OFF",
-				"pattern": "^(?:find\\s+out|learn|read|discover|explore)(?:\\s+more)?\\s+about\\s+(.{3,80}?)(?:\\s+here)?\\s*[.:!]?$"
+				"pattern": "^(?:find\\s+out|learn|read|discover|explore)(?:\\s+more)?\\s+about\\s+(.{3,80}?)(?:\\s+here)?\\s*[.:!]?$",
+				"keep_sentence": {
+					"_doc": "THE SENTENCE THAT NAMES THE BUTTON STAYS ON THE PAGE TOO. The writer's «Find out more about earthquake faults in Canterbury here» gives the button its label («Earthquake faults in Canterbury»), and the published page also keeps the sentence above the button («Find out more about earthquake faults in Canterbury here:», GEO1005 4.0): the writer's words are not lost when they name the button. Env BTNTOPICSENTENCE_OFF.",
+					"enabled": true,
+					"env": "BTNTOPICSENTENCE_OFF"
+				}
 			},
 			"label_pattern": "^external\\s*link\\.?$",
 			"min_words": 4
@@ -6078,7 +6104,17 @@
 				"enabled": true,
 				"env": "SBSLASH_OFF",
 				"pattern": "(?:(?<=[.?!”\"]|</b>|</i>) / | / (?=<(?:b|i)>))",
-				"form": "<br>"
+				"form": "<br>",
+				"after_label": {
+					"_doc": "THE LINE AFTER A LABEL. The writer's line break after a colon («Example: / MooM@sk!Fly88», «Use this simple prompt: / 👍 one thing that works well») is never shown: a one-word value after its label joins the label with a space («Example: MooM@sk!Fly88»), and the slash before the next label or before a line the writer opens with an emoji is a line break, as the published pages show (OSOH201, TEDC401). Env SBSLASHCOLON_OFF.",
+					"enabled": true,
+					"env": "SBSLASHCOLON_OFF",
+					"rules": [
+						{ "_doc": "a line break before the next label («Cowvin123<br>Strong Example:») or an emoji-led line", "pattern": " / (?=[^/<:]{1,30}: / )| / (?=\\p{Extended_Pictographic})", "form": "<br>" },
+						{ "_doc": "a one-word value after its label joins it with a space («Example: MooM@sk!Fly88»)", "pattern": "(?<=:) / (?=[^\\s/<]+(?: / |<br>|</p>))", "form": " " }
+					],
+					"flags": "gu"
+				}
 			},
 			"activity_request": {
 				"_doc": "A speech-bubble request whose own words ask the answers to be mixed up is an activity, not the standard speech bubble: it goes to the developer hand-off page with a placeholder on the lesson page. Env SBACTIVITY_OFF.",
@@ -11684,6 +11720,12 @@
 				"level_menu_tabs": {
 					"enabled": true,
 					"env": "LEVELMENUTABS_OFF",
+					"body_lines": {
+						"_doc": "THE LINE TYPED AFTER A [BODY] TAG UNDER A LEVEL TAB IS THE PANE'S TOO. A writer may type the lead line of a level tab after a red [Body] tag («[Tabs 1] Novice Learning Intentions» then «[Body] We are learning:», SMFUN02); the published pane keeps it («<p>We are learning:</p>» over the list), as it does when the line is typed plain (SMFUN01). The tag's own words are read with the tab's lines. Env LEVELTABBODY_OFF.",
+						"enabled": true,
+						"env": "LEVELTABBODY_OFF",
+						"tags": ["body"]
+					},
 					"bare_level_pattern": "^(novice|emergent)$",
 					"_doc_bare_level_pattern": "A level-menu tab labelled with the level word alone («[Tab 1] Novice», «[Tab 2] Emergent») carries both sides of that level: its «We are learning:» and «I can:» runs split through the level LI / SC reader. Read only with the level openers (level_section_forms, env LEVELOPEN_OFF).",
 					"label_pattern": "^(\\p{L}+)\\s+(learning\\s+intentions?|success\\s+criteria)$",
@@ -12424,7 +12466,7 @@
 		},
 		"join_same_link": {
 			"_doc": "Two text links to one address side by side on a line, with nothing but spaces, a dash or a full stop between them, are one link: the writer's line was linked in pieces. Buttons and two-language links are never joined. Env SAMELINKJOIN_OFF.",
-			"enabled": true,
+			"enabled": false,
 			"env": "SAMELINKJOIN_OFF",
 			"whole_page": {
 				"_doc": "The same join outside the lesson text: a module menu link broken into pieces by the Word document is one link. Env MENULINKJOIN_OFF.",
@@ -12533,7 +12575,13 @@
 					"enabled": true,
 					"env": "ALERTH5KEEP_OFF",
 					"digits": [5],
-					"classes": ["alert"]
+					"classes": ["alert"],
+					"h4": {
+						"_doc": "INSIDE AN ALERT BOX THE WRITER'S [H4] STAYS LEVEL 4 TOO. A writer who types «[H4] An example of writing an ode» as the title of a side box gets an h4 on the published page; the page's ranking moved it to h5. Across the pool's alert boxes, a writer's [H4] is published as h4 in 20 of 21 places, and PageForge built 8 of them at another level. A heading whose writer digit is listed here keeps it when the innermost callout box round it is an alert, as the [H5] rule above does. Env ALERTH4KEEP_OFF.",
+						"enabled": true,
+						"env": "ALERTH4KEEP_OFF",
+						"digits": [4]
+					}
 				},
 				"in_activity": {
 					"_doc": "INSIDE AN ACTIVITY BOX THE WRITER'S [H4] STAYS LEVEL 4. A free-body [H#] is built at the writer's digit + the body shift and the page's outline is then ranked, but activity boxes are left out of that ranking, so a writer's [H4] inside a box stayed h5 — one level below the human (BLL240's «Words making the 'ur' sound», ENWJ206, TWHA906). Across the pool's in-box [H4] headings that PageForge builds as h5, the human builds h4 at 11, h3 at 7 and h5 at 1. With this on, a listed digit is marked when it is built (a transient data-wdb marker) and the re-leveller pins it at the digit only when the heading sits inside an activity box, with no widget or excluded callout between; elsewhere the marker is dropped and the heading takes the standing treatment. Env INBOXDIGIT_OFF.",
@@ -12783,7 +12831,7 @@
 			"_note_alert_table": "Writers AUTHOR a side alert box as a 1x1 TABLE whose single cell leads with the positional tag '[Alert box on right hand side]' (also '[Alert box to the right]', ENGS302 lesson 2) then [H3] title + [Text] + bullets. Through #layoutTableGrid the [alert] tag would be DROPPED and the title/bullets rendered as PLAIN content in the page's default col — no alert box, no positioning. The human renders <div class=\"col-md-4\"><div class=\"alert top\">{h3 + p + ul}</div></div> (ENGS302_1.0). ContentConverter.#alertTable intercepts a single-cell table whose lead is a POSITIONAL [alert...] tag (positional_only) BEFORE the grid, parses the position/style keywords, and renders the rest of the cell via #renderCellParts wrapped in the alert callout + col. positional_only keeps the scope to this form; plain [alert]/[alert solid]-in-table and FREE-BODY positional alerts ('[Alert box to right]') are not handled here. The pairing with the main content's col-md-8 is side_pair. Env ALERTTBL_OFF uses the plain grid."
 		},
 		"journal_button_heading": {
-			"enabled": true,
+			"enabled": false,
 			"env": "JOURNALBTNHEAD_OFF",
 			"button_pattern": "(?:<a\\b[^>]*\\bhref=\"([^\"]*)\"[^>]*>\\s*)?<div class=\"externalButton\">\\s*(?:go\\s+to\\s+(?:(?:your|the|my)\\s+)?(?:learning\\s+)?journal)\\s*[.!]?\\s*</div>(?:\\s*</a>)?",
 			"heading_html": "<h4 class=\"goJournal\">Go to your journal</h4>",
@@ -12844,7 +12892,12 @@
 				"min_words": 8,
 				"label_row_max_words": 3,
 				"words_col": "col-md-8 col-12",
-				"picture_col": "col-md-4 col-12"
+				"picture_col": "col-md-4 col-12",
+				"words_cell_picture": {
+					"_doc": "A WORDS CELL THAT HOLDS A PICTURE OF ITS OWN IS NOT THE WORDS. Two pictures set side by side, each with a caption («[image] Lunar eclipse: Image from NASA website <link>» ║ «[image] A “blood moon” lunar eclipse as seen from Earth. Image from NASA website <link>»), read as a picture and a paragraph when one caption ran to the paragraph's length, so one picture was built narrow and the other wide. A row whose longer cell also carries a picture request is not a picture-and-words row, and the table is left to the other layout rules. Env PICWORDSCELLPIC_OFF.",
+					"enabled": true,
+					"env": "PICWORDSCELLPIC_OFF"
+				}
 			},
 			"cell_video": {
 				"enabled": true,
@@ -13378,7 +13431,7 @@
 			},
 			"lesson_overview_title": {
 				"_doc": "A SHORT TITLE TYPED AFTER «[Lesson Overview]» IS THE LESSON'S TITLE. A writer types «[Lesson Overview] Steps to Strengthening my Hauora» (CEDW501, five lessons of six) and the published page's h1 is those words; the marker is a section marker, so the words stayed page text and the page took a later heading as its title. A tag whose words are a short title (nine words or fewer, no closing punctuation, one line) is read as the lesson's title bar. Env LOTITLE_OFF.",
-				"enabled": true,
+				"enabled": false,
 				"env": "LOTITLE_OFF",
 				"max_words": 9,
 				"deny_pattern": "[.:!?]\\s*$"

@@ -6923,7 +6923,15 @@ class InteractiveBuilder {
 	static #bubbleLineBreaks(html, tpl) {
 		const c = tpl.line_slash ?? tpl.speechBubble?.line_slash ?? tpl.interactive_builders?.speechBubble?.line_slash;
 		if (!html || !c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "SBSLASH_OFF"])) return html;
-		return html.replace(/<p>(?:(?!<\/p>)[\s\S])*<\/p>/g, (p) => p.replace(new RegExp(c.pattern, "g"), c.form));
+		// … and after a label's colon or before an emoji-led line (line_slash.after_label; env SBSLASHCOLON_OFF)
+		const al = c.after_label;
+		const alRules = al && al.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[al.env ?? "SBSLASHCOLON_OFF"])
+			? (al.rules ?? []).map((r) => ({ re: new RegExp(r.pattern, al.flags ?? "gu"), form: r.form ?? c.form })) : [];
+		return html.replace(/<p>(?:(?!<\/p>)[\s\S])*<\/p>/g, (p) => {
+			let q1 = p.replace(new RegExp(c.pattern, "g"), c.form);
+			for (const r of alRules) q1 = q1.replace(r.re, r.form);
+			return q1;
+		});
 	}
 
 	/**

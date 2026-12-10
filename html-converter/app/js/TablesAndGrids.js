@@ -543,9 +543,14 @@ class TablesAndGrids {
 		const lab = rows[0];
 		if (rows.length > 1 && !lab.some(isPic) && lab.every((c) => words(c) <= (pw.label_row_max_words ?? 3))) { body = rows.slice(1); from = 1; }
 		const minW = pw.min_words ?? 8;
+		// a words cell that carries a picture request of its own is a second picture with its caption, not the words
+		const wcp = pw.words_cell_picture;
+		const ownPic = (wcp && wcp.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[wcp.env || "PICWORDSCELLPIC_OFF"]))
+			? (c) => picRe.test(String(c ?? "")) : () => false;
 		const sides = [];
 		for (const [a, b] of body) {
 			const pa = isPic(a), pb = isPic(b);
+			if ((pa && ownPic(b)) || (pb && ownPic(a))) return null;
 			if (pa && !pb && words(b) >= minW) sides.push(0);
 			else if (pb && !pa && words(a) >= minW) sides.push(1);
 			else return null;

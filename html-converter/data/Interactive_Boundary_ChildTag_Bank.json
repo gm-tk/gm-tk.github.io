@@ -128,6 +128,14 @@
 				"env": "BAREACT_OFF",
 				"pattern": "^\\**\\s*activity\\s+(\\d{1,2}[a-z]?)\\s*\\**\\s*[:.]?\\s*$"
 			},
+			"merged_id_title": {
+				"_doc": "THE MERGED ITEM'S NUMBER-AND-TITLE LINE IS THE NEXT BOX'S TITLE. A writer merging an activity from another course types «[Merged Item] 6EOther countries» — the new number glued to the title — and then the opener «[Rename Activity 2D to become 6E]» with the old resource's address; the published page opens box 6E with the h3 «Other countries». The line printed as a paragraph «6E Other countries» in the box before. A merged-item tag line whose words are an activity number and a title, followed within a few items by the opener of that same number, gives that box its title (the number dropped) and prints nothing itself. Env MERGEDIDTITLE_OFF.",
+				"enabled": true,
+				"env": "MERGEDIDTITLE_OFF",
+				"tag_pattern": "\\bmerged?\\s+items?\\b",
+				"id_title_pattern": "^\\**\\s*(\\d{1,2}[A-Z])\\s*([A-Z][^\\n]{1,80}?)\\s*\\**\\s*$",
+				"window": 3
+			},
 			"opener_tags": [
 				"activity",
 				"activity heading",
@@ -491,7 +499,7 @@
 			},
 			"speech_bubble_ends_before": {
 				"_doc": "A speech bubble that already holds words ends its capture before a [button] or [MTK quiz]: those are the page's own elements, and absorbed they made the whole run of bubbles a placeholder.",
-				"enabled": true,
+				"enabled": false,
 				"env": "SBBUTTONEND_OFF",
 				"tags": ["button"],
 				"min_words": 3

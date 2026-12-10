@@ -105,6 +105,9 @@ class InteractiveScanner {
 		// sees exactly a typed opener. Not on bilingual pages (their number is a table row);
 		// never beside a typed opener with the same id.
 		// Data: BoundaryBank._meta.opener_rule.id_heading_opener   Env: IDHEAD_OFF
+		// A merged-item tag line «[Merged Item] 6EOther countries» before the opener of box 6E is that box's title.
+		// Data: BoundaryBank._meta.opener_rule.merged_id_title   Env: MERGEDIDTITLE_OFF
+		this.#mergedIdTitles(items, run, page, reoMode);
 		this.#idHeadingOpeners(items, normaliser, run, page, reoMode);
 		// A bracket-less red `Activity 4A` line — the writer coloured the opener but typed no
 		// brackets, so it parses as noise with no primary and the box never opens (ENGI102
@@ -2294,6 +2297,46 @@ class InteractiveScanner {
 		return n;
 	};
 
+	/** A merged-item tag line whose words are an activity number and a title («[Merged Item] 6EOther countries»), followed
+	 *  within a few items by the opener of that number, titles that box: the opener takes the title (number dropped) and
+	 *  the line prints nothing. Returns the count. Data opener_rule.merged_id_title; env MERGEDIDTITLE_OFF. */
+	static #mergedIdTitles(items, run, page, reoMode) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.merged_id_title;
+		if (!cfg || cfg.enabled === false || reoMode) return 0;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "MERGEDIDTITLE_OFF"]) return 0;
+		const tagRe = new RegExp(cfg.tag_pattern ?? "\\bmerged?\\s+items?\\b", "i");
+		const idRe = new RegExp(cfg.id_title_pattern ?? "^\\**\\s*(\\d{1,2}[A-Z])\\s*([A-Z][^\\n]{1,80}?)\\s*\\**\\s*$");
+		const win = cfg.window ?? 3;
+		let n = 0;
+		for (let i = 0; i < items.length; i++) {
+			const it = items[i];
+			if (it.type !== "tag" || it.consumedBy !== undefined || !tagRe.test(String(it.text ?? ""))) continue;
+			if (it.parse?.primary?.directive === "CONTAINER_OPEN") continue;
+			const tail = String(it.blackAfter ?? "").replace(/\s+/g, " ").trim();
+			const m = tail.match(idRe);
+			if (!m) continue;
+			const id = m[1].toUpperCase(), title = m[2].replace(/\*/g, "").trim();
+			for (let k = i + 1, seen = 0; k < items.length && seen <= win; k++) {
+				const x = items[k];
+				if (x.type === "black" && !String(x.text ?? "").trim()) continue;
+				seen++;
+				const p = x.parse?.primary;
+				if (x.type === "tag" && p?.tag === "activity" && p.directive === "CONTAINER_OPEN") {
+					if ((x.parse.numbers ?? []).some((v) => String(v).toUpperCase() === id) && !String(x._embeddedTitle ?? "").trim()) {
+						x._embeddedTitle = title;
+						it._mergedIdTitle = { raw: tail, id };
+						it.blackAfter = "";
+						n++;
+					}
+					break;
+				}
+			}
+		}
+		if (n && run && typeof run.AddNote === "function")
+			run.AddNote("info", "InteractiveScanner", `Page ${page?.lessonLabel ?? "?"}: ${n} merged-item number-and-title line(s) made the title of the box they name (opener_rule.merged_id_title).`);
+		return n;
+	};
+
 	static #idHeadingOpeners(items, normaliser, run, page, reoMode) {
 		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.id_heading_opener;
 		if (!cfg || cfg.enabled === false || reoMode || !normaliser) return 0;
@@ -2562,6 +2605,9 @@ class InteractiveScanner {
 						}
 					}
 				}
+				// A two-language table headed «Learning journal» ║ «Hautaka ako» after a widget that holds its table is the lesson's
+				// journal note, set out after the box (dual_language.section_grouping.journal_note_after_box; env JOURNALNOTEOUT_OFF).
+				if (bundle.tables.length > 0 && InteractiveScanner.#reoModeFor(run) && BilingualBuilder.journalNoteTable(next.block) >= 0) break;
 				// A FOLLOWING ONE-ROW TABLE OF A PICTURE BESIDE THE WRITER'S ALERT IS THE PAGE'S OWN LAYOUT, not more of this widget's
 				// data: «[Image] <address> ║ [alert] …» typed straight after a word-highlighter or other widget table was swallowed into
 				// its hand-off box (OSAI101 lesson 2); the human builds the alert beside the picture on the page. A widget that already

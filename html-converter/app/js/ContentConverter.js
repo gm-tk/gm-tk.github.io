@@ -272,6 +272,9 @@ class ContentConverter {
 				const labRe0 = new RegExp(lmt.label_pattern, "iu");
 				const labRe = { exec: (s) => labRe0.exec(s) || (bareRe !== null ? bareRe.exec(s) : null) };
 				const isTab = (x) => x && x.type === "tag" && ["tabs", "tab n"].includes(x.parse?.primary?.tag);
+				const bl = lmt.body_lines;
+				const bodyTags = bl && bl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[bl.env ?? "LEVELTABBODY_OFF"])
+					? new Set(bl.tags ?? ["body"]) : null;
 				const groups = new Map();
 				bodyItems.forEach((x, k) => { if (x.consumedBy !== undefined && isTab(x)) { if (!groups.has(x.consumedBy)) groups.set(x.consumedBy, []); groups.get(x.consumedBy).push(k); } });
 				for (const [cb, idxs] of groups) {
@@ -286,6 +289,9 @@ class ContentConverter {
 							const x = bodyItems[j];
 							if (x.consumedBy !== cb || isTab(x)) break;
 							if (x.type === "black") lines.push(...String(x.text || "").split("\n"));
+							// a [Body] tag's own words are the tab's line too (level_menu_tabs.body_lines; env LEVELTABBODY_OFF)
+							else if (bodyTags && x.type === "tag" && bodyTags.has(x.parse?.primary?.tag) && String(x.blackAfter || "").trim())
+								lines.push(...String(x.blackAfter).split("\n"));
 						}
 						// a bare level tab, or a «Learning Intentions» tab whose own lines go on into the «I can:» run, carries
 						// both sides (the LI / SC split)
@@ -1321,6 +1327,7 @@ class ContentConverter {
 		this.#assetTodoPrepass(bodyItems, tpl);
 		this.#resourceLinkPrepass(bodyItems, tpl);
 		this.#csVideoPrepass(bodyItems, tpl);   // KB c64, before the coalesce for the same reason
+		this.#boldLeadButtonLabel(bodyItems, tpl);   // «**Label** [Insert button …] address» (buttons.bold_lead_label; env BTNBOLDLEAD_OFF)
 		ListsAndRuns.coalesceBlackRuns(menuItems);
 		ListsAndRuns.coalesceBlackRuns(bodyItems);
 
@@ -7134,8 +7141,17 @@ class ContentConverter {
 			n++;
 			return Utils.FillTemplate(cfg.note, { url: href });
 		});
+		// any link to a picture library, whatever its words (stock_source_link.any_words; env STOCKANYLINK_OFF)
+		const aw = cfg.any_words;
+		const out2 = aw && aw.enabled !== false && aw.host_pattern && !(typeof process !== "undefined" && process.env && process.env[aw.env ?? "STOCKANYLINK_OFF"])
+			? out.replace(/<a href="([^"]+)"[^>]*>((?:[^<]|<\/?(?:b|i|u|strong|em)>)*)<\/a>/g, (w, href) => {
+				if (!new RegExp(aw.host_pattern, "i").test(href)) return w;
+				n++;
+				return Utils.FillTemplate(cfg.note, { url: href });
+			})
+			: out;
 		if (n) run?.AddNote?.("info", "ContentConverter", `${n} picture library address(es) moved out of the lesson text into a developer note (stock_source_link).`);
-		return out;
+		return out2;
 	};
 
 	/**
@@ -10195,6 +10211,27 @@ class ContentConverter {
 		}
 		if (n) run?.AddNote?.("info", "ContentConverter", `${n} formatting request${n === 1 ? "" : "s"} inside a sentence applied in place (inline_format_request).`);
 	}
+
+	/** The bold label typed before a button request on the same line labels the button and prints nothing itself
+	 *  (buttons.bold_lead_label; env BTNBOLDLEAD_OFF). */
+	static #boldLeadButtonLabel(bodyItems, tpl) {
+		const cfg = tpl.buttons?.bold_lead_label;
+		if (!cfg || cfg.enabled === false) return;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "BTNBOLDLEAD_OFF"]) return;
+		const labRe = new RegExp(cfg.label_pattern ?? "^\\s*\\*\\*\\s*([^*]+?)\\s*\\*\\*\\s*:?\\s*$");
+		const reqRe = new RegExp(cfg.request_pattern ?? "\\b(?:insert|add|create)\\s+(?:a\\s+)?button\\b", "i");
+		for (let i = 1; i < bodyItems.length; i++) {
+			const it = bodyItems[i], pv = bodyItems[i - 1];
+			if (!it || it.type !== "tag" || it.consumedBy !== undefined || it._consumed) continue;
+			if (!pv || pv.type !== "black" || pv.consumedBy !== undefined || pv._consumed || pv.block !== it.block) continue;
+			const raw = String(it.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\s+/g, " ");
+			if (!reqRe.test(raw) || !/https?:\/\//.test(String(it.blackAfter ?? "") + " " + JSON.stringify(it.block?.links ?? []))) continue;
+			const m = String(pv.text ?? "").match(labRe);
+			if (!m || m[1].split(/\s+/).length > (cfg.max_words ?? 6)) continue;
+			it._leadLabel = m[1].replace(/:$/, "").trim();
+			pv.text = "";   // the label line prints nothing (a later pass merges black runs, so a mark would be lost)
+		}
+	};
 
 	static #csVideoPrepass(bodyItems, tpl) {
 		const cfg = tpl.elements?.cs_video_marker;
@@ -14990,7 +15027,11 @@ class ContentConverter {
 			// marker the re-leveller pins only when the innermost callout box round the heading is an alert, and drops elsewhere
 			{
 				const _kal = _kwd?.in_alert;
-				if (reOn && _kal && _kal.enabled !== false && (_kal.digits ?? []).includes(digit) && /^h\d$/.test(tag)
+				// (the writer's [H4] holds in an alert box too: keep_writer_digit.in_alert.h4; env ALERTH4KEEP_OFF)
+				const _k4 = _kal?.h4;
+				const _kalDigits = (_kal?.digits ?? []).concat(_k4 && _k4.enabled !== false
+					&& !(typeof process !== "undefined" && process.env && process.env[_k4.env || "ALERTH4KEEP_OFF"]) ? (_k4.digits ?? []) : []);
+				if (reOn && _kal && _kal.enabled !== false && _kalDigits.includes(digit) && /^h\d$/.test(tag)
 					&& !(typeof process !== "undefined" && process.env && process.env[_kal.env || "ALERTH5KEEP_OFF"]))
 					_hHtml = _hHtml.replace(/^<h(\d)/, `<h$1 data-wda="${digit}"`);
 			}
@@ -15240,7 +15281,7 @@ class ContentConverter {
 			// SHORT trailing phrase as the label when one looks plausible, falling back to a
 			// sensible default label otherwise; any leftover running prose is re-emitted as
 			// ordinary body text rather than being swallowed into the button.
-			let label = (this.#norm.RenderText(it.text) || "").replace(/\*/g, "").trim();
+			let label = it._leadLabel || (this.#norm.RenderText(it.text) || "").replace(/\*/g, "").trim();
 			let trailing = "";
 			if (tag === "external link button" && url) {
 				const after = it.blackAfter.replace(/https?:\/\/[^\s\]]+/, "").replace(/\*/g, "").trim();
@@ -15486,6 +15527,10 @@ class ContentConverter {
 				if (tm) {
 					label = tm[1].charAt(0).toUpperCase() + tm[1].slice(1);
 					labelDefaulted = false;
+					// the sentence that named the button stays on the page above it (topic_label.keep_sentence; env BTNTOPICSENTENCE_OFF)
+					const ks = tl.keep_sentence;
+					if (ks && ks.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ks.env ?? "BTNTOPICSENTENCE_OFF"]))
+						out.push(...ListsAndRuns.renderBlackText(lead, run, it.block?.links));
 				} else if (lead.replace(/\*/g, "").split(/\s+/).filter((w) => /\p{L}/u.test(w)).length >= (kll.min_words ?? 4))
 					out.push(...ListsAndRuns.renderBlackText(lead, run, it.block?.links));
 			}
