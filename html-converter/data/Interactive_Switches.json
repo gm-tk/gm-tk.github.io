@@ -14,15 +14,15 @@
 		"per_type": "PageForge"
 	},
 	"types": {
-		"accordion": "off",
+		"accordion": "on",
 		"carousel": "off",
 		"clickDrop": "off",
 		"dragAndDrop": "off",
 		"dropDown": "off",
-		"flipCard": "off",
+		"flipCard": "on",
 		"glossary": "off",
 		"hint": "off",
-		"hintSlider": "off",
+		"hintSlider": "on",
 		"memoryGame": "off",
 		"modal": "off",
 		"multiChoiceQuiz": "off",
