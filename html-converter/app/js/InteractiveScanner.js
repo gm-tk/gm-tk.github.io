@@ -116,6 +116,11 @@ class InteractiveScanner {
 		// sentence never matches.
 		// Data: BoundaryBank._meta.opener_rule.bare_red_opener   Env: BAREACT_OFF
 		this.#bareRedOpeners(items, normaliser, run, page, reoMode);
+		// AN ACCORDION ASKED FOR BY COUNT: «[create 3 accordions]» and the next three section titles become the accordion's
+		// opener and its numbered panels, re-tagged in place. Data: BoundaryBank._meta.opener_rule.count_led_accordion   Env: ACCCOUNTLED_OFF
+		this.#bodyThenHeadingTags(items, normaliser, run);
+		this.#countLedAccordions(items, normaliser, run);
+		this.#tableCellAccordions(items, normaliser, run);
 
 		// rolling context: the most recent heading/element text, so each
 		// bundle can say where it sits ("After heading …") for the manifest
@@ -455,6 +460,24 @@ class InteractiveScanner {
 				// table stays content and is NOT captured. Data dual_language.content_table_guard.headerless_sections;
 				// env REOSECTIONTABLE_OFF.
 				if (cellType && !personaType && _ctgOn && InteractiveScanner.#headerlessSectionTable(it.block, cellType.type)) cellType = null;
+				// a two-column table headed with a card's front and back is flip cards (member_rule.face_header_table; env FLIPHEADTABLE_OFF)
+				if (!cellType && !(_ctgOn && this.#bilingualContentTable(it.block))) {
+					const fht = DataService.Data.BoundaryBank?._meta?.member_rule?.face_header_table;
+					if (fht && fht.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[fht.env || "FLIPHEADTABLE_OFF"])) {
+						const rows = (it.block?.rows ?? []).filter((r) => Array.isArray(r) && r.some((c) => String(c ?? "").trim()));
+						const cellOf = (c) => String(c ?? "").replace(/\*\*/g, "").trim();
+						const short = (c) => !/\[RED TEXT\]/.test(String(c ?? "")) && cellOf(c).split(/\s+/).length <= (fht.max_header_words ?? 8);
+						if (rows.length >= 1 + (fht.min_rows ?? 2) && rows.every((r) => r.length === 2)
+							&& short(rows[0][0]) && short(rows[0][1])
+							&& new RegExp(fht.front_pattern, "i").test(cellOf(rows[0][0])) && new RegExp(fht.back_pattern, "i").test(cellOf(rows[0][1]))
+							&& rows.slice(1).every((r) => cellOf(r[0]) && cellOf(r[1]))) {
+							cellType = { type: fht.as_type, canonTag: fht.canon_tag };
+							// the header row is the writer's column labels: marked as such (wholly red) so the card builder drops it
+							const hi = it.block.rows.indexOf(rows[0]);
+							if (hi >= 0) it.block.rows[hi] = rows[0].map((c) => `\u{1f534}[RED TEXT] ${cellOf(c)} [/RED TEXT]\u{1f534}`);
+						}
+					}
+				}
 				if (cellType) {
 					const bankEntry2 = bank.interactives[cellType.type] ?? null;
 					const tableBundle = {
@@ -2337,6 +2360,260 @@ class InteractiveScanner {
 		return n;
 	};
 
+	/**
+	 * AN ACCORDION ASKED FOR BY COUNT. «[create 3 accordions]» is an instruction the tag reader does not take for a
+	 * widget; the published pages build an accordion whose panels are the next N sections. The request is re-tagged in
+	 * place as the bare «[accordion]» opener and each of the next N section titles as «[accordion k]» with the title as
+	 * its tail, so the accordion's own capture and builder do the rest. A section title is the kind the first non-blank
+	 * line after the request is: a heading tag (later ones of the same level), or a short whole-bold black line (its
+	 * leading number kept). All N must be found before a widget / container / page tag or a higher heading, else the
+	 * page is left as it is. Data: BoundaryBank._meta.opener_rule.count_led_accordion   Env: ACCCOUNTLED_OFF
+	 */
+	static #countLedAccordions(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.count_led_accordion;
+		if (!cfg || cfg.enabled === false || !normaliser) return 0;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "ACCCOUNTLED_OFF"]) return 0;
+		const reqRe = new RegExp(cfg.pattern ?? "^\\[\\s*create\\s+(\\d{1,2})\\s+accordions?\\s*\\]$", "i");
+		const hTags = (cfg.heading_tags ?? ["h2", "h3", "h4", "h5"]).map((t) => String(t).toLowerCase());
+		const maxWords = cfg.bold_line_max_words ?? 12;
+		const clean = (s) => String(s ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\s+/g, " ").trim();
+		const boldTitle = (x) => {
+			if (!x || x.type !== "black") return null;
+			const s = String(x.text ?? "").trim();
+			if (!s.includes("**")) return null;
+			const rest = s.replace(/\*\*[^*]*\*\*/g, "").replace(/^\s*\d{1,2}\s*[.)]?\s*/, "").replace(/[\s.:]/g, "");
+			if (rest) return null;
+			const t = s.replace(/\*\*/g, "").replace(/\s+/g, " ").replace(/^(\d{1,2}[.)])(?=\S)/, "$1 ").trim();
+			return t && t.split(/\s+/).length <= maxWords ? t : null;
+		};
+		const headLevel = (x) => {
+			if (!x || x.type !== "tag") return null;
+			const p = x.parse?.primary;
+			if (!p || p.directive !== "ELEMENT") return null;
+			const t = String(p.tag || "").toLowerCase();
+			return hTags.includes(t) ? t : null;
+		};
+		let n = 0;
+		for (let i = 0; i < items.length; i++) {
+			const it = items[i];
+			if (it.type !== "tag" || it.consumedBy !== undefined || it.parse?.primary) continue;
+			const m = clean(it.text).match(reqRe);
+			if (!m) continue;
+			const want = parseInt(m[1], 10);
+			if (!(want >= 2)) continue;
+			let kind = null, level = null;
+			const heads = [];
+			for (let k = i + 1; k < Math.min(items.length, i + 1 + (cfg.max_items ?? 80)) && heads.length < want; k++) {
+				const x = items[k];
+				if (x.consumedBy !== undefined) break;
+				if (x.type === "black" && !String(x.text ?? "").trim()) continue;
+				const lv = headLevel(x);
+				if (!kind) {
+					if (lv) { kind = "heading"; level = lv; }
+					else if (boldTitle(x)) kind = "bold";
+					else break;
+				}
+				if (kind === "heading" && lv) {
+					if (lv === level) {
+						const t = String(x.blackAfter ?? "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+						if (!t) break;
+						heads.push({ k, title: t });
+						continue;
+					}
+					if (lv < level) break;   // a higher heading ends the run
+					continue;
+				}
+				if (kind === "bold" && lv) break;
+				if (x.type === "tag") {
+					const d = x.parse?.primary?.directive;
+					if (d === "INTERACTIVE" || d === "CONTAINER_OPEN" || d === "CONTAINER_CLOSE" || d === "PAGE_BOUNDARY" || d === "SECTION_MARKER") break;
+					continue;
+				}
+				if (kind === "bold") { const t = boldTitle(x); if (t) heads.push({ k, title: t }); }
+			}
+			if (heads.length !== want) continue;
+			// CLEAN PANELS ONLY (clean_panels_only): a writer's note, instruction or merged-item marker inside the panels is
+			// read by the accordion's panel walk as a note it does not show, and the black words after it go with it — such a
+			// run is left as it is (the page keeps every line). The span checked runs to the last panel's end found below.
+			const unclean = (x) => x && x.type === "tag" && (!x.parse?.primary || x.parse?.class === "instruction" || x.parse?.class === "noise"
+				|| x.parse?.instructionFragment || (cfg.unclean_tags ?? ["data marker"]).includes(String(x.parse?.primary?.tag || "").toLowerCase()));
+			let dirty = false;
+			for (let k = heads[0].k + 1; k < heads[heads.length - 1].k && !dirty; k++) dirty = unclean(items[k]);
+			if (!dirty) {
+				const allowedT = new Set((cfg.panel_tags ?? ["body", "image", "video", "external link", "link", "data marker"]).map((t) => String(t).toLowerCase()));
+				for (let k = heads[heads.length - 1].k + 1; k < Math.min(items.length, heads[heads.length - 1].k + 1 + (cfg.max_items ?? 80)); k++) {
+					const x = items[k];
+					if (x.consumedBy !== undefined || x.type !== "tag") { if (x.consumedBy !== undefined) break; continue; }
+					const p = x.parse?.primary, lv = headLevel(x);
+					const inPanel = lv ? (kind === "heading" && lv > level)
+						: !!p && (p.directive === "INLINE" || ((p.directive === "ELEMENT" || p.directive === "SUBTAG") && allowedT.has(String(p.tag || "").toLowerCase())));
+					if (!inPanel) break;
+					if (unclean(x)) { dirty = true; break; }
+				}
+			}
+			if (dirty && cfg.clean_panels_only !== false) {
+				run?.AddNote?.("info", "InteractiveScanner", `«${clean(it.text)}»: left as it is — a note or merged-item marker inside its panels would be lost (count_led_accordion.clean_panels_only).`);
+				continue;
+			}
+			const op = normaliser.Parse("[accordion] ");
+			if (op?.primary?.tag !== "accordion") continue;
+			const parsed = heads.map((_, j) => normaliser.Parse(`[accordion ${j + 1}] `));
+			if (parsed.some((p) => p?.primary?.tag !== "accordion")) continue;
+			it._countLed = { raw: it.text };
+			it.text = "[accordion]";
+			it.parse = op;
+			it.blackAfter = "";
+			heads.forEach((h, j) => {
+				const x = items[h.k];
+				items[h.k] = { type: "tag", text: `[accordion ${j + 1}]`, parse: parsed[j], blackAfter: h.title, block: x.block, _countLed: { raw: x.text } };
+			});
+			// THE LAST PANEL'S END: after the last title, the first tag that is not a panel's own content (panel_tags: text,
+			// picture, video, link …; in the heading form a lower heading too) — a heading of the title's level or higher, an
+			// instruction, a widget, a box — ends the accordion: an «[end accordion]» closer is put before it
+			if (cfg.close_last_panel !== false) {
+				const allowed = new Set((cfg.panel_tags ?? ["body", "image", "video", "external link", "link", "data marker"]).map((t) => String(t).toLowerCase()));
+				const last = heads[heads.length - 1].k;
+				for (let k = last + 1; k < Math.min(items.length, last + 1 + (cfg.max_items ?? 80)); k++) {
+					const x = items[k];
+					if (x.consumedBy !== undefined) break;
+					if (x.type !== "tag") continue;
+					const p = x.parse?.primary;
+					const lv = headLevel(x);
+					const inPanel = lv ? (kind === "heading" && lv > level)
+						: !!p && (p.directive === "INLINE" || ((p.directive === "ELEMENT" || p.directive === "SUBTAG") && allowed.has(String(p.tag || "").toLowerCase())));
+					if (inPanel) continue;
+					if (p?.directive !== "CONTAINER_CLOSE") {
+						const cl = normaliser.Parse("[end accordion] ");
+						if (cl?.primary?.directive === "CONTAINER_CLOSE") items.splice(k, 0, { type: "tag", text: "[end accordion]", parse: cl, blackAfter: "", block: x.block, _countLed: { close: true } });
+					}
+					break;
+				}
+			}
+			run?.AddNote?.("info", "InteractiveScanner", `«${clean(it._countLed.raw)}»: an accordion of ${want} panels, «${heads.map((h) => h.title).join("», «")}» (count_led_accordion).`);
+			n++;
+		}
+		return n;
+	}
+
+	/**
+	 * AN ACCORDION TYPED AS A TABLE OF NUMBERED CELLS: «[Accordion]» then a table whose every cell opens with a numbered
+	 * accordion tag — a whole panel in one cell («[Accordion 1] Title / [Body] …») or a title cell and a text cell
+	 * («[accordion 1] / Title ║ [accordion text 1] / …», in rows or columns). The table is replaced by «[accordion N] title»
+	 * items, each followed by its cell's lines as their own items, and an «[end accordion]» after the last panel.
+	 * Data opener_rule.table_cell_accordion; env ACCTABLECELL_OFF.
+	 */
+	/** «[Body] [H3] text»: a tag line of a body tag then a heading tag is read as body text (opener_rule.body_then_heading_tag; env BODYTHENHEAD_OFF). */
+	static #bodyThenHeadingTags(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.body_then_heading_tag;
+		if (!cfg || cfg.enabled === false || !normaliser) return 0;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "BODYTHENHEAD_OFF"]) return 0;
+		const re = new RegExp(cfg.pattern, "i");
+		const cl = (x) => String(x?.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\s+/g, " ").trim();
+		const headRe = /^h[1-6]$/i;
+		let n = 0;
+		for (let i = 0; i < items.length; i++) {
+			let it = items[i];
+			if (it.type !== "tag" || it.consumedBy !== undefined) continue;
+			let s = cl(it);
+			// the two tags in two red runs: «[Body]» (nothing after it) then «[H3] text» on the same line
+			const nx = items[i + 1];
+			if (!re.test(s) && String(it.parse?.primary?.tag || "").toLowerCase() === "body" && !String(it.blackAfter ?? "").trim()
+				&& nx?.type === "tag" && nx.consumedBy === undefined && headRe.test(String(nx.parse?.primary?.tag || "")) && nx.block === it.block
+				&& re.test(s + " " + cl(nx))) { s = s + " " + cl(nx); it = nx; i++; }
+			else if (!re.test(s)) continue;
+			const p = normaliser.Parse(cfg.as ?? "[body] ");
+			if (!p?.primary) continue;
+			it.parse = p;
+			run?.AddNote?.("info", "InteractiveScanner", `«${s}» read as body text: the writer's first tag (body_then_heading_tag).`);
+			n++;
+		}
+		return n;
+	}
+
+	static #tableCellAccordions(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.table_cell_accordion;
+		if (!cfg || cfg.enabled === false || !normaliser) return 0;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "ACCTABLECELL_OFF"]) return 0;
+		if (typeof PageSplitter === "undefined" || typeof PageSplitter.BuildItemStream !== "function") return 0;
+		const openers = new Set((cfg.opener_tags ?? ["accordion"]).map((t) => String(t).toLowerCase()));
+		const titleRe = new RegExp(cfg.title_pattern, "i"), textRe = new RegExp(cfg.text_pattern, "i");
+		const brk = cfg.cell_line_break ?? " / ";
+		const RED = /^\s*\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}\s*/u;
+		const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+		let n = 0;
+		for (let i = 0; i < items.length; i++) {
+			const it = items[i];
+			if (it.type !== "tag" || it.consumedBy !== undefined) continue;
+			if (!openers.has(String(it.parse?.primary?.tag || "").toLowerCase())) continue;
+			if (/\d/.test(clean(it.text).replace(/\u{1f534}|\[\/?RED TEXT\]/gu, ""))) continue;   // a numbered member, not the opener
+			if (clean(it.blackAfter)) continue;
+			let t = i + 1;
+			while (t < items.length && items[t].type === "black" && !clean(items[t].text)) t++;
+			const tbl = items[t];
+			if (!tbl || tbl.type !== "table" || tbl.consumedBy !== undefined) continue;
+			const panels = new Map();
+			let ok = true;
+			for (const row of (tbl.block?.rows ?? [])) {
+				for (const cell of (row ?? [])) {
+					const raw = String(cell ?? "");
+					if (!clean(raw.replace(/\u{1f534}|\[\/?RED TEXT\]/gu, ""))) continue;
+					const m = raw.match(RED);
+					const tag = m ? clean(m[1]) : "";
+					const tm = tag.match(textRe), hm = tm ? null : tag.match(titleRe);
+					if (!tm && !hm) { ok = false; break; }
+					const num = parseInt(tm ? (tm[1] ?? tm[2]) : hm[1], 10);
+					const segs = raw.slice(m[0].length).replace(/^\/\s*/, "").split(brk).map((s) => s.trim()).filter((s) => s);
+					const p = panels.get(num) ?? { title: null, body: [] };
+					if (hm) {
+						if (p.title !== null) { ok = false; break; }
+						p.title = (segs.shift() ?? "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+						p.body.push(...segs);
+					} else p.body.push(...segs);
+					panels.set(num, p);
+				}
+				if (!ok) break;
+			}
+			if (!ok || panels.size < (cfg.min_panels ?? 1)) continue;
+			const nums = [...panels.keys()].sort((a, b) => a - b);
+			if (nums.some((v, j) => v !== j + 1)) continue;
+			if (nums.some((v) => !panels.get(v).title || !panels.get(v).body.length)) continue;
+			const out = [];
+			for (const v of nums) {
+				const parsed = normaliser.Parse(`[accordion ${v}] `);
+				if (parsed?.primary?.tag !== "accordion") { ok = false; break; }
+				const p = panels.get(v);
+				out.push({ type: "tag", text: `[accordion ${v}]`, parse: parsed, blackAfter: p.title, block: tbl.block, _tableCell: true });
+				const made = PageSplitter.BuildItemStream(p.body.map((s) => ({ kind: "para", text: s, links: (tbl.block?.links ?? []).slice(), wtPage: tbl.block?.wtPage, list: "", listLevel: 0 })), normaliser);
+				// CLEAN PANELS ONLY: a writer's note or instruction inside a panel («[Audioplayer] for [Audiovisual item 76]») is
+				// read by the panel walk as a note it does not show — such a table stays whole on the hand-off page
+				const allowedT = new Set((cfg.panel_tags ?? []).map((s) => String(s).toLowerCase()));
+				const bad = cfg.clean_panels_only === false ? null : made.find((x) => x.type === "tag" && (!x.parse?.primary || x.parse?.class === "instruction"
+					|| x.parse?.class === "noise" || x.parse?.instructionFragment
+					|| (allowedT.size && x.parse.primary.directive !== "INLINE" && !allowedT.has(String(x.parse.primary.tag || "").toLowerCase()))));
+				if (bad) {
+					run?.AddNote?.("info", "InteractiveScanner", `an accordion typed as a table of numbered cells left as it is: «${clean(bad.text)}» (${bad.parse?.primary?.tag ?? "no tag"}) inside a panel would be lost (table_cell_accordion.clean_panels_only).`);
+					ok = false; break;
+				}
+				out.push(...made);
+			}
+			if (!ok) continue;
+			let a = t + 1;
+			while (a < items.length && items[a].type === "black" && !clean(items[a].text)) a++;
+			// the writer's own closer, or the next numbered panel typed after the table («[Accordion 2] …»), keeps it open
+			const closed = items[a]?.type === "tag" && (items[a].parse?.primary?.directive === "CONTAINER_CLOSE"
+				|| openers.has(String(items[a].parse?.primary?.tag || "").toLowerCase()));
+			if (!closed) {
+				const cl = normaliser.Parse("[end accordion] ");
+				if (cl?.primary?.directive === "CONTAINER_CLOSE") out.push({ type: "tag", text: "[end accordion]", parse: cl, blackAfter: "", block: tbl.block, _tableCell: true });
+			}
+			items.splice(t, 1, ...out);
+			run?.AddNote?.("info", "InteractiveScanner", `an accordion typed as a table of ${nums.length} numbered cells, «${nums.map((v) => panels.get(v).title).join("», «")}», unfolded into its panels (table_cell_accordion).`);
+			n++;
+			i = t + out.length - 1;
+		}
+		return n;
+	}
+
 	static #idHeadingOpeners(items, normaliser, run, page, reoMode) {
 		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.id_heading_opener;
 		if (!cfg || cfg.enabled === false || reoMode || !normaliser) return 0;
@@ -3630,6 +3907,14 @@ class InteractiveScanner {
 						const it2 = items[k];
 						if (stopsBundle(it2)) break;
 						if (it2.type === "tag" && ["h2", "h3", "h4", "h5"].includes(it2.parse?.primary?.tag)) { lone = false; break; }
+					}
+					// a section heading after a slideshow its writer numbered with slide markers ends it, whatever follows later
+					// (member_rule.slideshow_marker_heading_break; env CARMARKHEAD_OFF)
+					{
+						const smh = _mrB.slideshow_marker_heading_break;
+						if (!lone && smh && smh.enabled !== false && (smh.types ?? []).includes(bundle.type) && (smh.levels ?? []).includes(p.tag)
+							&& !(typeof process !== "undefined" && process.env && process.env[smh.env ?? "CARMARKHEAD_OFF"])
+							&& bundle.memberItems.filter((m) => m && m.type === "tag" && (m.parse?.primary?.tag === "slide n" || (m.parse?.tags ?? []).some((t) => t.tag === "slide n"))).length >= (smh.min_markers ?? 2)) lone = true;
 					}
 					// (3) FOLLOWED BY ordinary section content (skip notes; an [image] front => false)
 					const sectionTags = _mrB.lone_heading_follow_section_tags ?? ["video", "audio", "list"];

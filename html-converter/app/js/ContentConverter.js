@@ -1113,7 +1113,12 @@ class ContentConverter {
 				lines += /^<(ul|ol)/i.test(str(s)) ? (str(s).match(/<li[\s>]/g) || []).length : 1;
 			}
 			if (s === img) continue;
-			const block = [c.row_open, ...parts.slice(s, img), c.between, ...parts.slice(img, i + 1), c.row_close];   // the note stays with its picture
+			// the request carried out is not printed (drop_done_note; env ALONGSIDENOTE_OFF); off, the note stays with its picture
+			const dn = c.drop_done_note;
+			const dropNote = !!dn && dn.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[dn.env ?? "ALONGSIDENOTE_OFF"]);
+			const noteRest = dropNote ? str(i).replace(/^<p class="cv2-note"[^>]*>(?:(?!<\/p>)[^])*<\/p>\s*/i, "") : null;
+			const tail = dropNote ? (noteRest ? [noteRest] : []) : [parts[i]];
+			const block = [c.row_open, ...parts.slice(s, img), c.between, ...parts.slice(img, i), ...tail, c.row_close];
 			// at the page's top level the row stands on its own: the open content row closes before it and reopens after it
 			let r = s - 1;
 			while (r >= 0 && !String(parts[r]).startsWith('<div class="row')) r--;
@@ -1320,6 +1325,8 @@ class ContentConverter {
 		// own block (and its own hyperlink).
 		this.#inlineRedWordPrepass(menuItems, tpl, run);   // the red run that is part of the writer's text — before the coalesce, while each paragraph is its own items
 		this.#inlineRedWordPrepass(bodyItems, tpl, run);
+		this.#collectRequestedBold(menuItems, tpl, run);   // the words a «[bold]» request marks, read before the request pass rejoins them
+		this.#collectRequestedBold(bodyItems, tpl, run);
 		this.#inlineFormatRequestPrepass(menuItems, tpl, run);   // the writer's mid-sentence «[bold the word X]» — the same seam
 		this.#inlineFormatRequestPrepass(bodyItems, tpl, run);
 		this.#requestContinuationPrepass(menuItems, tpl, run);   // a mid-sentence link / media request — the same seam
@@ -3471,7 +3478,13 @@ class ContentConverter {
 						if (_etn && _etn.enabled !== false && !reoMode
 							&& !(typeof process !== "undefined" && process.env && (process.env[_etn.env || "EMBTAILNUM_OFF"] || process.env.EMBACT_OFF))
 							&& !bundle.activityOwner && it.type === "tag" && (it.parse?.tags?.some((t) => t.tag === "activity") || _etnAnyOn)
-							&& !InteractiveBuilder.TypeIsOn(bundle.type)) {
+							// a built type too (tail_number.built_types; env EMBTAILBUILT_OFF)
+							&& (!InteractiveBuilder.TypeIsOn(bundle.type) || (!!_etn.built_types && _etn.built_types.enabled !== false
+								&& !(typeof process !== "undefined" && process.env && process.env[_etn.built_types.env || "EMBTAILBUILT_OFF"])
+								// only on a page with a lesson number (an overview or phase page numbers its own boxes)
+								&& !(_etn.built_types.lesson_pages_only === true && !(page && !page.isOverview && /^\d+(?:[._]\d+)?$/.test(String(page.lessonNumber ?? ""))))
+								// a dropbox task's tag is never a built widget's (deny_tag_pattern)
+								&& !(_etn.built_types.deny_tag_pattern && new RegExp(_etn.built_types.deny_tag_pattern, "iu").test(String(it.text ?? "")))))) {
 							// the tail: a heading tag between the number and the title dropped; a later red note cut off
 							let _raw = String(it.blackAfter ?? "").replace(/\u{1f534}\[RED TEXT\]\s*\[\s*(?:heading|h[1-6])\s*\]\s*\[\/RED TEXT\]\u{1f534}/giu, " ");
 							// a red span that is only a dash or a colon stays the tail's punctuation (any_widget_tag)
@@ -3482,7 +3495,12 @@ class ContentConverter {
 							const _m = new RegExp(_etnAnyOn ? (_etnAny.pattern ?? _etn.pattern) : _etn.pattern, "iu").exec(_tl);
 							if (_m) {
 								// only a tail that carries a title acts: a bare «Activity 1A» leaves the box as it was
-								const _id = _m[1].toUpperCase();
+								let _id = _m[1].toUpperCase();
+								// a built type's tail: the page's lesson number is its digit (a writer's stale digit would stop the page's
+								// boxes being numbered to the page; tail_number.built_types.page_digit)
+								const _bt = _etn.built_types;
+								if (_bt && _bt.page_digit === true && InteractiveBuilder.TypeIsOn(bundle.type) && page && !page.isOverview
+									&& /^\d+(?:[._]\d+)?$/.test(String(page.lessonNumber ?? ""))) _id = _id.replace(/^\d+/, String(parseInt(page.lessonNumber, 10)));
 								const _t = String(_m[2] ?? "").replace(/^[:.–—\s-]+/u, "").trim();
 								if (_t.length >= 2 && _t.split(/\s+/).length <= (_etn.max_words ?? 16) && !/^[\[(]/.test(_t) && !/https?:\/\//i.test(_t)
 									&& (_etnAnyOn || bundle.activityId == null || String(bundle.activityId).toUpperCase() === _id)) {
@@ -10095,6 +10113,42 @@ class ContentConverter {
 		if (n) run?.AddNote?.("info", "ContentConverter", `${n} mid-sentence request tag${n === 1 ? "" : "s"}: the writer's words after the tag rejoin the sentence (request_continuation).`);
 	}
 
+	/**
+	 * The words a writer asked to be bold with a red «[bold]» request: the writer's own «**…**» right after a bare request,
+	 * or the words a named request gives («[bold the word how]»). The alert box's bold strip spares exactly these
+	 * (callouts.strip_bold.spare_requested; env ALERTBOLDREQ_OFF).
+	 */
+	static #collectRequestedBold(items, tpl, run) {
+		const cfg = tpl.callouts?.strip_bold?.spare_requested;
+		if (!cfg || cfg.enabled === false || !Array.isArray(items) || !run) return;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "ALERTBOLDREQ_OFF"]) return;
+		const reqRe = new RegExp(cfg.request_pattern, "iu");
+		const set = run._requestedBold ?? (run._requestedBold = new Set());
+		// read from each paragraph as the writer typed it (earlier passes may already have moved the words after a request): a red
+		// span that is the request alone — one typed with a box tag («[Alert] [bold] **Before you begin:**») is the box's lead,
+		// which the published pages make the box's heading
+		const spanRe = /\u{1f534}\[RED TEXT\]\s*(\[[^\[\]]*\]?)\s*\[\/RED TEXT\]\u{1f534}\s*(?:\*\*\*?([^*]+?)\*?\*\*)?/gu;
+		const seen = new Set();
+		for (const it of items) {
+			const src = String(it?.block?.text ?? "");
+			if (!src || seen.has(src)) continue;
+			seen.add(src);
+			for (const sm of src.matchAll(spanRe)) {
+				const m = reqRe.exec(sm[1].trim());
+				if (!m) continue;
+				const named = String(m[1] ?? "").replace(/^[\s:‘’'"“”]+|[\s‘’'"“”.]+$/g, "").trim();
+				const key = ContentConverter.requestedBoldKey(named || sm[2] || "");
+				if (key && key.split(" ").length <= (cfg.max_words ?? 6)) set.add(key);
+			}
+		}
+	}
+
+	/** The form a requested word is compared in: no marks, no closing stop, one space, lower case. */
+	static requestedBoldKey(text) {
+		return String(text ?? "").replace(/<[^>]*>/g, "").replace(/&nbsp;| /g, " ").replace(/[*_]/g, "")
+			.replace(/\s+/g, " ").trim().replace(/[.,;:!?]+$/u, "").trim().toLowerCase();
+	}
+
 	static #inlineFormatRequestPrepass(items, tpl, run) {
 		const cfg = tpl.elements?.inline_format_request;
 		if (!cfg || cfg.enabled === false || !Array.isArray(items)) return;
@@ -11239,7 +11293,8 @@ class ContentConverter {
 		const inBox = (i) => boxes.some(([a, b]) => i >= a && i < b);
 		let n = 0, lists = 0;
 		// the empty items (offsets read on the ORIGINAL string, so the box spans stay valid)
-		let out = html.replace(/[ \t]*<li\b[^>]*>\s*<\/li>[ \t]*(\r?\n)?/g, (m, nl, off) => (inBox(off) ? m : (n++, "")));
+		const keepRe = cfg.keep_class_pattern ? new RegExp(cfg.keep_class_pattern) : null;   // an item that is an activity's own empty slot
+		let out = html.replace(/[ \t]*<li\b[^>]*>\s*<\/li>[ \t]*(\r?\n)?/g, (m, nl, off) => (inBox(off) || (keepRe && keepRe.test(m)) ? m : (n++, "")));
 		if (!n) return html;
 		// a list the drop emptied: removed with its own line (only lists with no <li> left)
 		out = out.replace(/[ \t]*<(ul|ol)\b[^>]*>\s*<\/\1>[ \t]*(\r?\n)?/g, () => { lists++; return ""; });
@@ -15564,6 +15619,25 @@ class ContentConverter {
 				form = tpl.buttons.button_download.form;
 				if (new RegExp(wd.file_name_label_pattern).test(label)) label = wd.file_name_label;
 			}
+			// a button that names a response sheet is the download button with its hint (buttons.button_download.response_sheet; env BTNSHEET_OFF)
+			const rsh = tpl.buttons.button_download?.response_sheet;
+			if (rsh && rsh.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[rsh.env ?? "BTNSHEET_OFF"])
+				&& form === tpl.buttons.button?.form) {
+				const linkTexts = (it.block?.links ?? []).map((l) => String(l?.text ?? "").replace(/[_*]/g, "").trim());
+				const words = String(it.blackAfter ?? "").replace(/\[LINK:[^\]]*\]/g, " ").replace(/[_*]/g, "").replace(/\s+/g, " ").trim();
+				const sheetRe = new RegExp(rsh.label_pattern, "i");
+				if (sheetRe.test(words) || linkTexts.some((t) => sheetRe.test(t))) {
+					const fileRe = new RegExp(rsh.file_pattern, "i");
+					const file = linkTexts.find((t) => fileRe.test(t)) ?? "";
+					const lm = rsh.lead_pattern ? new RegExp(rsh.lead_pattern, "i").exec(words) : null;
+					if (file || lm) {
+					if (lm) out.push(...ListsAndRuns.renderBlackText(lm[1], run));
+					out.push(Utils.FillTemplate(file ? rsh.form : (rsh.form_no_file ?? rsh.form), { file: Utils.EscapeHtml(file), label: Utils.EscapeHtml(rsh.label) }));
+					if (trailing) out.push(...ListsAndRuns.renderBlackText(trailing, run));
+					return out;
+					}
+				}
+			}
 			// the writer's REQUEST to the developer is not a download button's label: «insert button for response sheet
 			// download» reads «Download response sheet», the request kept as a Writers Note — read once the bracket's tag
 			// words are split from the label (buttons.button_download.request_label; env DLREQLABEL_OFF)
@@ -15928,7 +16002,22 @@ class ContentConverter {
 			&& new RegExp(cfg.class_pattern || "class=\"(alert|important)").test(def.open)
 			&& (cfg.subjects ?? []).some((s) => (run.moduleCode ?? "").startsWith(s))
 			&& !(cfg.exclude_reo !== false && MenuBuilder.isReoModule(run));
-		return on ? (seg) => seg.map((h) => MenuBuilder.stripTextBold(h)) : (seg) => seg;
+		if (!on) return (seg) => seg;
+		// a word the writer asked to be bold with «[bold]» keeps its bold (spare_requested; env ALERTBOLDREQ_OFF)
+		const spare = cfg.spare_requested;
+		const spareOff = typeof process !== "undefined" && process.env && process.env[spare?.env || "ALERTBOLDREQ_OFF"];
+		const keep = spare && spare.enabled !== false && !spareOff ? run._requestedBold : null;
+		if (!keep || !keep.size) return (seg) => seg.map((h) => MenuBuilder.stripTextBold(h));
+		const PH = (n) => `\u0000RQB${n}\u0000`;
+		return (seg) => seg.map((h) => {
+			const held = [];
+			const s = String(h).replace(/<(b|strong)\b[^>]*>(?:(?!<\/?\1\b)[\s\S])*?<\/\1>/gi, (whole) => {
+				if (!keep.has(ContentConverter.requestedBoldKey(whole))) return whole;
+				held.push(whole);
+				return PH(held.length - 1);
+			});
+			return MenuBuilder.stripTextBold(s).replace(/\u0000RQB(\d+)\u0000/g, (_, n) => held[Number(n)]);
+		});
 	}
 
 	/**

@@ -23,6 +23,34 @@
 				"env": "OPENERPAGE_OFF",
 				"_doc": "THE OPENER WINDOW NEVER REACHES BACK ACROSS A PAGE BOUNDARY. On a single-file page (the Inquiry template's side-tab panels) the page splitter consumes the writer's [End page] and the panels run on in one item stream, so a widget tag typed at the top of the next panel — a [Body for modal …], a flip card, a carousel — walked back over the panel's own heading, over the boundary and on into the previous panel's [Activity N], which then OWNED the widget: the new panel's heading and lead became that activity's lead content, the panel never opened and its content shipped inside a hand-off box. With this on, the splitter marks the first content item after a consumed [End page] and the scanner's opener walk-back, owner lookback AND member walk stop at that item — the consumed marker still ends an open capture exactly as the [End page] tag does on a multi-file page — so the widget opens its own box at the top of its panel, the previous panel's widget keeps to its panel, and the heading stays the panel's. The finished pages open the panel at that heading on every such page."
 			},
+			"count_led_accordion": {
+				"_doc": "AN ACCORDION ASKED FOR BY COUNT. «[create 3 accordions]» then «[H3] Accumulation / text / [H3] Erosion and transportation / … / [H3] Deposition / text», or «[Create 5 accordions]» then the whole-bold lines «Urban», «Canterbury Plains» …: the request is the accordion's opener and the next N section titles its numbered panels, each title the panel's heading and what follows it the panel, as the published pages build them. A section title is the kind the first line after the request is: a heading tag (each later one of the same level), or a short whole-bold line, its leading number kept («1. Cirques», «**2.** **U shaped valleys …**»). The run is taken only when all N titles are found before any widget, activity, page or higher-level heading tag; otherwise nothing changes.",
+				"enabled": true,
+				"env": "ACCCOUNTLED_OFF",
+				"pattern": "^\\[\\s*create\\s+(\\d{1,2})\\s+accordions?\\s*\\]$",
+				"heading_tags": ["h2", "h3", "h4", "h5"],
+				"bold_line_max_words": 12,
+				"max_items": 80
+			},
+			"table_cell_accordion": {
+				"_doc": "AN ACCORDION TYPED AS A TABLE OF NUMBERED CELLS. «[Accordion]» then a table whose cells each open with a numbered accordion tag: one cell a panel («[Accordion 1] Casual vs respectful language / [Body] In Samoan culture …»), or a title cell and a text cell («[accordion 1] / Check the agreement ║ [accordion text 1] / Find the exact term …», in rows or in columns). The panel walk read the table as one member before any panel opened and left the whole accordion on the hand-off page; the published pages build an accordion with one panel per number. The table is unfolded in the scanner into «[accordion N] title» lines, each followed by its cell's lines (the cell's line breaks are its paragraphs), and an «[end accordion]» after the last panel unless the writer typed one. A table with any cell that opens with no numbered accordion tag, a number missing or doubled, or a panel with no title or no text is left as it is.",
+				"enabled": true,
+				"env": "ACCTABLECELL_OFF",
+				"opener_tags": ["accordion"],
+				"title_pattern": "^\\[\\s*accordion\\s*(?:item\\s*|tab\\s*)?(?:title\\s*)?(\\d{1,2})\\s*(?:title\\s*)?\\]?$",
+				"text_pattern": "^\\[?\\s*accordion\\s*(?:item\\s*)?(?:text\\s*(\\d{1,2})|(\\d{1,2})\\s*text)\\s*\\]?$",
+				"cell_line_break": " / ",
+				"min_panels": 1,
+				"clean_panels_only": true,
+				"panel_tags": ["body", "image", "video", "external link", "link", "caption"]
+			},
+			"body_then_heading_tag": {
+				"_doc": "TWO STYLE TAGS ON ONE LINE, THE FIRST IS THE WRITER'S. «[Body] [H3] Workplaces often set deadlines …» inside an accordion's panel was read as a heading, which ended the panel and left the accordion on the hand-off page; the published page makes the line a paragraph of the panel. A tag line made only of a body tag then a heading tag is read as body text.",
+				"enabled": true,
+				"env": "BODYTHENHEAD_OFF",
+				"pattern": "^\\[\\s*body(?:\\s*text)?\\s*\\]\\s*\\[\\s*h[1-6]\\s*\\]$",
+				"as": "[body] "
+			},
 			"id_heading_opener": {
 				"_doc": "THE ID-CARRYING HEADING IS THE ACTIVITY OPENER. The Mathematics MXDI / MXFU family (and SSFUN01, CEDT104, ART1003 / 1005, CEDO202, EXPFUN04 / 05, MXFL201 …) never types `[Activity 1A] Title`: it types a HEADING whose text starts with the activity id — `[H3] 1A Spot the place value`, `[h3] 1B Ordering the months`, `[H2] 2A Connecting with Others` — followed by the activity's prose and widget. The gold almost always builds `<div class=\"activity …\" number=\"1A\">` opening with `<h3>Title</h3>` (the id stripped) for such a heading. With this rule on, InteractiveScanner.ScanPage re-tags such a heading item IN PLACE as the activity opener it is — `[Activity 1A]` with the id-stripped title as its tail (the normaliser's own parse, so the owner lookback, the unclassified-activity path, the activity numbering and ActivitiesBuilder's box all behave exactly as for a typed `[Activity 1A] Title`). Guards: heading_tags only; the id must be `\\d{1,2}[A-Z]` (an upper-case letter — the writer's `1a ___ is less than` answer rows never match); a title of at least min_title_chars must follow; skipped when an `[Activity]` opener with the SAME id sits within same_id_window items before or after it (both forms in one WT), on bilingual (reoMode) pages (their number lives in a table row — the reo_bundle_activity rule) and when the heading is already consumed. Known outliers: SSOG301 (its `[H3] 1B` headings are section titles) and EXPFUN03's repeated `[H2] 1A Designing your own Learning Goals`. Env IDHEAD_OFF turns the rule off.",
 				"enabled": true,
@@ -235,6 +263,17 @@
 			"_opener_tags_note": "Tags the activity-ownership LOOK-BACK (InteractiveScanner) crosses when walking from a widget back to its owning [Activity N]: the activity's own lead content (title/heading/body/button/image/list) sits between the [Activity] tag and the widget and must not stop the walk. 'list' is included because of cases like OSAI501-02's Activity 2A, which puts an [unsorted list] (the 'Benefit/Risk/Managing the risk' instructions) before its reorder; without 'list' the look-back would stop at the list, the reorder would not be owned by 2A, and the activity would render as an EMPTY box with its title/list spilled outside. A list in an activity lead is activity content, so crossing it is correct (same basis as [body] being an opener)."
 		},
 		"member_rule": {
+			"face_header_table": {
+				"_doc": "A TABLE HEADED WITH A CARD'S TWO SIDES IS A SET OF FLIP CARDS. ENGJ302 lesson 4 writes «Click on the card to flip it and check if you are correct» above a two-column table headed «Question on one side of card ║ Flipped answer», one card a row and no flip-card tag; MXEX105 lesson 1 heads its table «Front card ║ Back card once flipped». The published pages build flip cards, the question on the front and the answer on the back; PageForge showed the table, answers beside the questions. A table of exactly two columns, at least min_rows card rows, whose first row is short black words naming the front in its first cell (front_pattern) and the back in its second (back_pattern), is captured as flip cards (as_type); its header row is marked as the writer's column labels (shown red), which the card builder drops. Env FLIPHEADTABLE_OFF.",
+				"enabled": true,
+				"env": "FLIPHEADTABLE_OFF",
+				"as_type": "flipCard",
+				"canon_tag": "flip card",
+				"front_pattern": "\\bfront\\b|\\bone side\\b",
+				"back_pattern": "\\bback\\b|\\bflipped\\b|\\bflip side\\b|\\bother side\\b",
+				"max_header_words": 8,
+				"min_rows": 2
+			},
 			"rule": "Once an interactive block is open, EVERY following item is swallowed as a member — tags of directive SUBTAG, content elements (body/image/video/button/audio/...), free text, writer instructions (flag red, still bundled), and TABLE blocks — UNTIL the first terminator. No member list is needed: membership is 'not a terminator'.",
 			"terminators_absolute": [
 				"(new interactive)",
@@ -594,6 +633,14 @@
 				"rotateBanner"
 			],
 			"slideshow_heading_internal_note": "(As in OSAI501-04.) A carousel/slideshow's slide TITLES are [H#] headings INSIDE the widget ([Slide N] then [H5] 'Data ingestion'). The bank flags carousel heading_is_terminator:true, so the FIRST slide [H5] would terminate capture → the carousel would build nothing ('RED FLAG: Un-built [carousel] marker — no content captured') and every slide would leak as an orphan [slide n] sub-tag. For these slideshow types InteractiveScanner forces headingTerminates=false so slide titles are captured; lone_heading_section_break still bounds a REAL post-carousel section heading (a CLUSTER of slide titles never trips lone_heading). env CARSLIDE_OFF lets the heading terminate.",
+			"slideshow_marker_heading_break": {
+				"_doc": "A SECTION HEADING AFTER A NUMBERED SLIDESHOW ENDS IT, EVEN WHEN ANOTHER HEADING FOLLOWS LATER. «[carousel]», «[slide 1]» … «[slide 6]», each an [image] and a [body], then «[H3] Looking after your devices» and a table, and further down «[H3] Looking after your online accounts»: the lone-heading test kept the first heading inside the slideshow because a second heading of its level lay ahead, so the slideshow swallowed the next section and its table and was left unbuilt. In a slideshow the writer numbers with two or more slide markers, a heading of a listed level that does not follow a slide marker and is followed by ordinary section content ends the slideshow; a slide's own title (right after its marker) stays inside.",
+				"enabled": true,
+				"env": "CARMARKHEAD_OFF",
+				"types": ["carousel", "rotateBanner"],
+				"levels": ["h2", "h3"],
+				"min_markers": 2
+			},
 			"slideshow_heading_lone_break": true,
 			"slideshow_heading_lone_break_note": "(As in OSOH501-01/-02.) Treating every heading in a carousel as internal would swallow the SECTION heading following the whole carousel ([H3] 'How to use hauora…' after the 4th slide) as a bogus 5th slide, and the empty trailing slide would bail the builder (the carousel would stay an orange placeholder). With this flag the exemption is PRECISE: a heading whose nearest preceding substantive member is a [Slide N]/[slide] MARKER is that slide's title (always internal — the OSAI501-04 protection); any OTHER heading in a slideshow runs the standard lone+follow test, whose follow=image exclusion keeps a heading-OPENED slide's title inside (its [image] follows) while a trailing section heading (followed by [body] text) correctly terminates the carousel. env CARTRAIL_OFF uses the blanket exemption.",
 			"body_section_break_after_slide": true,

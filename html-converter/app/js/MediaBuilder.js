@@ -996,6 +996,14 @@ class MediaBuilder {
 	 * @param {object} c - elements.video_time_range
 	 * @returns {object|string|null} the crop
 	 */
+	/** The clip-time query («?start=174&amp;end=198») read from words alone by the video tag's own reader, or ""
+	 *  (elements.video_time_range; used by a slide's clip-time line, carousel.clip_time_caption). */
+	static CropQueryFromWords(words) {
+		const c = DataService.Data.EmitTemplates.elements?.video_time_range;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "VIDTIME_OFF"])) return "";
+		return this.#cropQuery(this.#readCrop(words, c));
+	}
+
 	static #readCrop(words, c) {
 		const RED = /\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu;
 		const sec = (m, s) => Number(m) * 60 + Number(s);

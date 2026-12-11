@@ -92,6 +92,12 @@
 				"env": "SUPALIAS_OFF"
 			},
 			{
+				"_doc": "«Dropquiz» is the developers' own name for the drop-down quiz, and writers use it: «[DropQuiz autoCheck]» over a table of scenarios whose second cell lists the choices, the right one ticked (OSBY501 lesson 4 — the published page builds eight drop-downs), «[dropquiz [autocheck]»,  «[Dropquiz – Autocheck]». With «autocheck» in the bracket the whole bracket resolved to the typing quiz, so the request was handed off as «Typing interactive». A bare «[dropquiz]» already opens a drop-down by the unresolved-marker retag; these spellings carry it when the bracket says autocheck too.",
+				"tag": "dropdown",
+				"aliases": ["dropquiz", "drop quiz", "dropquiz autocheck", "dropquiz auto check", "drop quiz autocheck", "drop quiz auto check", "dropquiz + autocheck", "dropquiz - autocheck", "drop quiz - autocheck", "dropquiz auto-check"],
+				"env": "DROPQUIZNAME_OFF"
+			},
+			{
 				"_doc": "The writers' spaced / joined / hyphenated spellings of known tags that would otherwise resolve to NO tag (KB 01D): '[over view]' (MXFL204 lesson 10's overview opener — unresolved, its sentence lands in the body and the lesson menu stays blank), '[BodyText]' (COM1002), '[MemoryGame]' / '[memorygame]' (ENGC301, ENGS404), '[wordhighlighter]' (ENFUN08), '[carou sel]' (BLL145), '[externallink]' (ENGC301), '[dragdrop]' (ENGS202). 'over view' is also in Emit_Templates menu.lesson_overview_implicit.alias_words, so the lesson-overview rules read it as they read '[overview]'. Not here: '[click-drop]' / '[click-drops]' (GER1002, TEDC402 — the same head also matches ANZH301–304's '[Click-drop: Link: Map N]', where the gold keeps the map questions a body <ol> under a carousel, and an alias would capture them into a hand-off box), '[check box]' / '[tickboxes]' (no single target — as for '[checkboxes]'), '[aud io]' (a black link word), '[Alert-solid]' (already alert solid). Env SPELLVAR_OFF (every group below).",
 				"tag": "title bar",
 				"aliases": ["over view"],

@@ -2465,6 +2465,8 @@
 			}
 		},
 		"empty_list_item_drop": {
+			"keep_class_pattern": "class=\"[^\"]*\\breorderSentence\\b",
+			"_keep_class_doc": "An empty item that is an activity's own slot is kept: the sentence put-in-order's «li.reorderSentence», where the learner's tiles form the sentence (reorder.sentence_scramble).",
 			"_doc": "THE EMPTY BULLET. A list item left with no content would show as a lone bullet dot: `<ul><li></li></ul>` after a bullet's image / video / answer was hoisted out of it (HES1006 1_0, ENGJ202 0_0, ENGI102 2_0), the media-list preamble residue (ANZH103 1_0), the audio / checkbox bullets (BLL110 / BLL130, ENGI103). An <li> whose content is only whitespace (no text, no element), outside a cv2-interactive hand-off box, is dropped; a <ul> / <ol> left with no item goes with it. Env EMPTYLI_OFF.",
 			"enabled": true,
 			"env": "EMPTYLI_OFF"
@@ -3351,6 +3353,13 @@
 				"EXIP"
 			],
 			"exclude_reo": true,
+			"spare_requested": {
+				"enabled": true,
+				"env": "ALERTBOLDREQ_OFF",
+				"request_pattern": "^\\[\\s*bold(?:\\s+(?:the\\s+)?(?:words?|phrase|text))?\\s*[:\\-–]?\\s*(.*?)\\s*\\]?$",
+				"max_words": 6,
+				"_doc": "A WORD THE WRITER ASKED TO BE BOLD KEEPS ITS BOLD INSIDE AN ALERT BOX. The strip below takes the bold a writer put on a whole alert, but it also took the bold of words the writer asked for one by one with a red «[bold]» request («the balance is [bold] **preserved.**»; five of seven such requests inside alert boxes lost it, while the published pages keep it). The words each «[bold]» request marks in the module (the writer's own «**…**» right after a bare request, or the words a named request gives) are remembered, and the strip leaves a bold run whose words are exactly one of them."
+			},
 			"note": "The human strips writer **bold** landing inside an alert-family box (class alert / alert solid / alert top / alertActivity) in these subjects, consistently across every alert subclass; the bold it keeps is span-level key vocabulary (HIS 'mana'/'apartheid' definition terms) with NO derivable discriminator, so stripping is the better rule. The fragment families ANZH / ART / BLL are out of scope (the human often keeps bold there); reo/bilingual modules KEEP bold -> exclude_reo via MenuBuilder.isReoModule (never mtkFlag). class_pattern tests the by_tag def's OWN open html — whakatauki/quote/wananga/supervisor-panel defs never match, so the strip cannot reach panels, tables or widgets; nested tables/widgets render via other paths and are untouched by construction. Strips at the box's own lead/payload/content renders (#calloutOpen both modes + #sideAlertCol) via MenuBuilder.stripTextBold. A span-mode box's LATER main-loop items are not stripped. Env ALERTBOLD_OFF keeps the writer's bold."
 		},
 		"inline_continuation": {
@@ -3844,6 +3853,14 @@
 				"pattern": "^Activity\\s+(\\d+[a-z]?)\\b\\s*[:.\\u2013\\u2014-]?\\s*(.*)$",
 				"max_words": 16,
 				"title_heading": "<h3>{title}</h3>",
+				"built_types": {
+					"_doc": "THE SAME WHEN THE WIDGET IS BUILT. «[Activity: flip cards] Activity 3A: Te tiriti transport», «[drag and drop] 3b – Sort the sounds»: the tail's number and title open the activity box, its title the box's heading, whether the widget after it is a placeholder or a type PageForge builds. Without it a built widget's tag keeps no box and its title is lost.",
+					"enabled": true,
+					"env": "EMBTAILBUILT_OFF",
+					"page_digit": true,
+					"lesson_pages_only": true,
+					"deny_tag_pattern": "\\bdrop\\s*box\\b"
+				},
 				"any_widget_tag": {
 					"_doc": "THE SAME FOR A WIDGET TAG THAT DOES NOT SAY «ACTIVITY». «[Multi Choice Quiz autocheck] 1a – Can you spot the sound?», «[Word Select autocheck] 4a – Which final letters of the numbers wake up?» (FRFUN06), «[Answer Select] Activity 2A Choosing our colours» (ENGR202), «[Radio Interactive …] 2C Speaking practice» (GENO901): the writer's interactive tag, then the activity's number and its name. The human opens the activity box with the name as its <h3>, without the number; PageForge left «1a – Can you spot the sound?» inside the hand-off box or a bold paragraph. With this on, a switched-off widget tag with no [activity] tag whose tail matches pattern — a number WITH its letter («1a», «4D»), optionally after «Activity», so a tail that only starts with a count («5 things to do») never reads as one — takes the same box and title as the [activity] form above; a red span that is only a dash or a colon between the number and the name is the tail's punctuation. Env TAILNUMTAG_OFF.",
 					"enabled": true,
@@ -4182,7 +4199,12 @@
 			"top_open_pattern": "^<div class=\"row\">\\s*<div class=\"col-md-8 col-12\">$",
 			"row_open": "<div class=\"row\">\n<div class=\"col-md-8 col-12 paddingR\">",
 			"between": "</div>\n<div class=\"col-md-4 offset-md-0 col-12 paddingL\">",
-			"row_close": "</div>\n</div>"
+			"row_close": "</div>\n</div>",
+			"drop_done_note": {
+				"enabled": true,
+				"env": "ALONGSIDENOTE_OFF",
+				"_doc": "ONCE THE PICTURE IS PLACED, THE REQUEST IS NOT PRINTED. When the lines the writer counts and the picture have been moved into their row, the writer's «Please place alongside the six lines above» has been carried out; the published page shows no note (BLLR203 lesson 2, both pictures), so the note is left out. A request this rule cannot carry out (no picture just before it, no lines above it) still prints."
+			}
 		},
 		"own_line_caption": {
 			"_doc": "A picture from outside the stock libraries (an address that is neither iStock nor another listed stock library) whose own line carries one short line of words (min_words to max_words, none matching reject_pattern: a bracket, or a line ending in a word no caption ends with), with nothing following, is captioned: those words are written as the caption paragraph. Off: the words are a plain paragraph after the picture.",
@@ -4533,6 +4555,17 @@
 		},
 		"button_download": {
 			"enabled": true,
+			"response_sheet": {
+				"_doc": "A [BUTTON] THAT NAMES A RESPONSE SHEET IS THE DOWNLOAD BUTTON WITH ITS HINT. «[Button] Kia Mahitahi Response Sheet – Lesson 1», «[Button] To complete Activity 2E, click on the response sheet.», «[Button] Click on the response sheet to complete Activity 1A. Kia Māia – Idea to Action – Response sheet (Lesson 1) … .docx» (CEDK501, CEDO501, CEDO502, CEDR501, CEDT501). The published pages build the download button on docs/ with the help hint under it (save the sheet with your name, share it through the dropbox); PageForge built a plain link button with an empty address. The button's words (label_pattern) or its linked file name name a response sheet; the linked file ending in a document extension (file_pattern) is the docs/ file (with none, the address is left for the developer, form_no_file); a lead sentence the writer typed in the bracket's words (lead_pattern) stays as its own paragraph above the button; a bare title with neither a linked file nor that sentence («Kia Mahitahi Response Sheet – Lesson 1» in a lesson list) is left as it was, as the published pages do not build a download button there; the label is the house label, as for a linked sheet name in a paragraph.",
+				"enabled": true,
+				"env": "BTNSHEET_OFF",
+				"label_pattern": "response\\s*sheet",
+				"file_pattern": "\\.(?:docx?|pdf)\\s*$",
+				"lead_pattern": "^((?:click|to complete|go to)\\b[^.]{3,}\\.)",
+				"label": "Download response sheet",
+				"form_no_file": "<a href=\"\" target=\"_blank\"><div class=\"button downloadButton\">{label}</div></a>\n<div class=\"hint\"></div>\n<div class=\"hintDropContent\" hintType=\"oneDrive\"></div>",
+				"form": "<a href=\"docs/{file}\" target=\"_blank\"><div class=\"button downloadButton\">{label}</div></a>\n<div class=\"hint\"></div>\n<div class=\"hintDropContent\" hintType=\"oneDrive\"></div>"
+			},
 			"word_download": {
 				"file_tail": {
 					"_doc": "«Download <words> – <the linked file's name>» keeps the writer's words and loses the file name, which opens with a module code. Env BTNFILETAIL_OFF.",
@@ -5245,6 +5278,14 @@
 			"enabled": true,
 			"title_tags": ["title bar"],
 			"default_title": "Need help?",
+			"tip_after_tag": {
+				"_doc": "THE TIP TYPED AFTER THE HINT TAG. BLL253 types «[hint button] Use the bold words to scan the text. They will help you find the information you are looking for.» above its questions; ENGC403 «[insert hint button] Notice that this speech is not as strong as the one modelled.». The words after the tag are too long to be the link's own label (opener_text_title), so no title was found and the hint stayed a placeholder. When the words after the tag are longer than a label (more than opener_text_title.max_words) and no title is tagged, they are the hint's tip, under the link title, and the lines the request holds after it (BLL253's five questions) follow the hint on the page. A tag that names a slider («[Hint slider] The word jumped could also be: ? leapt, sprang …», WJFUN212) is a hint slider\u0027s row, not this form (deny_tag_pattern); nor is a question after the tag («How many different ways can the equilateral triangle fit into its hole?», MXEX401; GEFUN02, SPNO901): the published pages make it a one-row hint slider, the question on its front (deny_text_pattern) (the published BLL253 page: «Hint» opening that sentence). Env HINTTIPLINE_OFF.",
+				"enabled": true,
+				"env": "HINTTIPLINE_OFF",
+				"deny_tag_pattern": "\\bslider\\b",
+				"deny_text_pattern": "\\?",
+				"title": "Hint"
+			},
 			"opener_text_title": {
 				"enabled": true,
 				"env": "HINTLABEL_OFF",
@@ -5796,6 +5837,11 @@
 					"_doc": "THE BOLD HEADER ROW OF A CATEGORY SORT: the writer types the sort's category labels as a BOLD first row (`**Ends with –ing** ║ **Does not end with –ing**`, `**Soft c sound** ║ **Strong c sound**`) and names the sort in the widget's tag (`[Drag and drop column autocheck]`, «… in the right column») — the human builds the 03B column form. A first row whose every non-empty cell is wholly bold, in a bundle whose tag text matches sort_cue_pattern, is a marked header: a 2-column table allowed, the writer's bold kept on the labels and items (the human keeps it), and a cell's lines split into items like its ` / ` list (split_lines). The standard pair form declines such a table (standard_declines), so the header never becomes a matching pair. Env DDCOLBOLD_OFF.",
 					"enabled": true,
 					"env": "DDCOLBOLD_OFF",
+					"partial_bold_in_tag": {
+						"_doc": "A HEADER LABEL BOLD IN PART. «[drag and drop column autocheck]» over «Words contain the **an/am** spelling sound ║ Words contain the **en/em** spelling sound» and the words below each: the writer bolded only the sound in each label, so the wholly-bold test refused the header and the table was built as two matching pairs, the second label a tile and each cell's words one tile. When the widget's own tag names the column sort, a header label holding bold anywhere counts as bold; the published page builds the two-column sort.",
+						"enabled": true,
+						"env": "DDCOLPARTBOLD_OFF"
+					},
 					"sort_cue_pattern": "\\b(?:columns?|sort(?:ing)?|categor\\w*|groups?)\\b",
 					"pair_header_pattern": "\\b(?:questions?|answers?|definitions?|meanings?|descriptions?|translations?|sentences?|words?)\\b",
 					"_pair_header_doc": "A bold header that names the PAIR roles («English meaning ║ French sentence», «Word ║ Definition») is a matching table, never a sort — the human builds those as one drop per prompt.",
@@ -5903,6 +5949,15 @@
 			],
 			"open": "<div class=\"hintSlider\" hintCssFile=\"standard\">",
 			"row": "<div class=\"hintRow\"><div class=\"infoContainer\"><div class=\"frontInfo\"><p>{front}</p></div><div class=\"backInfo\"><p>{back}</p></div></div></div>",
+			"picture_rows": {
+				"_doc": "A HINT SLIDER WHOSE EVERY ROW CARRIES A PICTURE. «[Hint Slider]» then, for each row, «[Front] How many strawberries can you see?», a picture line «[image] Fresh Strawberries … [LINK: istockphoto …]», «[Back] There are 3 strawberries.» (MXDI104). The published page shows each picture with its own one-row slider under it, so each row builds as the picture (image_mode_P / image_mode_D, the iStock file from filename_istock) and then a slider of that row alone. Every row must carry exactly one iStock picture; a picture before the first [Front], a second picture in a row, or a row without one keeps the hand-off box.",
+				"enabled": true,
+				"env": "HSLPICROWS_OFF",
+				"filename_istock": "iStock-{id}.jpg",
+				"image_mode_P": "<img class=\"img-fluid\" src=\"https://placehold.co/600x400?text={label}\" alt=\"\" loading=\"lazy\">",
+				"image_mode_P_comment": "<!-- <img class=\"img-fluid\" loading=\"lazy\" src=\"images/{filename}\" alt=\"\"> -->",
+				"image_mode_D": "<img class=\"img-fluid\" loading=\"lazy\" src=\"images/{filename}\" alt=\"\">"
+			},
 			"close": "</div>"
 		},
 		"accordion": {
@@ -5919,6 +5974,12 @@
 					"env": "BOLDLEADDASH_OFF",
 					"pattern": "^[–—-]\\s+"
 				},
+				"column_panels": {
+					"_doc": "PANELS TYPED SIDE BY SIDE, ONE A COLUMN. «**Responsible digital practice #1. Strong passwords** ║ **… #2. Backups** ║ **… #3. Permissions** ║ **… #4. Attributions**» over one row of the four panels' texts: each column is a panel, but the table was read one row a panel, so the four titles became one panel and the four texts another. A table of exactly two rows, at least min_columns wide, whose first row holds a wholly bold short title in every cell and whose second row has words in every cell, is read column by column: the title over its text.",
+					"enabled": true,
+					"env": "ACCCOLPANELS_OFF",
+					"min_columns": 2
+				},
 				"red_header_row": {
 					"_doc": "THE WRITER'S COLUMN LABELS ARE NOT A PANEL. A table-typed accordion whose FIRST row is wholly red in every non-empty cell is the writer's column labels for the developer ('Sentence for accordion ║ dropdown', 'Accordion heading ║ …', 'Title ║ Images to be used ║ Verb and Example sentence' — ENFUN07, ENFUN09, ENGI103, JPN1004): before, that row became a panel the learner could open ('Sentence for accordion' → 'dropdown'). The row is skipped as a panel; the panels are the rows after it. A first row with any black text is content and stays.",
 					"enabled": true,
@@ -5929,6 +5990,17 @@
 					"enabled": true,
 					"env": "ACCCELLLINES_OFF",
 					"separator": " / "
+				},
+				"joined_digit_tag": {
+					"_doc": "A PANEL NUMBER TYPED WITH NO SPACE. «[accordion] … [accordion1] / Example one / … [accordion 2] / Example two»: «[accordion1]» opens panel 1, as «[accordion 1]» does, and its title on the next line heads it. Without it the tag was taken for the widget's opener and panel 1's title and text stood above the accordion as plain lines.",
+					"enabled": true,
+					"env": "ACCJOINEDNUM_OFF",
+					"pattern": "^\\[\\s*(?:start\\s+of\\s+)?accordion(\\d{1,2})\\s*[:.]?\\s*\\]$"
+				},
+				"table_cell_image_inline": {
+					"_doc": "A PICTURE AMONG A TABLE-FORM PANEL'S LINES. «Clickbait | Sensationalised content … / Example: / You won't believe … / [image] https://www.istockphoto.com/… / Reality: The article is just about them …»: the cell's lines before the picture, the picture, and the lines after it all stand in the panel, in the writer's order, as on the published page. Without it a cell holding a picture address is read as a picture cell and every other line in it is lost. The cell is split on the cell-lines separator; exactly one of its lines carries the picture.",
+					"enabled": true,
+					"env": "ACCCELLIMG_OFF"
 				},
 				"bullet_bold_lead": {
 					"enabled": true,
@@ -6381,12 +6453,25 @@
 			"_paragraph_note": "The writer's ' / ' inside a bubble is a PARAGRAPH break when every part is sentence/paragraph-like — at least paragraph_min_words words AND containing ending punctuation (.!?); then the parts render as multiple <p> (OSAI501-02 #7's GenAI bubble). A ' / ' list of SHORT labels (or any bulleted/numbered bubble — OSBY301's kaitiakitanga list) is left as the honest placeholder. Lower this only if a genuine multi-paragraph bubble has unusually short paragraphs."
 		},
 		"flipCard": {
+			"dev_note_lines": {
+				"_doc": "A NOTE TO THE DEVELOPER IN A CARD IS NOT THE CARD'S WORDS. TWHA906 lesson 0 types each card's front cell as «DEV: Colour code for phase 2: / Facing: Plants we can see when we walk», the first line and the label wholly red; PageForge headed the card «DEV: Colour code for phase 2:» and printed «Facing: Plants we can see when we walk». The published page heads the card «Plants we can see when we walk» and keeps the note out of sight. When the cards as read print such a note, they are read again with every cell line that is wholly red and opens with a developer's prefix (note_pattern) removed, and a red face label opening a line (label_pattern: «Facing:», «Reverse:») removed from it; the second reading is kept only when it prints no note. Env FLIPDEVNOTE_OFF.",
+				"enabled": true,
+				"env": "FLIPDEVNOTE_OFF",
+				"note_pattern": "^\\s*(?:dev|developer|designer|dev\\s+note|designer\\s+note)\\s*[:–-]",
+				"printed_pattern": ">\\s*(?:dev|developer|designer)(?:\\s+note)?\\s*[:–-]",
+				"label_pattern": "^\\s*(?:facing|reverse)\\s*:\\s*$"
+			},
 			"face_labelled_cells": {
 				"enabled": true,
 				"env": "FLIPFACECELL_OFF",
 				"min_cards": 2,
 				"label_pattern": "^[\\[(]\\s*(front|back)\\s*[\\])]",
 				"tag_strip_pattern": "^[\\[(]\\s*(?:front|back|h[1-6]|body|heading)\\s*[\\])]$",
+				"lines_and_back_image": {
+					"_doc": "A FACE OF SEVERAL LINES, A PICTURE ON THE BACK. «(front) / [Body] I make big decisions to keep order. ↵ Leading others means using power responsibly. ↵ Who am I?» over «(back) / [Image] use image created above / [Body] Zeus shows leadership …»: each line of a face is its own paragraph, and the back's picture opens the back above its text (the published page: front three paragraphs, back the picture then the sentence). Before, a face of several lines or a back with a picture refused the labelled form, and another reading printed «(front)» and «(back)» on the cards.",
+					"enabled": true,
+					"env": "FLIPFACELINES_OFF"
+				},
 				"title": "<h5>{text}</h5>",
 				"card_image": "<div class=\"col-md-4 col-12 paddingLR\"><div class=\"flipCard\"><div class=\"front flipImage\">{front}</div><div class=\"back\">{back}</div></div></div>",
 				"_doc": "THE FACE-LABELLED CELLS (KB constraint 5). A flip-card table whose every cell opens with the writer's face label — «(front)» / «(back)» — fronts and backs alternating in reading order, all in one row or one card per row. Each cell's label and structural tags ([H4], [Body]) go; a front's picture and title build the gold's image front (front flipImage + img + h5), a back's parts its paragraphs. Without it the one-row form stayed a hand-off box and the one-card-per-row form showed «(front)» / «(Back)» as learner text and lost the picture. Env FLIPFACECELL_OFF."
@@ -6432,6 +6517,16 @@
 				},
 				"cell_face_split": {
 					"enabled": true,
+					"title_bullets": {
+						"_doc": "A CARD A CELL: ITS NAME, THEN ITS POINTS. «Red / • Love / • Passion / • Energy … ║ Orange / • Attention getting / … ║ Yellow / …» over «Purple / … ║ Pink / … ║ Brown / • Earthiness / …», the writer asking for the colour name on the front and its meanings on the back: every cell is a whole card, but the table was read as a row of fronts over a row of backs, so «Purple» landed on the back of «Red» and three cards were lost. When every cell with words opens with a short line that is not a point (at most max_title_words words) followed by at least min_points lines that are points (point_pattern), each cell is one card: that line the front, the points the back.",
+						"enabled": true,
+						"env": "FLIPTITLEPOINTS_OFF",
+						"max_title_words": 4,
+						"min_points": 2,
+						"min_cells": 3,
+						"point_pattern": "^\\s*[\u2022\u00b7]\\s*\\S",
+						"separator": "\\s+/\\s+"
+					},
 					"_note": "T0, ONE CARD PER CELL with the faces marked INSIDE it: each cell is a whole card (ENGR102-3.0 '[H4] ai / [Image] Paint / [Body] paint / Back Try reading these words…', XGF9004-17.0 '[Front] … / [Back] …', CEDW501-5.0 '**Physical impacts** / [Reverse] …'). EVERY non-empty cell must split into a non-empty front and a non-empty back, so a table where only some cells carry a marker is a different shape and keeps its box. The marker may be a red span, a plain bracket, or the bare word, and may carry structural CO-TAGS ('[Back] [H3]') which are dropped. Env FLIPCELLFACES_OFF."
 				},
 				"bold_lead_faces": {
@@ -6449,6 +6544,18 @@
 						"explanation": "back", "explanations": "back", "caption": "back", "captions": "back", "description": "back", "definition": "back", "meaning": "back", "text": "back", "answer": "back"
 					},
 					"repeat_title_on_back": true,
+					"role_phrases": {
+						"_doc": "A HEADER ROW THAT DESCRIBES ITS COLUMNS IN WORDS. «[image] ║ Word to go beneath image ║ Text for flipped side», «Image for outer side ║ Word to go underneath image ║ Text for flipped side»: no cell is a bare role name, so the row was not read as a header and the table was left on the hand-off page; the published pages build one card a row, the picture and the word on the front (the word an h5), the text on the back with no heading. When the exact role names do not match, each header cell is tried against these patterns in order; the first match names its role. A header read this way puts its own heading level on the front and does not repeat the title on the back.",
+						"enabled": true,
+						"env": "FLIPHEADPHRASE_OFF",
+						"patterns": [
+							{ "role": "back", "pattern": "^(?:text|words?|explanation|definition|meaning)\\b.*\\b(?:flipped|flip|back|reverse|inside|other)\\b" },
+							{ "role": "front_head", "pattern": "^(?:(?:words?|text|title|label)\\b.*\\b(?:under|beneath|below|underneath|outer|outside|front|facing)\\b|below\\s+(?:the\\s+)?image)" },
+							{ "role": "front_image", "pattern": "^(?:images?|pictures?|photos?)\\b(?:\\s+for\\s+(?:the\\s+)?(?:outer|outside|front|facing)\\b.*)?$" }
+						],
+						"head_level": "h5",
+						"repeat_title_on_back": false
+					},
 					"_note": "A first row whose every non-empty cell NAMES a role ('Image | Title | Explanation', CEDO102-0.0) maps the remaining rows: one card per row, the Image cell the front picture, the Title cell the front heading and the Explanation cell the back. repeat_title_on_back follows CEDO102's own human build, which repeats the title as the back's heading. A role name must be the WHOLE cell, so a real card row can never be mistaken for a header. Also DROPS a role header the composer would otherwise read as a card (TWHK901's 'Images | Captions'). Env FLIPHEADROW_OFF."
 				},
 				"face_in_text_pattern": "(?:^|\\s)\\[?\\s*(front|back|facing|reverse|side\\s*a|side\\s*b)\\s*\\]?(?=\\s*\\[)",
@@ -6864,6 +6971,18 @@
 				"_doc": "A RED LABEL THAT OPENS A SLIDE'S CAPTION CELL IS THE WRITER'S NOTE. The image + caption row allowed the caption cell one red span (its own marker) and unmarked it, so 'Title (slide 1)' + the title shipped as the caption 'Title (slide 1) Metadata' (measured corpus-wide: 22 carousel captions open with a red label the human pages never show). A caption cell — in the table-slides form (where red text is otherwise the slide's own words and only a cue-worded span is lifted) and in the image + caption row — that opens with a red run of at least min_words words and no bracket, followed by black text, keeps the black remainder as the caption; the red lead goes to the carousel's note channel (the table-slides form) or the run notes (the image + caption row). Env CARREDLEAD_OFF restores the old caption."
 			},
 			"table_slides": {
+				"column_slides": {
+					"_doc": "SLIDES TYPED SIDE BY SIDE, ONE A COLUMN. «Slide1 ║ Slide 2 ║ … ║ Slide 6» over rows of titles, pictures and texts: each column is a slide, but the table was read one row a slide, so all six titles landed on one slide and all six pictures on the next. When every cell of the table's first row is a slide number (row_label.pattern) and there are at least min_columns of them, the first row is dropped and each column below it is one slide, its cells top to bottom.",
+					"enabled": true,
+					"env": "CARCOLSLIDES_OFF",
+					"min_columns": 2
+				},
+				"row_label": {
+					"_doc": "THE WRITER'S SLIDE NUMBER IN ITS OWN CELL IS A LABEL, NOT SLIDE TEXT. «Slide 1 ║ [image] Diary Cover.jpg», «slide 2 ║ [h4] Hari – age 5 / [image] …»: the first cell numbers the row for the developer and the published slides never show it. A cell holding nothing but such a number (pattern), in a row with another cell that has content, is left out of the slide.",
+					"enabled": true,
+					"env": "CARROWLABEL_OFF",
+					"pattern": "^(?:slide|item|card|page)\\s*(?:no\\.?\\s*)?\\d{1,2}\\s*[:.)\\-\u2013]?$"
+				},
 				"enabled": true,
 				"members": {
 					"enabled": true,
@@ -6949,6 +7068,33 @@
 			"_meta": "Carousel auto-build (conservative). TWO clean forms: (1) homogeneous VIDEO carousel — every slide a YouTube video (item_video); (2) image+caption TABLE carousel — a 2-column table pairing a derivable image-URL cell with a [body] caption cell (item_image). InteractiveBuilder.#carousel keeps the placeholder the moment the data is richer/ambiguous: a non-YouTube video, a mixed/text slide, <min_slides slides, a 3+-column or irregular table, an image cell with no derivable istock id, or red developer-instruction text. Structure uses the dominant form below; the human's exact item/videoSection/col classes VARY by series (item vs item.video/item.image, videoSection icon vs plain, col-12 vs col-md-12 viewer), so what matters is the CONTENT (video IDs / image ids + captions). {embed} fills from Emit_Templates.video.youtube; {image} honours image Mode P/D like every other image; the iStock id (digits after 'gm' in the URL) → images/iStock-<id>.jpg. A leading single-cell [Title] row and an 'Images | Text' column-label row are dropped; a trailing non-slide [body] paragraph after the table renders as free body (trailing_body). Human reference: 01-Finalized_Modules_/OSGM501/OSGM501-01.html. Empty-image / member-text / mixed carousels stay honest placeholders.",
 			"enabled": true,
 			"open": "<div class=\"row carousel\">\n<div class=\"col-md-12 col-12 viewer\">",
+			"caption_instruction_words": {
+				"_doc": "THE WRITER'S VIDEO INSTRUCTION IS NOT CAPTION TEXT. TEDC402 lesson 5 types a slide's caption «Using Excel to build graphs and charts: / Embed video: How To Build Your Excel Charts & Graphs <link> (0.00 - 3.50)», «Embed video:» in red; the clip time already crops the video (clip_time_caption). PageForge printed the line whole. The published page shows the video's title alone. A caption line's leading instruction (instruction_pattern: «Embed video:», «Insert video:», «Embed:») is removed, and so is a time range closing the line (time_pattern) when the slide holds a video. Env CARVIDWORDS_OFF.",
+				"enabled": true,
+				"env": "CARVIDWORDS_OFF",
+				"instruction_pattern": "^\\s*(?:embed|insert)(?:\\s+(?:the\\s+)?(?:video|clip))?\\s*:\\s*",
+				"time_pattern": "\\s*\\(\\s*\\d{1,2}[.:]\\d{2}\\s*[-–]\\s*\\d{1,2}[.:]\\d{2}\\s*\\)\\s*$"
+			},
+			"caption_picture_label": {
+				"_doc": "THE PICTURE'S LABEL IS NOT THE SLIDE'S CAPTION. CEDK501 lesson 1 types each slide's picture as «iStock: New Zealand money dollar with a piggy bank at beach: <link>» and then the slide's question; the label was printed as the caption's first line («iStock: growing graph on the wall: What are some things …» on one line). FRNO901 lesson 6 printed the video's file name «Lundi_Emily_animation.m4v» under «Monday». A caption line's leading stock label (label_pattern: «iStock:» / «Image: iStock:» / «Shutterstock:» and the words up to the next colon) is removed, and a line that is only a media file name (file_pattern) is dropped; the slide keeps the rest. Env CARPICLABEL_OFF.",
+				"enabled": true,
+				"env": "CARPICLABEL_OFF",
+				"label_pattern": "^\\s*(?:image\\s*:\\s*)?(?:istock|shutterstock|getty\\s*images?)\\s*:[^:]{1,90}:\\s*",
+				"file_pattern": "^\\s*[\\w.\\-]+\\.(?:m4v|mp4|mov|mp3|wav|m4a|jpe?g|png|gif|webp)\\s*$"
+			},
+			"clip_time_caption": {
+				"_doc": "A VIDEO'S CLIP TIMES ON A SLIDE ARE THE VIDEO'S CROP. CHFUN06 lesson 0 types a slideshow table whose cell holds «[video][media item 1] / https://www.youtube.com/watch?v=DI2GAHmyiJo / (2:54-3:17)»; the published slide plays 2:54 to 3:17 (start=174, end=198) and prints no times. PageForge printed «(2:54-3:17)» as the slide's caption and played the whole video. A slide line that is only clip times (time_pattern: a range, or «up to» / «until» an end), straight after a video, is read by the same reader as a video tag's own times (elements.video_time_range) and crops that video; the line is not printed. Env CARCLIPTIME_OFF.",
+				"enabled": true,
+				"env": "CARCLIPTIME_OFF",
+				"time_pattern": "^\\(?\\s*(?:(?:up\\s+to|until|to)\\s+)?\\d{1,2}[:.]\\d{2}(?:\\s*(?:[-\\u2013\\u2014]|to)\\s*\\d{1,2}[:.]\\d{2})?\\s*\\)?\\.?$"
+			},
+			"video_captions": {
+				"_doc": "THE WRITER'S CAPTION FOR EACH VIDEO OF A VIDEO SLIDESHOW. «[carousel of videos with caption]», then «[video 1] https://www.youtube.com/watch?v=…» and «[video 1 caption] This video shows how heating up metal can make it expand.» for each video (SCCH301 lesson 6; TEDC401, TEDC402). The caption line has no link, so the video slideshow reader gave up and a plainer reading built the slides with no words. A video member whose bracket names a caption (caption_pattern), with no link, is the caption of the video before it: the slide shows it as a paragraph above the video, as the published page does (item_form). A caption before any video, or two for one video, keeps the hand-off box. Env CARVIDCAP_OFF.",
+				"enabled": true,
+				"env": "CARVIDCAP_OFF",
+				"caption_pattern": "\\bcaption\\b",
+				"item_form": "<div class=\"item\">\n<p>{caption}</p>\n{embed}\n</div>"
+			},
 			"item_video": "<div class=\"item video\">\n{embed}\n</div>",
 			"item_video_with_caption": {
 				"_doc": "A CAROUSEL VIDEO SLIDE WITH A CAPTION IS `item video`: the human's video-carrying carousel slides that also hold a carousel-caption block almost always carry the class `item video`, across the families. A video-ONLY slide has no consistent human form and stays `item`; a slide with a heading or a bare paragraph stays `item`. In #carRenderSlides, when the slide's chunks hold a videoSection AND the caption block was opened, `from` is swapped for `to` in the finished item. The media-caption-table builder keeps its own item_video_caption template. OFF = plain `item`.",
@@ -7149,7 +7295,36 @@
 		},
 		"clickDrop": {
 			"general_items": {
+				"picture_tiles": {
+					"_doc": "PICTURE TILES. The writer gives each button a picture and puts its title under it: «[Click drop] 2x2», then for each clue «[Image] whathappenedonwaitangiday.png [link]», «[Heading H5] Under image What happened on Waitangi Day?» and «[Body] …» (SSOG105 lesson 2). The picture line's address sits in the line's link, not its words, so it was read as a request for a picture and dropped, and four text buttons were built. When the picture line names its file and every button has one picture just before its title, the buttons are pictures in a row of columns (the human's form, an img with the clickDrop class; its words are the picture's alt text), and each panel opens with the title at the writer's heading level, then the button's words, as the published page does (panel_heading). A «NxM» after the tag sets how many go in a row (the col class); otherwise per_row. Env CDPICTILES_OFF.",
+					"enabled": true,
+					"env": "CDPICTILES_OFF",
+					"file_pattern": "([\\w%().-]+\\.(?:png|jpe?g|gif|webp))",
+					"grid_pattern": "\\b(\\d)\\s*x\\s*(\\d)\\b",
+					"per_row": 3,
+					"col_grid": "col",
+					"col_default": "col-4",
+					"row_open": "<div class=\"row\">",
+					"row_close": "</div>",
+					"col_open": "<div class=\"{col}\">",
+					"col_close": "</div>",
+					"tile_D": "<img class=\"img-fluid clickDrop\" loading=\"lazy\" src=\"images/{filename}\" alt=\"{alt}\">",
+					"tile_P": "<img class=\"img-fluid clickDrop\" src=\"https://placehold.co/600x400?text={label}\" alt=\"{alt}\" loading=\"lazy\">",
+					"tile_P_comment": "<!-- <img class=\"img-fluid clickDrop\" loading=\"lazy\" src=\"images/{filename}\" alt=\"{alt}\"> -->"
+				},
 				"enabled": true,
+				"face_table_tail": {
+					"_doc": "THE WORDS AFTER THE TAG ARE NOT A BUTTON WHEN A FRONT / DROP TABLE FOLLOWS. «[click drop] space out evenly below image», then a table whose rows are labelled «front» and «drop» («front ║ Emotional impact ║ Social impact ║ Behavioural impact» over the three texts): the words after the tag were read as the only button and the whole table became its hidden text. When the bundle is just the tag with words after it and one table whose every row opens with a front / drop label, the table is read for its buttons and the words are the writer's note.",
+					"enabled": true,
+					"env": "CDFACETAIL_OFF",
+					"face_pattern": "^\\s*\\[?\\s*(front|drop|back|reveal)\\s*\\]?\\s*$"
+				},
+				"column_titles": {
+					"_doc": "BUTTONS ACROSS THE TOP, THEIR TEXTS UNDERNEATH. «**Pseudocode version** ║ **Flowchart version**» over «START / READ height / … ║ • Start / • Read height / …»: each column is a click-to-reveal, but a two-column table was read one row a button, so «Pseudocode version» opened «Flowchart version» and «START» became a button. A table of exactly two rows, whose first row holds a wholly bold short title in every cell (at most max_title_words words) and whose second row has words in every cell, is read column by column: the title the button, the cell under it its text.",
+					"enabled": true,
+					"env": "CDCOLTITLES_OFF",
+					"max_title_words": 6
+				},
 				"image_trigger": {
 					"_doc": "THE PICTURE IS THE TRIGGER. The BLL series' 'Optional activities' click-drops write each item as a picture and a panel — '[Clickdrop 1 Image] same image from BLL110' + '[Clickdrop 1 text] Find things in your house…' — with no label: in the gold the PICTURE is the trigger (img.clickDrop over each clickDropContent), but the role-word path declined every item because a label is never invented. An item with no label and no opening heading whose image sub-tag carries its picture — an address, or another module's picture named by reference (reference_pattern) — takes that picture as its trigger (the labelImg button face); a reference gets a placeholder named for it (reference_filename) and ONE note per widget names the module whose pictures to copy (reference_note). An item with a label keeps its picture in the panel, as before. url_images: an addressed picture as the trigger too — off, as CEDT501's '[Clickdrop N image] Image; iStock; <title> (<address>)' items would build with their attribution split into a residue note. OFF = the hand-off box.",
 					"enabled": true,
@@ -7477,6 +7652,18 @@
 			"close": "</div>"
 		},
 		"unclassified": {
+			"lettered_choice_quiz": {
+				"_doc": "A GENERAL REQUEST THAT IS PLAINLY A MULTIPLE-CHOICE QUIZ. CBI1005 lesson 3 types «[interactive] Interpreting pedigree charts», then «1. Does individual D have albinism?» with «a. Yes» / «b. No», «7. What is the probability …» with «h. 0 %» … «l. 100 %»; the published page builds a multiple-choice quiz. The general tag named no type, so the placeholder said «Interactive (type not named)» and the lines were filed away from the quizzes. The writer's letters arrive renumbered as a list, so the rule reads the shape: at least min_questions numbered list lines ending in a question mark (question_pattern), each followed by at least min_choices numbered list lines that are not questions, and those lines most of what the request holds. A request whose red words ask for another activity («[statements to be dragged and dropped into the table]», SCFUN10) is left as it was (other_request_pattern, read in the request's own red tags, never in a table's cells). Such a request (types) is named a multiple-choice quiz (as_type): built as one where its answers are marked, otherwise waiting on the hand-off page with the quizzes. Env MCQLETTERED_OFF.",
+				"enabled": true,
+				"env": "MCQLETTERED_OFF",
+				"types": ["unclassified", "interactive"],
+				"as_type": "multiChoiceQuiz",
+				"question_pattern": "\\?\\s*$",
+				"min_questions": 2,
+				"min_choices": 2,
+				"max_choice_words": 12,
+				"other_request_pattern": "\\b(?:drag|drop|match|sort|order|typ|fill|tick)\\w*"
+			},
 			"journal_task_window": {
 				"_doc": "AN ACTIVITY MARKED AS A JOURNAL TASK IS NO WIDGET. The writer marks an activity's heading with a bare «[journal]» tag («Activity] 7H», «[H3] Quick check + reflection», «[journal]», then a one-row table of emoji faces and the written tasks): the tasks are done in the student's journal, and the table is the task's own content, which the published page shows inside the box. Without this rule a table anywhere before the next tag makes the activity an unnamed widget, so the box holds only a hand-off placeholder and its heading and tasks fall outside. When such a mark stands between the activity tag and the table, the table is not widget data.",
 				"enabled": true,
@@ -7545,6 +7732,21 @@
 			"close": "</div>\n<div class=\"col-12 wordDragButtons\">\n<div class=\"activityButton reset\">Reset</div>\n<div class=\"activityButton undo hidden\">Undo</div>\n<div class=\"activityButton checkAnswer hidden\">Check answers</div>\n</div>\n</div>"
 		},
 		"reorder": {
+			"sentence_scramble": {
+				"_doc": "THE SENTENCE TO UNSCRAMBLE. ENWJ110 lesson 3 types «[Interactive – drag and drop]», a «[Body]» instruction, then one line a sentence: «[Scramble these words to make this sentence] I feel happy at the beach.», «… I think the castle is fun.», «… I prefer seeing the penguins.». The published page builds one sentence put-in-order a line (layout re-sentence): the sentence's words as tiles in their right order (the page shuffles them), the sentences numbered, a Reset and a Check answer button under each. PageForge left a drag-and-drop placeholder. A request (from_types) whose lines are such sentences (line_pattern), at least min_sentences of them, with only a text instruction before them and no table, picture or other tag, is this build; anything else keeps the placeholder. Env REOSCRAMBLE_OFF.",
+				"enabled": true,
+				"env": "REOSCRAMBLE_OFF",
+				"from_types": ["dragAndDrop", "unclassified", "interactive"],
+				"line_pattern": "^\\s*(?:[a-z0-9]{1,2}[.)]\\s*)?\\[\\s*scramble\\s+(?:these|the)\\s+words\\b[^\\]]*\\]\\s*$",
+				"text_tags": ["body", "body text", "paragraph"],
+				"min_sentences": 2,
+				"max_words": 14,
+				"lead": "<p>{text}</p>",
+				"open_first": "<div class=\"reorder row autoCheck\" layout=\"re-sentence\">\n<ol>\n<li class=\"reorderSentence\"></li>\n</ol>\n<div class=\"reorderList col-12\">",
+				"open_next": "<div class=\"reorder row autoCheck\" layout=\"re-sentence\">\n<ol start=\"{n}\">\n<li class=\"reorderSentence\"></li>\n</ol>\n<div class=\"reorderList col-12\">",
+				"item": "<div class=\"reorderItem\">\n<p>{word}</p>\n</div>",
+				"close": "</div>\n<div class=\"col-12\">\n<div class=\"reorderReset button activityButton\">Reset</div>\n<div class=\"reorderAnswer button activityButton\">Check answer</div>\n</div>\n</div>"
+			},
 			"enabled": true,
 			"_doc": "THE REORDER (KB 03F COMP_05): the items listed in their CORRECT order in the source, the page script shuffles them. Built ONLY where the writer says the typed order is the answer (an answer is never invented). The line form and the table form below are the shapes built.",
 			"line_form": {
@@ -7694,6 +7896,13 @@
 			"note_pattern": "^(?:cs|dev|developer|designer|note|nb)\\b|\\b(?:can|could)\\s+(?:this|there|we|you|it)\\b|\\bplease\\b"
 		},
 		"multiChoiceQuiz": {
+			"button_row": {
+				"_doc": "THE QUIZ'S BUTTON ROW. The component's own button reference gives the multi-choice quiz a Reset button (mcqReset) and, for a quiz checked on request, a hidden Check answers button (mcqAswers, spelled without the n), and 401 of the 676 multi-choice quizzes on the published pages of the pool close with such a row inside the quiz: Reset alone on 166 of the autoCheck quizzes (marked as the learner goes), Reset and the hidden Check answers on 122 of the others. PageForge built none of the 108 it builds. Each built quiz now closes with html, an autoCheck quiz with autocheck_html; a quiz whose own content already holds a button keeps it.",
+				"enabled": true,
+				"env": "MCQBUTTONS_OFF",
+				"html": "<div class=\"row\">\n<div class=\"activityButton mcqReset\">Reset</div>\n<div class=\"activityButton hidden mcqAswers\">Check answers</div>\n</div>",
+				"autocheck_html": "<div class=\"row\">\n<div class=\"activityButton mcqReset\">Reset</div>\n</div>"
+			},
 			"question_blocks": {
 				"enabled": true,
 				"env": "MCQQBLOCK_OFF",
@@ -7785,7 +7994,7 @@
 			"non_options": {
 				"hint_line": { "enabled": true, "env": "MCQHINTLINE_OFF", "pattern": "^\\s*(?:\\*\\*)?\\s*hint\\s*:\\s*(?:\\*\\*)?\\s*(.+)$" },
 				"button_label": { "enabled": true, "env": "MCQBUTTON_OFF", "tags": ["button"] },
-				"body_after": { "enabled": true, "env": "MCQBODYEND_OFF", "tags": ["body"] },
+				"body_after": { "enabled": true, "env": "MCQBODYEND_OFF", "tags": ["body"], "mark_before": { "_doc": "BLLR205 lesson 4 marks each answer BEFORE its choice («l. [correct] why mokomoko are important to Māori») and ends the quiz with «[body] As you read each section, check whether your predictions were correct.»; the published page keeps that sentence as text after the quiz, PageForge built it as a fourth choice of question 9. A mark typed before its choice now counts as the question being marked, so the [body] line after the last question is the page's text after the quiz. Env MCQBODYMARK_OFF.", "enabled": true, "env": "MCQBODYMARK_OFF" } },
 				"_doc": "LINES THAT ARE NOT ANSWER CHOICES (the list form). Three things the writer types among the questions were read as options, so the learner saw them as answers: a «Hint: …» line after a question's options (hint_line — it is that question's hint, rendered as the KB hint inside the question; HPRE301 ×8); the LABEL typed after the writer's «[Button]» («Check answers» — button_label: the developer's, it rides as the Writers Note; MXEX302; a label-less button bracket is read as before); a «[body]» paragraph after the last question's options (body_after — the page's text after the quiz, rendered after it; CEDR501). Each its own env toggle."
 			},
 			"question_lead_lines": {
@@ -7948,6 +8157,12 @@
 				"_doc": "THE ROW'S OWN CHOICE LIST. A two-column table whose every answer cell holds that row's own choices — joined by slashes or one to a line («Yes/No», «1/ 2/ 3/ 4/5/ 6 or more», «Outside/ Inside/ Both») — is not the column form's one-answer-per-row column: read as one, every question offers every row's whole cell as an option and gets an answer the writer never gave. Such a table is never built by the table forms: the bundle stays a hand-off box with the writer's table and lead. A first row whose answer cell is not a choice list is the column head; a cell holding a link or an address is never a choice list (exclude_pattern). Answer keys marked by highlight or colour stay with the announcement fence (colour_marks). Env DDROWCHOICE_OFF restores the column form's reading.",
 				"enabled": true,
 				"env": "DDROWCHOICE_OFF",
+				"marked": {
+					"_doc": "THE ROW'S OWN CHOICE LIST WITH ITS ANSWER TICKED. «[DropQuiz autoCheck]» over «Questions ║ Drop quiz answers – the highlighted answers are correct», then rows «Hemi starts getting threatening messages late at night … ║ Taha tinana (physical wellbeing) / Taha whānau (social wellbeing) / …», the right choice highlighted (OSBY501 lesson 4). When the writer announces the highlighted answers (the colour-mark announcement) and exactly one choice is highlighted in every row, the writer HAS given each row its answer, so the table builds as the published page does: one drop-down a row, the row's first cell its question, its own choices the options (a closing full stop dropped), the highlighted one the answer. Any row with no highlight or two, or no announcement, keeps the hand-off box, as before. A quiz whose request asks for its drop-downs scattered over a picture («[Dropquiz scatter]», TRM1FUN118 — the published page places each drop-down on the picture) is not this form (exclude_opener_pattern).",
+					"enabled": true,
+					"env": "DDROWMARKED_OFF",
+					"exclude_opener_pattern": "\\bscatter\\b"
+				},
 				"split_pattern": "\\s*/\\s*|\\n+",
 				"exclude_pattern": "https?:|www\\.|\\[LINK:|<a\\b",
 				"min_choices": 2,
@@ -8031,6 +8246,13 @@
 					"env": "DBXNOTEONCE_OFF",
 					"_doc": "THE WRITER'S SENTENCE THE UPLOAD BOX RELEASES IS SHOWN ONCE. «🔴[Dropbox]🔴 Upload your document or an image of your handwritten example to the dropbox»: the box releases the black sentence as the learner's text (before or after the button) and the built widget's retained instruction notes repeated the same words as a red Writers Note beside it. #ddUploadBox records the pieces it released on the bundle (uploadReleased); a retained note whose folded words equal one of them is not shown again. Env DBXNOTEONCE_OFF."
 				}
+			},
+			"button_row": {
+				"_doc": "THE QUIZ'S BUTTON ROW. The component's own examples close every drop-down quiz, list, grid or paragraph form, with a row holding Reset and a hidden Check answers button, and 326 of the 341 drop-down quizzes on the published pages of the pool end with such a row; PageForge built none, so a learner had no way to check or reset a quiz that is not marked as they go. Each built quiz now closes with html; an autoCheck quiz (marked as the learner goes) with autocheck_html, Reset alone, as the autoCheck rule reduces the row and 115 of the 137 published autoCheck quizzes with a row show. A quiz whose own content already holds a button row keeps it.",
+				"enabled": true,
+				"env": "DDNBUTTONS_OFF",
+				"html": "<div class=\"row\">\n<div class=\"activityButton reset\">Reset</div>\n<div class=\"activityButton checkAnswer hidden\">Check answers</div>\n</div>",
+				"autocheck_html": "<div class=\"row\">\n<div class=\"activityButton reset\">Reset</div>\n</div>"
 			},
 			"container_open": "<div class=\"dropQuiz{autocheck}\">",
 			"container_close": "</div>",
@@ -8138,11 +8360,15 @@
 				},
 				"multiChoiceQuiz": {
 					"env": "TPLAUTOQUIZ_OFF",
-					"drop_buttons": []
+					"drop_buttons": [
+						"hidden mcqAswers"
+					]
 				},
 				"dropQuiz": {
 					"env": "TPLAUTOQUIZ_OFF",
-					"drop_buttons": []
+					"drop_buttons": [
+						"checkAnswer"
+					]
 				},
 				"typing": {
 					"env": "TPLAUTOQUIZ_OFF",
@@ -8156,7 +8382,7 @@
 					"env": "TPLAUTOQUIZ_OFF",
 					"drop_buttons": []
 				},
-				"_quiz_doc": "The remainder of c38: the quiz types KB 03A lists as autoCheck-capable take the class ONLY — the quiz builders emit no Undo / Check row in either form (their own writer-worded autoCheck form is the root class alone), and the typing quiz keeps its reset / checkAnswer / showAnswer buttons (KB 03D). Env TPLAUTOQUIZ_OFF turns off the quiz part."
+				"_quiz_doc": "The remainder of c38: the quiz types KB 03A lists as autoCheck-capable take the class ONLY — the drop-down and multi-choice quizzes' Check answers button goes (their button_row: Reset alone on an autoCheck quiz), the other quiz builders emit no Undo / Check row, and the typing quiz keeps its reset / checkAnswer / showAnswer buttons (KB 03D). Env TPLAUTOQUIZ_OFF turns off the quiz part."
 			},
 			"_doc": "KB constraint 38 / 03A 'autoCheck Auto-Application': on the three dedicated templates (ECH / 1-3 / 4-6) `autoCheck` MUST be applied to every interactive that supports it, the Undo / Check buttons dropped exactly as the component's 'With autoCheck' example shows (KB 03B dragAndDrop: `class=\"dragAndDrop autoCheck …\"` and the button row reduced to Reset; the free-form area layout never takes it). SkeletonBuilder.BuildPage runs this over the page body once the <html template> (templates) / level (levels) is resolved: every listed widget root without autoCheck gains the class and loses its own drop_buttons. The human build's older pages often lack it (they predate the rule). The quiz types are in widgets._quiz_doc. Env TPLAUTOCHECK_OFF turns it off."
 		},
