@@ -927,6 +927,11 @@
 				"open": "<div class=\"row carousel\">\n<div class=\"col-md-12 col-12 viewer\">",
 				"item_template": "<div class=\"item image\">\n{picture}\n<div class=\"carousel-caption\">\n<p><b>{word}</b></p>\n</div>\n</div>",
 				"close": "</div>\n</div>",
+				"whole_cell": {
+					"_doc": "THE CAROUSEL THAT IS THE WHOLE CELL (CAR-CAP-A). When the writer's carousel tag opens the cell itself («[Interactive] Carousel / **mahue** / [Item 63] [Image] left behind by bus / [Item 64] [Audio] mahue / …», TRR113 lesson 2), the scanner captures the table as a carousel request and the bilingual cell rule never sees it: it was left as a placeholder. The carousel builder now reads such a request — one captured table of one row, a cell whose parts are the tag and its slides and nothing else (a cell's words underlined or linked are read without the underline and the link) — as the same carousel the cell rule builds (open / item_template / close above). The first cell that reads whole is built; the two language columns carry the same slides. Env REOCARCELL_OFF.",
+					"enabled": true,
+					"env": "REOCARCELL_OFF"
+				},
 				"in_place": {
 					"_doc": "The carousel goes back where the writer typed it in the cell — after the paragraphs before its tag, before the ones after its last slide — on the interleaved bilingual rows, while the general media_in_place rule is off (every other embed of the row stays after the text). The human puts the carousel there. Env REOCAROUSELPOS_OFF.",
 					"enabled": true,
@@ -3842,7 +3847,15 @@
 			"env": "WIDGETCLOSEKEEP_OFF",
 			"series": ["BLL"],
 			"widget_word_pattern": "\\b(?:click|drop|drag|quiz|reorder|sort|match|flip|memory|word select|typing)",
-			"deny_word_pattern": "activ|\\bpage\\b|\\blesson\\b|\\bbox\\b|alert|important"
+			"deny_word_pattern": "activ|\\bpage\\b|\\blesson\\b|\\bbox\\b|alert|important",
+			"widget_follows_closer": {
+				"_doc": "THE NEXT WIDGET MAY FOLLOW THE CLOSER AT ONCE (TYP-STRUCT-B). MXDB303 lesson 4 activity 4B holds three click-to-reveals, then «[clickdrops end]», «[type the answer]» and the typing quiz «Write how many lines of symmetry…». The published page keeps the quiz inside box 4B; PageForge closed the box at the end tag. For a series listed here the same rule holds (the widget's own closer, then another widget that opens no activity of its own) with no lesson text required between the closer and the next widget. Env WIDGETCLOSENEXT_OFF.",
+				"enabled": true,
+				"env": "WIDGETCLOSENEXT_OFF",
+				"series": [
+					"MXDB"
+				]
+			}
 		},
 		"embedded_interactive_activity": {
 			"enabled": true,
@@ -5696,6 +5709,13 @@
 					"min_rows": 3,
 					"max_words": 3
 				},
+				"plain_header": {
+					"_doc": "THE PLAIN LABEL ROW OF A MATCHING TABLE (DND-TAG-A): a first row of two plain cells (no bold, no red) that are both generic column names — «French ║ Number» (FRNO901 4B), «Question ║ Answer», «Clause ║ Description», «Message ║ Target audience», «Paragraph ║ Main idea», «Activity ║ Time of day», «Problems: ║ Solutions:», «Images ║ Captions» — over min_rows or more rows of which none is, is the table's header, never a pair to match. Shown as the bold header row is (heading_row / heading_cell of bold_header). Measured over the pool's 130 built matching drag and drops: these 9 first rows all labels (the developer shows them as headings 4 times and leaves them out 4 times); none of the 78 first rows the developer built as pairs matches. Env DDPLAINHEAD_OFF.",
+					"enabled": true,
+					"env": "DDPLAINHEAD_OFF",
+					"min_rows": 2,
+					"label_pattern": "^(?:french|english|te reo(?: māori)?|māori|maori|japanese|chinese|spanish|german|numbers?|questions?|answers?|clauses?|descriptions?|messages?|target audiences?|paragraphs?|main ideas?|activit(?:y|ies)|time of day|problems?|solutions?|images?|pictures?|captions?|projects?|mission or purpose|terms?|definitions?|words?|meanings?|examples?|statements?|purposes?|sports?)$"
+				},
 				"bold_header": {
 					"_doc": "THE BOLD HEADER ROW OF A MATCHING TABLE: a first row whose two cells are wholly bold, red-free labels («**Gesture** ║ **Meaning**», «**Person** ║ **Nickname**», «**Interview challenges** ║ **Remedies**») over min_rows or more rows that are not is the table's header — never a question / drag pair (the heading shown as a draggable tile). It shows as the human's heading row above the pairs (heading_row / heading_cell — the gold's h5.center-text, FRNO901, CEDR501). A bold header that names a sort with its cue in the tag (column.bold_header) is the column form's, as before. Env DDBOLDHEAD_OFF.",
 					"enabled": true,
@@ -5805,6 +5825,11 @@
 				"drag": "<div class=\"drag\" option=\"{n}\">\n<p>{word}</p>\n</div>"
 			},
 			"column": {
+				"trailing_empty_cells": {
+					"_doc": "AN EMPTY CELL AT A ROW'S END IS NOT A COLUMN. GEO1005 lesson 4's sort table has three headings, but one row («Airport closed ║ Liquefaction ║ People traumatised ║») ends with a stray empty cell, so the table measured four wide and the column form refused it. Empty cells at the end of a row are left out before the table is measured. Env DDCOLTRAIL_OFF.",
+					"enabled": true,
+					"env": "DDCOLTRAIL_OFF"
+				},
 				"enabled": true,
 				"env": "DDCOLUMN_OFF",
 				"open": "<div class=\"dragAndDrop\" layout=\"column\">\n<div class=\"row dropContainer\">",
@@ -5860,6 +5885,13 @@
 						"max_item_words": 8
 					}
 				},
+				"fixed_columns": {
+					"_doc": "THE COLUMNS THE WRITER LEFT UNMARKED STAY FIXED (DND-ORDER-A). GEFUN01 activity 5A types a four-column table — «Land (Country) ║ Sprache (Language) ║ Nationalität (M) ║ Nationalität (F)» — with a red «[correct]» before every cell of the last two columns only. The published page keeps the country and language columns as fixed words (blank cells) and makes drop slots only in the two marked columns; PageForge made every column a drop and every word a drag. When the writer's answer marks (read by the cell-mark pass) stand in every data cell of some columns and in no cell of the others, a column sort builds the unmarked columns as fixed cells (blank) and drags only the marked columns' words. At least one column must stay unmarked and at least min_drop_columns marked. Env DDFIXEDCOL_OFF.",
+					"enabled": true,
+					"env": "DDFIXEDCOL_OFF",
+					"blank": "<div class=\"blank\">\n<p>{item}</p>\n</div>",
+					"min_drop_columns": 1
+				},
 				"same_column_repeat": {
 					"_doc": "AN ITEM REPEATED IN ONE COLUMN IS NOT AN AMBIGUOUS KEY: the column form refuses a repeated item because two copies under different headings would have no single answer; copies that all stand in ONE column share their answer (`Three` twice under «Does not end with –ing»), so they are kept as separate drags. Env DDCOLREPEAT_OFF.",
 					"enabled": true,
@@ -5878,6 +5910,27 @@
 				"consume_labels": "^(?:choices|options|items|sortable statements|statements)\\s*:?$",
 				"note_pattern": "\\banswers?\\b[^\\]]*\\b(?:red|brackets?)\\b|\\brandomi[sz]e\\b",
 				"_doc": "THE COLUMN SORT TYPED AS LINES. The writer lists the choices one per line, each followed by its column in red brackets ('Visual daily schedule. [Provides structure]', 'Safe shelter [Need]'), under an optional header table naming the columns ('[H3] Provides structure ║ [H3] Provides freedom' over one empty row). The human builds the KB 03B Column Layout — the column form's own markup (column.open … close, reused here) with the bracket as each item's answer key. Read: every black line followed, in the same paragraph, by a red tag whose whole text is ONE bracket (answer_pattern) is an item; the columns are the header table's first-row labels (heading markers stripped; an answer matches a label folded, as a prefix within two letters — 'Need' / 'Needs' — or within one letter's edit — a typed 'fFreedom') or, with no table, the distinct answers in the writer's order (2 to max_columns). A short black label line ('Choices', 'Sortable Statements' — consume_labels) is the list's own heading, consumed; a red line that only tells the developer about the answers ('[Items / choices, answers in red. Please randomise]', which parses as an [answer] tag — note_pattern) becomes a Writers Note instead of refusing the build; the answer brackets leave the Writers Notes (they are the key, not a note). The last form in the dragAndDrop chain (every other form's build unchanged). NEVER HALF-BUILDS: a second table, a table row with words below the header, an extraType or media item, fewer than min_items items, an answer matching no column or two, a column with no item, a repeated item."
+			},
+			"picture_match": {
+				"_doc": "THE PICTURE-ROW MATCH (AGH1003 lesson 4, the developer's form). The writer's table: a first row of 3 plain headings, one naming the picture column (heading_pattern), then 3 or more rows of two short text cells and one pasted picture (the extractor's cell-picture side list). Built as the column layout: one ddColumn a row holding its picture and one drop a text cell, then every text cell as a drag in row order, padding ddColumns, the button row. Never half-builds. Env DDPICMATCH_OFF.",
+				"enabled": true,
+				"env": "DDPICMATCH_OFF",
+				"heading_pattern": "^(?:images?|pictures?|photos?)$",
+				"min_rows": 3,
+				"max_text_words": 40,
+				"open": "<div class=\"dragAndDrop noBG\" layout=\"column\">\n<div class=\"row dropContainer\">",
+				"col_open": "<div class=\"ddColumn\">\n{image}",
+				"drop": "<div class=\"drop\" option=\"{n}\"></div>",
+				"col_close": "</div>",
+				"mid": "</div>\n<div class=\"row\">\n<div class=\"ddColumn\">",
+				"drag": "<div class=\"drag\" option=\"{n}\">\n<p>{text}</p>\n</div>",
+				"drag_col_close": "</div>",
+				"pad": "<div class=\"ddColumn\"></div>",
+				"close_inner": "</div>",
+				"close": "</div>",
+				"image_mode_D": "<img class=\"img-fluid\" src=\"images/{filename}\" alt=\"Drag and drop option {n}\">",
+				"image_mode_P": "<img class=\"img-fluid\" src=\"https://placehold.co/600x400?text={label}\" alt=\"Drag and drop option {n}\">",
+				"image_mode_P_comment": "<!-- <img class=\"img-fluid\" src=\"images/{filename}\" alt=\"Drag and drop option {n}\"> -->"
 			},
 			"image_column": {
 				"enabled": true,
@@ -5910,6 +5963,14 @@
 			"note": "A [glossary] interactive is a flat list of 'Term – Meaning' lines (en/em-dash or spaced hyphen separated), as in OSAI201-01. InteractiveBuilder.#glossary parses each captured black line via split_pattern (term = before the first dash, meaning = after) and builds the human's Term/Meaning table: <div class=\"glossary\"><h3 class=\"glossaryTitle\"><span>Glossary</span></h3> + <table class=\"table table-fixed search-table\"> with a 'Term'|'Meaning' header (tr.title-g) and one row per entry. The outer row>col-md-8 wrapper is supplied by the body emitter, so only the inner div.glossary (which carries the wavy-border CSS) is built here. Declines (placeholder) if fewer than min_rows dash lines are found. The boundary bank terminates the glossary at the next heading so a following [H3] is not swallowed."
 		},
 		"hintSlider": {
+			"reveal_bullets": {
+				"_doc": "ONE BULLET A ROW, FRONT AND BACK JOINED BY A RED «reveals» (HSL-MISS). TEDC402 lesson 3: «Here are the key ideas: [hint sliders]», then «• **A bit** [reveals]**🡪** A bit is a 1 or 0», «• **A byte** [reveals]**🡪** 8 bits = 1 byte» …; a row whose back is empty («• **Why binary** [reveals]**🡪**») takes the sub-bullets under it, one paragraph each. The published page builds one hint slider of those rows: the words before the joiner on the front, the words after it on the back. Every line must be such a row or a sub-bullet of the row before; any other red text, tag or table keeps the hand-off box. Env HSLREVEAL_OFF.",
+				"enabled": true,
+				"env": "HSLREVEAL_OFF",
+				"joiner_pattern": "^(?:reveals?(?:\\s*(?:🡪|→|->))?|🡪|→|->)$",
+				"arrow_pattern": "^\\s*(?:\\*\\*)?\\s*(?:🡪|→|->)\\s*(?:\\*\\*)?\\s*",
+				"min_rows": 2
+			},
 			"face_marker_strip": {
 				"enabled": true,
 				"env": "HINTFACEMARK_OFF",
@@ -6488,6 +6549,19 @@
 				"face_label_back_word_pattern": "^(?:back|reverse|reverse\\s+side|on\\s+flip|flip\\s+side|side\\s*b)\\s*[:.\\-]?\\s*$",
 				"asset_reference_pattern": "^\\W*(?:istock|getty|wikipedia\\s+commons|image|picture|photo|graphic|illustration)\\b|\\[\\s*image\\b|\\bgm\\d{6,}",
 				"instruction_span_prefixes": ["please", "can you", "could you", "could we", "is it possible", "we would like", "note to", "dev team"],
+				"link_name_picture": {
+					"_doc": "THE PICTURE LINK'S NAME ON A CARD FRONT IS THE PICTURE (FLIP-ND2-B). ENGS101 lesson 3 types each front as «They love the rain» linked to its iStock picture, then «/ Raincoat»; the link reaches the builder only in the table's link list, so the card showed no picture and «They love the rain» as its heading. A FRONT whose first line is, word for word, the words of one of the table's links whose address is an iStock picture (url_pattern), and that has a line of its own after it, shows that picture in place of the line. A front whose only line is linked, a link to anything else, and every back are untouched (a wider rule — any face line matching any link — made TWHK901, ANZH205, FRFUN07, ENGI405 and XMES201 worse, where the linked words are the card's own words). Env FLIPLINKPIC_OFF.",
+					"enabled": true,
+					"env": "FLIPLINKPIC_OFF",
+					"url_pattern": "^https?://(?:www\\.)?(?:media\\.)?istockphoto\\.com/(?:id/\\d+|photo/|vector/|illustrations?/)"
+				},
+				"sound_slashes": {
+					"_doc": "A SOUND BETWEEN SLASHES KEEPS ITS SLASHES AT A CELL'S EDGE (FLIP-ND3-A). BLL257 lesson 1 types each card «**augh** / /arf/»: the letter team, the in-cell line break « / », then the sound «/arf/». The card reader trims slashes from both ends of a cell (a stray joiner), so the front read «augh / /arf» and showed «/arf». A cell that ends (or starts) with a short sound written between slashes («/arf/», «/ oo /») keeps that sound's slashes. Env FLIPSOUNDSLASH_OFF.",
+					"enabled": true,
+					"env": "FLIPSOUNDSLASH_OFF",
+					"end_pattern": "\\/\\s*[^\\s/<>]{1,8}\\s*\\/\\s*$",
+					"start_pattern": "^\\s*\\/\\s*[^\\s/<>]{1,8}\\s*\\/(?!\\/)"
+				},
 				"face_segment_edges": {
 					"_doc": "A CARD FACE'S LINES CARRY NO JOINER AT THEIR EDGES (KB constraint 5: no stray markup). A face is split at the writer's « / » (the in-cell line break) and hard newlines; a face whose text holds two joiners in a row («[IMAGE …] / / Socrates 469 – 399 BCE», once the picture is lifted out) kept «/ » on the next line, and a short first line is the front's heading — XGF9004 shipped «<h4>/ Socrates 469 – 399 BCE</h4>». A joiner at a line's edges goes and a line of joiners alone is no line (the carousel's prose_segment_edges rule). Env FLIPEDGE_OFF.",
 					"enabled": true,
@@ -6977,6 +7051,11 @@
 					"env": "CARCOLSLIDES_OFF",
 					"min_columns": 2
 				},
+				"label_cells_read": {
+					"_doc": "A CELL THAT ONLY NUMBERS A SLIDE IS NOT WORDS THE PAGE MUST SHOW. «Slide 1 ║ Slide 2 ║ Slide 3» over one picture a column (MXS1004 lesson 5): the slideshow leaves the labels out, as the published page does (row_label), so the members check, which asks that a table's words reach the built page, read the table as unused and sent the whole slideshow to the hand-off page. For a carousel, a cell matching row_label.pattern is left out of that check's count. Env CARLABELREAD_OFF.",
+					"enabled": true,
+					"env": "CARLABELREAD_OFF"
+				},
 				"row_label": {
 					"_doc": "THE WRITER'S SLIDE NUMBER IN ITS OWN CELL IS A LABEL, NOT SLIDE TEXT. «Slide 1 ║ [image] Diary Cover.jpg», «slide 2 ║ [h4] Hari – age 5 / [image] …»: the first cell numbers the row for the developer and the published slides never show it. A cell holding nothing but such a number (pattern), in a row with another cell that has content, is left out of the slide.",
 					"enabled": true,
@@ -7093,6 +7172,12 @@
 				"enabled": true,
 				"env": "CARVIDCAP_OFF",
 				"caption_pattern": "\\bcaption\\b",
+				"named_video": {
+					"_doc": "ONLY A CAPTION BRACKET THAT NAMES A VIDEO. «[video 1 caption] This video shows …» (SCCH301 lesson 6) is the caption of the video before it; «[Caption 1] Everyday Samoan words – verbs and numbers revision» after «[Video 1] <link>» (SMFUN02, SMFUN06, TEFUN08) is not read here: an older reading already builds it under its video in the short-video frame, as published. With this on, a caption line counts only when its bracket also says «video» (pattern). Env CARVIDCAPNAMED_OFF (off = any bracket with «caption»).",
+					"enabled": true,
+					"env": "CARVIDCAPNAMED_OFF",
+					"pattern": "\\bvideo\\b[^\\]]*\\bcaption\\b"
+				},
 				"item_form": "<div class=\"item\">\n<p>{caption}</p>\n{embed}\n</div>"
 			},
 			"item_video": "<div class=\"item video\">\n{embed}\n</div>",
@@ -7460,6 +7545,14 @@
 			},
 			"enabled": true,
 			"list_content": true,
+			"link_line_picture": {
+				"_doc": "A PANEL LINE THAT IS ONLY A PICTURE LINK'S NAME IS THE PICTURE (CLK-ND2-B). ENGJ302 lesson 7's rhyme-scheme click-to-reveals end each panel with «Link for photo» — the writer's name for an iStock picture link, typed on a line of its own after the example poem; the published page shows the photo there. PageForge printed the words «Link for photo». In a click-to-reveal panel, a black line whose whole text is the text of one of its own links, the link an iStock picture (url_pattern), is built as that picture (the standard asset image), in place. Env CDLINKPIC_OFF.",
+				"enabled": true,
+				"env": "CDLINKPIC_OFF",
+				"url_pattern": "^https?://(?:www\\.)?(?:media\\.)?istockphoto\\.com/(?:id/\\d+|photo/|vector/|illustrations?/)",
+				"max_words": 6,
+				"id_pattern": "istockphoto\\.com/id/(\\d{6,12})\\b"
+			},
 			"open": "<div class=\"row\">",
 			"button": "<div class=\"button clickDrop\">{label}</div>",
 			"content": "<div class=\"clickDropContent\">{content}</div>",
@@ -7652,6 +7745,21 @@
 			"close": "</div>"
 		},
 		"unclassified": {
+			"sort_request": {
+				"_doc": "A GENERAL REQUEST WHOSE OWN WORDS ASK THE LEARNER TO SORT IS A DRAG AND DROP. GEO1005 lesson 4: «Interactive Act 4B» (read as the bare [Interactive] request) then «Categorise the effects of earthquakes – natural, social or economic?» over a table of three headings and the effects under each; the developer built a column drag and drop. A bundle of one of types whose own title line (its tag line and the words after it) matches pattern and that holds exactly one table is tried as as_type; when no drag-and-drop form fits, the box stays as captured. Env DDSORTWORDS_OFF.",
+				"enabled": true,
+				"env": "DDSORTWORDS_OFF",
+				"types": ["interactive", "unclassified"],
+				"as_type": "dragAndDrop",
+				"pattern": "\\b(?:categori[sz]e|classify|sort)\\b"
+			},
+			"mix_and_match": {
+				"_doc": "AN ACTIVITY THE WRITER CALLS A MIX AND MATCH IS A DRAG AND DROP. AGH1003 lesson 4 types «[Activity: Embedded][Mix and match]» over a table of methods, their descriptions and a pasted picture each; the developer built a drag-and-drop. The words name no widget PageForge knows, so the activity stayed a hand-off box. An untagged activity whose own red title words match pattern is built as as_type; when no drag-and-drop form fits, the box stays as captured. Env DDMIXMATCH_OFF.",
+				"enabled": true,
+				"env": "DDMIXMATCH_OFF",
+				"as_type": "dragAndDrop",
+				"pattern": "\\bmix\\s*(?:and|&|n)\\s*match\\b"
+			},
 			"lettered_choice_quiz": {
 				"_doc": "A GENERAL REQUEST THAT IS PLAINLY A MULTIPLE-CHOICE QUIZ. CBI1005 lesson 3 types «[interactive] Interpreting pedigree charts», then «1. Does individual D have albinism?» with «a. Yes» / «b. No», «7. What is the probability …» with «h. 0 %» … «l. 100 %»; the published page builds a multiple-choice quiz. The general tag named no type, so the placeholder said «Interactive (type not named)» and the lines were filed away from the quizzes. The writer's letters arrive renumbered as a list, so the rule reads the shape: at least min_questions numbered list lines ending in a question mark (question_pattern), each followed by at least min_choices numbered list lines that are not questions, and those lines most of what the request holds. A request whose red words ask for another activity («[statements to be dragged and dropped into the table]», SCFUN10) is left as it was (other_request_pattern, read in the request's own red tags, never in a table's cells). Such a request (types) is named a multiple-choice quiz (as_type): built as one where its answers are marked, otherwise waiting on the hand-off page with the quizzes. Env MCQLETTERED_OFF.",
 				"enabled": true,
@@ -8148,6 +8256,27 @@
 				"common — the Bootstrap width variants are editorial and are not reproduced)."
 			],
 			"enabled": true,
+			"opinion_scenarios": {
+				"_doc": "THE OPINION SCENARIOS (HPFUN401 lesson 0, activity 1B). The writer asks for drop-downs and says there are NO WRONG ANSWERS («[interactive activity] dropdown options ākonga to select the consequence and feeling … (no wrong answers)»), then types one table a scenario: an optional heading row («Scenario ║ Options ║ Consequences ║ Feelings», carried to the tables after it), a first row whose first cell holds the picture address and the scenario sentence, and one row an option, each later cell a list («• Meet new people. / • At an unfamiliar house.»). Built as the developer did: a numbered list, one item a table — the scenario as a small heading, the picture, one drop-down a column labelled with the writer's own column heading made singular, its options every item of that column down the table (a repeat kept once) — and one Reset button after the last. No answer is marked because the writer says there is none: every drop-down carries answer_value, the published form's own value for such a quiz (HPFUN401 1B and 2B, 12 drop-downs). Never half-builds. Env DDOPINIONSCEN_OFF.",
+				"enabled": true,
+				"env": "DDOPINIONSCEN_OFF",
+				"opinion_pattern": "\\bno\\s+(?:right\\s+(?:or|and)\\s+)?wrong\\s+answers?\\b",
+				"answer_value": "1",
+				"min_columns": 3,
+				"max_columns": 5,
+				"header_max_words": 3,
+				"singular_labels": true,
+				"min_option_rows": 2,
+				"max_option_words": 25,
+				"bullet_pattern": "^[•·\\-–*]\\s*",
+				"list_open": "<ol>",
+				"list_close": "</ol>",
+				"item_open": "<li>\n<h5>{scenario}</h5>\n<div class=\"dropQuiz\">\n<div class=\"row align-items-start\">\n<div class=\"col-md-6 col-12\">\n{image}\n</div>\n<div class=\"col-md-6 col-12 ps-md-4\">",
+				"question": "<div class=\"dropQuestion\">\n<p><b>{label}</b></p>\n{unit}\n</div>",
+				"item_close": "</div>\n</div>\n{buttons}</div>{gap}\n</li>",
+				"gap": "\n<br />",
+				"last_buttons": "<div class=\"row\">\n<div class=\"activityButton reset\">Reset</div>\n</div>\n"
+			},
 			"column_answer_fold": {
 				"_doc": "The D3 (b) COLUMN form reads the first row as the red column HEAD whenever its answer cell is red; when EVERY answer cell is red and the first row's answer is one of the answers beneath it (MXDI202 10A 'Sorting measurements': Weight / Length … length), that row is a question — without this it would be dropped — and with options distinct only by exact spelling, the writer's lower-case `length` would become a third, duplicate option. With the flag on: the first row stays a question when its answer recurs below (case-insensitive), and the option set is distinct ignoring case (the first spelling kept; answers index by the folded key). Env DDCOLFOLD_OFF.",
 				"enabled": true,
@@ -13379,6 +13508,22 @@
 				"drop_id_doc": "The heading kept in its box loses the box's number at its start («2E Listening – …» → «Listening – …»), as the box's first heading does: the number is the box's, not the title's.",
 				"env": "OWNIDHEAD_OFF"
 			},
+			"heading_after_journal_button": {
+				"_doc": "A HEADING STRAIGHT AFTER THE ACTIVITY'S JOURNAL BUTTON IS THE PAGE'S (CAR-STRUCT-D). ENGJ301 lesson 5: «[Activity 5B]», «[body] Go to your learning journal to complete this activity.», «[Go to journal]», then «[H4] Paragraphs» and the lesson's teaching with its «Dialogue» slideshow. A sub-heading does not close an activity box, so the box ran on over the teaching and the slideshow; the published page ends the box at its journal button. Over the pool's templates a heading line right after an activity's journal button sits outside the box on the published page 20 times and inside once. A heading written at level max_level or higher (an «[H5] Optional extra activity» after the button is the activity's own part, SCBI301 lesson 4) whose previous item (past blank lines) is a button whose words match button_pattern closes the open activity box. Env HEADJOURNALEND_OFF.",
+				"enabled": true,
+				"env": "HEADJOURNALEND_OFF",
+				"button_pattern": "journal",
+				"max_level": 4
+			},
+			"heading_before_accordion": {
+				"_doc": "A SUB-HEADING THAT INTRODUCES THE NEXT SECTION'S ACCORDION CLOSES THE ACTIVITY (ACC-STRUCT-C; with opener_rule.heading_ends_lead). ENGJ302 lesson 3: «[Activity 3A – auto-self marking]», its poem, then «[H4] Digging deeper into poetic magic», one paragraph, and «[Accordion 1] Alliteration» — no end tag; the published page ends the box after the poem. An [H4]/[H5] (which otherwise stays inside a box) closes a box that already has content when what follows it is plain paragraphs (at most max_paragraphs items: a [body] tag and its text count one each) and then an accordion opener (accordion_pattern). A sub-heading that opens the accordion at once (HPRE301) stays. Env HEADACCEND_OFF (the same switch as the owner rule).",
+				"enabled": true,
+				"env": "HEADACCEND_OFF",
+				"max_paragraphs": 4,
+				"min_content_items": 2,
+				"_doc_min_content": "The box must already hold at least min_content_items items of its own (a paragraph, a line of text, a button, an embed — headings not counted) before the sub-heading: HPRE301 3A holds one instruction paragraph and then «[H4] Journal your explanation of feelings.», the activity's own task whose accordion the published page keeps in the box; ENGJ302 3A (the poem), ENGJ302 4C and ENGJ301 3B (a paragraph and a journal button) hold two or more.",
+				"accordion_pattern": "^accordion"
+			},
 			"series_subheadings_stay": {
 				"_doc": "In the BLL series a sub-heading typed after an activity's title stays inside the activity box, with what follows it. Env SERIESSUBHEAD_OFF.",
 				"enabled": true,
@@ -13425,7 +13570,16 @@
 					"env": "RHSRESUME_OFF",
 					"tags": ["alert", "important"],
 					"resume_tags": ["button", "audio"],
-					"text_pattern": "\\b(?:rh[cs]|right[- ]hand(?:[- ](?:side|column))?)\\b"
+					"text_pattern": "\\b(?:rh[cs]|right[- ]hand(?:[- ](?:side|column))?)\\b",
+					"title_only": {
+						"_doc": "THE RIGHT-HAND ALERT RIGHT AFTER THE ACTIVITY'S TITLE, AND ITS STEPS (CAR-STRUCT-E). TEFUN04 / TEFUN01: «[Activity: independent] Hands On!» then «[Alert RHS] This hands-on activity is optional! …», then «[Body] You are going to use the Design Process to create a fort.» and «[H3] Step 1: Imagine it» … «[H3] Step 4: …», each with its pictures and text. The alert closed the box while it held only its title, and the steps printed outside; the published page keeps the sentence and the four steps inside box 1B (the developer also turned the steps into a slideshow, which the writer did not ask for). A right-hand alert reached while the box holds only its title, followed by a paragraph (resume_tags), leaves the box open (the alert takes the right-hand column); in a box held open this way, a heading whose words open with a step number (step_pattern) stays inside it. Env SIDETITLEONLY_OFF.",
+						"enabled": true,
+						"env": "SIDETITLEONLY_OFF",
+						"resume_tags": [
+							"body"
+						],
+						"step_pattern": "^\\s*step\\s*\\d+\\s*[:.–-]"
+					}
 				}
 			},
 			"_doc_side_by_side_headings_stay": "A heading that shares its source paragraph with another heading — a side-by-side caption row ('[H3] Picture A     [H3] Picture B', XGF9003 5C) — labels the open activity's own two-column content and does not auto-close it (the human keeps the row and what follows inside the writer's box). Env SBSHEAD_OFF.",

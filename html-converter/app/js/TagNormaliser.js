@@ -993,16 +993,21 @@ class TagNormaliser {
 		// resolves anything is unchanged (the modules resolving via [autocheck]
 		// keep their typing-quiz bundles).
 		// Data: Tag_Lexicon _meta.unresolved_marker_retag. Env toggle: DROPQUIZ_OFF.
-		if (!tags.length) {
+		// a rule marked over_subtags also replaces a span that resolved only answer-key sub-tags from its own words
+		// («[Interactive: the correct answers for this quiz …]» → «answer», «correct»; RADIOINTRETAG_OFF)
+		const _onlySub = tags.length > 0 && tags.every((t) => t.directive === "SUBTAG");
+		if (!tags.length || _onlySub) {
 			const umr = this.#lexicon?._meta?.unresolved_marker_retag;
 			if (umr && umr.enabled !== false
 				&& !(typeof process !== "undefined" && process.env && process.env.DROPQUIZ_OFF)) {
 				for (const rule of (umr.rules ?? [])) {
+					if (_onlySub && rule.over_subtags !== true) continue;
 					// a rule's own env turns that one rule off (the list-wide DROPQUIZ_OFF still turns them all off)
 					if (rule.env && typeof process !== "undefined" && process.env && process.env[rule.env]) continue;
 					if (new RegExp(rule.head_pattern, "i").test(s)) {
 						const rt = { tag: rule.canonical, directive: rule.directive ?? "INTERACTIVE",
 							how: "marker_retag", alias: rule.canonical };
+						if (_onlySub) tags.length = 0;
 						tags.push(rt);
 						primary = rt;
 						break;

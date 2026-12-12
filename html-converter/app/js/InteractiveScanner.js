@@ -1014,6 +1014,7 @@ class InteractiveScanner {
 					: this.#resolveWidgetType(canonTag, it.parse.primary?.alias, normaliser),
 				// an INFERRED opener; see the fence in #swallowMembers
 				_bareSeries: bareSeries ? bareSeries.family : undefined,
+				_bareRideLevel: bareSeries?.rideLevel ?? undefined, _bareLastIdx: bareSeries?.lastIndex ?? undefined,
 				modifier: this.#modifierFor(it),
 				activityId: null, headingText: "",
 				openerItems: [], memberItems: [], tables: [],
@@ -1112,6 +1113,28 @@ class InteractiveScanner {
 						if (_btnAt < 0) { if (xp && (_belCfg.button_tags ?? ["button"]).includes(xp.tag)) _btnAt = q; continue; }
 						if (xp && /^(?:h[2-5]|heading)$/i.test(String(xp.tag || ""))) { activityIdx = -1; break; }
 					}
+				}
+			}
+			// A SUB-HEADING AFTER THE ACTIVITY'S CONTENT STARTS THE WIDGET'S OWN SECTION (opener_rule.heading_ends_lead; env
+			// HEADACCEND_OFF): «[Activity 3A] / the poem / [H4] Digging deeper … / [body] … / [Accordion 1]» — the heading after the
+			// activity's content, with a paragraph after it, opens the next section; the accordion is that section's own.
+			if (activityIdx >= 0) {
+				const _hel = bank._meta.opener_rule.heading_ends_lead;
+				if (_hel && _hel.enabled !== false && (_hel.types ?? []).includes(type)
+					&& !(typeof process !== "undefined" && process.env && process.env[_hel.env || "HEADACCEND_OFF"])) {
+					const _hRe = new RegExp(_hel.heading_pattern ?? "^(?:h[2-5]|heading)$", "i");
+					const _isPara = (x) => (x.type === "black" && String(x.text ?? "").trim() !== "")
+						|| (x.type === "tag" && x.parse?.primary?.tag === "body");
+					const _minC = _hel.min_content_items ?? 2;
+					const _hasText = (x) => (x.type === "black" && String(x.text ?? "").trim() !== "") || (x.type === "tag" && !!x.parse?.primary);
+					let _nC = 0, _head = -1, _after = false;
+					for (let q = activityIdx + 1; q < i; q++) {
+						const x = items[q], xp = x.type === "tag" ? x.parse?.primary : null;
+						if (xp && _hRe.test(String(xp.tag || ""))) { if (_nC >= _minC) { _head = q; _after = false; } continue; }
+						if (_head >= 0) { if (_isPara(x)) _after = true; }
+						else if (_hasText(x)) _nC++;
+					}
+					if (_head >= 0 && _after) activityIdx = -1;
 				}
 			}
 			if (activityIdx >= 0) {
@@ -1832,7 +1855,22 @@ class InteractiveScanner {
 		if (!cfg || cfg.enabled === false) return null;
 		const it = items[i];
 		if (!it || it.type !== "tag" || it.consumedBy !== undefined) return null;
-		const prim = it.parse?.primary;
+		// a numbered marker riding on a heading («[Tab 1] [H4] Future pathways») counts as its family's marker
+		// (data bare_series_opener.riding_marker; env TABRIDEOPEN_OFF)
+		const ride = cfg.riding_marker;
+		const rideRe = ride && ride.enabled !== false && ride.primary_pattern
+			&& !(typeof process !== "undefined" && process.env && process.env[ride.env || "TABRIDEOPEN_OFF"]) ? new RegExp(ride.primary_pattern, "i") : null;
+		const serial = (m) => {
+			const p = m?.parse?.primary;
+			if (!p) return null;
+			if ((cfg.families ?? {})[p.tag]) return { tag: p.tag, how: p.how, raw: (m.parse.numbers ?? [])[0] };
+			if (rideRe && rideRe.test(String(p.tag))) {
+				const t = (m.parse.tags ?? []).find((x) => (ride.families ?? []).includes(x.tag));
+				if (t) return { tag: t.tag, how: t.how, raw: (String(t.fragment ?? "").match(/\d+/) ?? [])[0] };
+			}
+			return null;
+		};
+		const prim = serial(it);
 		if (!prim) return null;
 		const fam = (cfg.families ?? {})[prim.tag];
 		if (!fam) return null;
@@ -1843,10 +1881,10 @@ class InteractiveScanner {
 		const minMembers = cfg.min_members ?? 2;
 		const numOf = (m) => {
 			if (!m || m.type !== "tag" || m.consumedBy !== undefined) return null;
-			const p = m.parse?.primary;
+			const p = serial(m);
 			if (!p || p.tag !== prim.tag) return null;
 			if (!cleanHows.includes(String(p.how ?? ""))) return null;
-			const raw = (m.parse.numbers ?? [])[0];
+			const raw = p.raw;
 			const n = parseInt(raw, 10);
 			return (/^\d+$/.test(String(raw ?? "")) && Number.isFinite(n)) ? n : null;
 		};
@@ -1901,9 +1939,12 @@ class InteractiveScanner {
 				if (l.split(/\s+/).length > maxW) return null;
 			}
 		}
+		// a series riding on headings records the heading level and its last marker: a higher heading after it ends the set
+		const rideLevel = (rideRe && rideRe.test(String(it.parse?.primary?.tag ?? ""))) ? parseInt(String(it.parse.primary.tag).slice(1), 10) : null;
 		return {
 			widget: fam.widget, opener_tag: fam.opener_tag, family: prim.tag,
 			count: run.length, secondIndex: run[1].idx,
+			rideLevel, lastIndex: run[run.length - 1].idx,
 		};
 	};
 
@@ -3181,6 +3222,10 @@ class InteractiveScanner {
 			}
 
 			const p = next.parse.primary;
+			// a set of tabs opened by markers riding on headings («[Tab 4] [H4] …») ends at a HIGHER heading after its last marker
+			// («[H3] Your social media behaviour is important right now!» — the next section) (data bare_series_opener.riding_marker)
+			if (bundle._bareRideLevel && j > (bundle._bareLastIdx ?? Infinity) && p && /^h[1-6]$/.test(String(p.tag))
+				&& parseInt(String(p.tag).slice(1), 10) < bundle._bareRideLevel) break;
 			// A standalone RED "Phase N" span (no primary tag, class noise/instruction, ENTIRE
 			// folded text matching the phase_text delimiter_pattern) is a fundamentals PHASE
 			// BOUNDARY: a HARD terminator, never a member — the red-text twin of the BLACK-line
@@ -3952,6 +3997,27 @@ class InteractiveScanner {
 							if (mt === p.tag) { panelCluster = true; break; }   // a same-level sibling already in this panel
 						}
 					}
+					// a heading followed by a same-type request numbered 1 again starts a new set (member_rule.heading_numbered_restart; env HEADRESTART_OFF)
+					{
+						const hr = _mrB.heading_numbered_restart;
+						if (hr && hr.enabled !== false && normaliser && (hr.types ?? []).includes(bundle.type) && (hr.levels ?? []).includes(p.tag)
+							&& !(typeof process !== "undefined" && process.env && process.env[hr.env ?? "HEADRESTART_OFF"])) {
+							let nx = null;
+							for (let k = j + 1; k < items.length; k++) {
+								const it2 = items[k];
+								if (it2.type === "black" && !String(it2.text ?? "").trim()) continue;
+								if (it2.type === "tag" && it2.parse?.primary?.directive === "INSTRUCTION") continue;
+								nx = it2; break;
+							}
+							const spanOf = (it2) => String(it2?.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").match(/\[[^\]]*\]/)?.[0] ?? "";
+							const sameType = (it2) => it2 && it2.type === "tag" && it2.parse?.primary?.directive === "INTERACTIVE" && this.#widgetTypeFor(it2.parse.primary.tag, it2.parse.primary.alias, normaliser) === bundle.type;
+							if (sameType(nx) && new RegExp(hr.restart_pattern, "i").test(spanOf(nx))) {
+								const nRe = new RegExp(hr.number_pattern, "i");
+								const reached = [...(bundle.openerItems ?? []), ...bundle.memberItems].some((m) => sameType(m) && Number(spanOf(m).match(nRe)?.[1] ?? 0) >= 2);
+								if (reached) break;
+							}
+						}
+					}
 					if (lone && followSection && !isPanelLabel && !panelCluster) break;   // lone heading starts a new section → terminate the widget here (unless a same-type panel LABEL / an in-panel cluster member)
 				}
 			}
@@ -4071,6 +4137,15 @@ class InteractiveScanner {
 				// remain ONE back, not split into "Being" + an empty wordSelect. (Bank
 				// policy member_rule.inline_markers.)
 				if (extra !== null && (meta.inline_markers ?? []).includes(extra)) {
+					this.#collectMember(bundle, next, run);
+					continue;
+				}
+				// a word-hover marker inside a sentence of the panel stays in the panel (member_rule.standalone_inline_ride; env INFOTRIGRIDE_OFF)
+				const _sir = meta.standalone_inline_ride;
+				if (extra !== null && _sir && _sir.enabled !== false && (_sir.hosts ?? []).includes(bundle.type)
+					&& (meta.standalone_inline_markers ?? []).includes(extra)
+					&& items[j - 1]?.type === "tag" && items[j - 1].parse?.primary?.tag === "body" && (bundle.memberItems ?? []).includes(items[j - 1])
+					&& !(typeof process !== "undefined" && process.env && process.env[_sir.env ?? "INFOTRIGRIDE_OFF"])) {
 					this.#collectMember(bundle, next, run);
 					continue;
 				}

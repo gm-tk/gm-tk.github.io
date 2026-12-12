@@ -18,6 +18,14 @@
 		"extension_rule": "New writer phrasing for an existing tag = append ONE alias here. New tag = add ONE entry here. Never a code change.",
 		"toggled_aliases": [
 			{
+				"_doc": "THE PLURAL «[hint sliders]» IS THE HINT SLIDER (HSL-MISS). TEDC402 lesson 3: «Here are the key ideas: [hint sliders]» then bullets «• A bit reveals 🡪 A bit is a 1 or 0» …; the published page builds one hint slider of those rows. The plural did not match «hint slider» and fell to the bare «hint» (the one-row click-to-reveal), which declines it. Env HSLPLURAL_OFF.",
+				"tag": "hint slider",
+				"aliases": [
+					"hint sliders"
+				],
+				"env": "HSLPLURAL_OFF"
+			},
+			{
 				"_doc": "PICTURES AND CAPTIONS THE WRITER'S FILE SETS OUT AS SLIDES: the request «[insert images and captions side by side]» over a picture-and-caption table, in one module's four tables, is the slideshow the writer's slide tags ask for, so it opens the carousel (a developer hand-off box while that type is switched off). Applies to this exact wording only. Env SBSCAROUSEL_OFF restores the loose picture table.",
 				"tag": "carousel",
 				"aliases": ["insert images and captions side by side"],
@@ -362,6 +370,21 @@
 			"_note": "SEPARATE UNBUILT INTERACTIVE (as in CHFUN01). A span that resolves NO tags at all but opens with a known quiz-family marker is RETAGGED as the listed canonical INTERACTIVE, so the writer's quiz opens its own bundle (an honest hand-off box) instead of leaking as an instruction note + loose body text. CONTAINMENT BY CONSTRUCTION: only zero-tag spans are touched — every span that already resolves anything ([dropquiz][autocheck] -> typing quiz) is unchanged. The zero-tag carriers include CHFUN01/04, HPRE203, OSAI501, OSGM301, OSGM501, OSOH101, OSSM301 — their golds build dropDown/mcq quizzes at those spots. Env toggle: DROPQUIZ_OFF.",
 			"_env_note": "A rule may carry its own env — that toggle turns the one rule off while DROPQUIZ_OFF still turns the whole list off.",
 			"rules": [
+				{
+					"_doc": "THE QUIZ ANNOUNCED BY ITS ANSWER NOTE (RADQ-TAG-B). ANZH404 lesson 2: «[Interactive: the correct answers for this quiz have been highlighted below]» over six statements ending «(True/✅False)». The bracket resolved only the answer-key sub-tags «answer» and «correct» from its own words, so it printed as a Writers Note and the statements as a numbered list with their answers showing. A span opening with «[Interactive:» followed by words about a quiz or its answers opens a general interactive, so its statements reach the quiz rules (over_subtags: the rule also replaces a span that resolved only sub-tags). Env RADIOINTRETAG_OFF.",
+					"env": "RADIOINTRETAG_OFF",
+					"over_subtags": true,
+					"head_pattern": "^\\s*\\[\\s*interactive\\s*:\\s*[^\\]]*\\b(?:quiz|answers?)\\b",
+					"canonical": "interactive",
+					"directive": "INTERACTIVE"
+				},
+				{
+					"_doc": "THE NUMBERED INTERACTIVE ACTIVITY TYPED WITHOUT BRACKETS (GEO1005 lesson 4): «Interactive Act 4B» in red, with no square brackets, then the activity's words and its table. The span resolves no tag, so it printed as a Writers Note and the table printed with every answer showing; the developer built activity box 4B with a drag and drop. Read as the bare [Interactive] request, whose bundle the page boxes and the interactive builders read. Env INTACTRETAG_OFF.",
+					"env": "INTACTRETAG_OFF",
+					"head_pattern": "^\\s*interactive\\s+act(?:ivity)?\\s+\\d{1,2}[a-z]\\s*$",
+					"canonical": "interactive",
+					"directive": "INTERACTIVE"
+				},
 				{
 					"head_pattern": "\\[\\s*dropquiz",
 					"canonical": "dropdown",

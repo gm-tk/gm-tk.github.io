@@ -2605,6 +2605,24 @@ class BilingualBuilder {
 		return out;
 	};
 
+	/**
+	 * THE CAROUSEL THAT IS THE WHOLE CELL (data dual_language.carousel_tag.whole_cell; env REOCARCELL_OFF): a captured carousel
+	 * request whose cell is the carousel tag and its slides and nothing else, built as the cell rule builds it; else null.
+	 * @param {string} cell - the raw cell
+	 * @param {object} run - the build run
+	 * @returns {string|null}
+	 */
+	static carouselWholeCell(cell, run) {
+		const cc = this.#carouselCfg();
+		const wc = DataService.Data.EmitTemplates?.elements?.dual_language?.carousel_tag?.whole_cell;
+		if (!cc || !wc || wc.enabled === false || (typeof process !== "undefined" && process.env && process.env[wc.env ?? "REOCARCELL_OFF"])) return null;
+		const parts = TablesAndGrids.cellParts(cell).map((p) => String(p).replace(/\s*\[LINK:[^\]]*\]/g, "").replace(/__/g, "").replace(/\*{4}/g, "").trim()).filter(Boolean);
+		if (!parts.length) return null;
+		const cr = this.#carouselRuns(parts, cc).get(0);
+		if (!cr || cr.end !== parts.length) return null;
+		return this.#carouselHtml(cr, cc, this.#audioImageCfg(), run);
+	};
+
 	/** One carousel run as the KB 04A image carousel, each slide's picture the KB 04B audio-image unit (no lazy loading — c83). */
 	static #carouselHtml(cr, cc, ai, run) {
 		const unit = ai?.unit ?? "<div class=\"audioImage\">\n<div id=\"{name}\" class=\"audioImageOption\">\n{img}\n</div>\n</div>";

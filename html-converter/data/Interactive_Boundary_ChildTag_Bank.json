@@ -12,6 +12,16 @@
 			}
 		},
 		"opener_rule": {
+			"heading_ends_lead": {
+				"_doc": "A SUB-HEADING AFTER THE ACTIVITY'S CONTENT STARTS THE ACCORDION'S OWN SECTION (ACC-STRUCT-C). ENGJ302 lesson 3: «[Activity 3A – auto-self marking]», the poem to complete, then «[H4] Digging deeper into poetic magic», a paragraph, and «[Accordion 1] Alliteration», no end tag. The accordion's opener walk crossed the poem back to «[Activity 3A]» and took it as its owner, so the activity box ran from the activity line to the end of the accordion; the published page ends the box after the poem and the heading, paragraph and accordion stand outside. For a listed widget type, a heading (heading_pattern) found in the walked span AFTER the activity's own content (a paragraph or a line of text) and followed by at least one paragraph before the widget means the activity does not own the widget. A heading that opens the activity (its title) or stands straight before the widget (its own title, HPRE301) keeps the owner. Measured over the 100 accordions PageForge boxed that the developer's pages also have: the developer boxes 87, none of them in this shape. Env HEADACCEND_OFF.",
+				"enabled": true,
+				"env": "HEADACCEND_OFF",
+				"types": [
+					"accordion"
+				],
+				"min_content_items": 2,
+				"heading_pattern": "^(?:h[2-5]|heading)$"
+			},
 			"button_ends_lead": {
 				"_doc": "AN ACTIVITY THAT ENDS AT ITS OWN BUTTON DOES NOT OWN THE WIDGET BEHIND A LATER HEADING. The writer opens an activity, types its title, instruction and its journal or upload button, then a section heading, more prose and the next widget; the lookback from that widget crossed the heading and the button and made the first activity its owner, so the box ran on over the heading and its prose (the human closes the box at the button and sets the heading and prose in the page body). With this on, when a button item lies between the opener and a heading that comes after it, the lookback owns nothing: the opener stays a plain activity box that the heading closes, and the widget takes its own box. Env BTNENDLEAD_OFF.",
 				"enabled": true,
@@ -412,6 +422,30 @@
 			"standalone_inline_markers": [
 				"infoTrigger"
 			],
+			"heading_numbered_restart": {
+				"_doc": "A HEADING FOLLOWED BY A SET NUMBERED FROM 1 AGAIN STARTS A NEW SET (CLK-ORDER-A). OSAI401 lesson 4 types «[H4] Ethical data sources», «[click drop 1]» … «[click drop 3]», then «[H4] Unethical or high-risk data sources» and «[clickdrop 1]» … «[clickdrop 4]». The published page builds two headed sets; PageForge built one row of seven buttons and hid the second heading in the third panel. In a host listed here, a section heading (levels) that already follows captured content ends the request when the next item after it is a request of the same type whose tag carries the number 1 (restart_pattern) and the set has already reached a request numbered 2 or more. Env HEADRESTART_OFF.",
+				"enabled": true,
+				"env": "HEADRESTART_OFF",
+				"types": [
+					"clickDrop"
+				],
+				"levels": [
+					"h2",
+					"h3",
+					"h4",
+					"h5"
+				],
+				"restart_pattern": "\\b0?1\\b",
+				"number_pattern": "\\b(\\d{1,2})\\b"
+			},
+			"standalone_inline_ride": {
+				"_doc": "A WORD-HOVER MARKER INSIDE A SENTENCE STAYS IN THE PANEL (ACC-TAG-C). CHNO901 lesson 1: «[Accordion] Lesson 1 Vocabulary», «[body] Here are the words you will need for this lesson. Hover over the Hanzi [HInfo trigger] [ Chinese characters ] to hear how it is pronounced.», then the vocabulary table. The marker is a standalone inline marker (the sentence's own hover word), but inside the accordion's member walk it read as a new interactive and ended the panel after its first sentence, so the table and the lines after it printed outside. In a host listed here, a standalone inline marker whose item follows a body line of the same host is collected as a member like the other inline markers. Env INFOTRIGRIDE_OFF.",
+				"enabled": true,
+				"env": "INFOTRIGRIDE_OFF",
+				"hosts": [
+					"accordion"
+				]
+			},
 			"word_select_before_table": {
 				"_doc": "A word select tag alone on its line with its table next is the widget over that table (placeholder or build), never an inline marker. Env WSTABLEBUNDLE_OFF.",
 				"enabled": true,
@@ -819,6 +853,15 @@
 					"denumbered",
 					"denumbered_head"
 				],
+				"riding_marker": {
+					"_doc": "THE NUMBERED MARKER RIDING ON A HEADING (TAB-TAG-B). OSSM501 lesson 5 types «[Tab 1] [H4] Future pathways» … «[Tab 4] [H4] Legal responsibilities» and no [tabs]: each span's main tag is the heading, so the series was never seen and four headings printed where the developer built four tabs. A span whose main tag matches primary_pattern and that also carries a tag of a listed family (its number from that tag) counts as that family's numbered marker here — every other fence of the series (consecutive numbers, content between, no opener on the page, a short label on every marker) unchanged; the tabs builder already reads such a marker as a pane (tabs.marker_bracket). Slides are not listed: ANZH105's «[Slide 2] [H4]» stays as before. Env TABRIDEOPEN_OFF.",
+					"enabled": true,
+					"env": "TABRIDEOPEN_OFF",
+					"primary_pattern": "^h[2-6]$",
+					"families": [
+						"tab n"
+					]
+				},
 				"families": {
 					"tab n": {
 						"widget": "tabs",

@@ -2765,8 +2765,51 @@ class ContentConverter {
 						&& new RegExp("^(?:activity\\s*)?" + String(top.id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![0-9a-z])", "i")
 							.test(String(it.blackAfter ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}|[*_]/gu, "").trim());
 					if (oihStay) this.#dropOwnId(it, top.id, oih);
-					const headingCloses = h !== null && h <= actHeadMax && !sbsStay && !sssStay && !oihStay
-						&& (!cfg.heading_closes_only_after_content || top.hasContent);
+					// a sub-heading after the box's content that introduces the next section's accordion (a few paragraphs, then the
+					// accordion opener) closes the box (activity_close_before.heading_before_accordion; env HEADACCEND_OFF)
+					const hba = cfg.heading_before_accordion;
+					let hbaCloses = false;
+					if (h !== null && h > actHeadMax && top.hasContent && !sbsStay && !sssStay && !oihStay && hba && hba.enabled !== false
+						&& !(typeof process !== "undefined" && process.env && process.env[hba.env ?? "HEADACCEND_OFF"])) {
+						const at = bodyItems.indexOf(it), accRe = new RegExp(hba.accordion_pattern ?? "^accordion", "i");
+						// the box must already hold min_content_items items of its own before the sub-heading (headings not counted)
+						let nC = 0;
+						for (let q = at - 1; q >= 0; q--) {
+							const x = bodyItems[q], xp = x?.type === "tag" ? x.parse?.primary : null;
+							if (xp?.tag === "activity") break;
+							if (xp && renderedHeading(xp) !== null) continue;
+							if ((x?.type === "black" && String(x.text ?? "").trim()) || xp) nC++;
+						}
+						let paras = nC >= (hba.min_content_items ?? 2) ? 0 : Infinity;
+						for (let q = at + 1; at >= 0 && paras !== Infinity && q < bodyItems.length; q++) {
+							const x = bodyItems[q], xp = x?.type === "tag" ? x.parse?.primary : null;
+							if (x?.type === "black") { if (String(x.text ?? "").trim()) paras++; }
+							else if (xp && xp.tag === "body") paras++;
+							else { hbaCloses = paras >= 1 && !!xp && accRe.test(String(xp.tag ?? "")); break; }
+							if (paras > (hba.max_paragraphs ?? 3)) break;
+						}
+					}
+					// a box held open past its right-hand alert keeps its «Step N:» headings (side_alert_resume.right_hand.title_only)
+					const _stoH = cfg.side_alert_resume?.right_hand?.title_only;
+					const stepStay = h !== null && !!top._titleHeld && !!_stoH && _stoH.enabled !== false && !!_stoH.step_pattern
+						&& !(typeof process !== "undefined" && process.env && process.env[_stoH.env || "SIDETITLEONLY_OFF"])
+						&& new RegExp(_stoH.step_pattern, "i").test(String(it.blackAfter ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}|[*_]/gu, ""));
+					// a heading straight after the activity's journal button is the page's: the box ends at the button
+					// (activity_close_before.heading_after_journal_button; env HEADJOURNALEND_OFF)
+					const haj = cfg.heading_after_journal_button;
+					let hajCloses = false;
+					// (max_level reads the WRITTEN level: «[H4]» and «[H5]» render alike)
+					const _hajW = /^h\d$/.test(String(primary?.tag ?? "")) ? parseInt(primary.tag[1], 10) : 2;
+					if (h !== null && h > actHeadMax && _hajW <= (haj?.max_level ?? 6) && top.hasContent && haj && haj.enabled !== false
+						&& !(typeof process !== "undefined" && process.env && process.env[haj.env ?? "HEADJOURNALEND_OFF"])) {
+						let q = bodyItems.indexOf(it) - 1;
+						while (q >= 0 && bodyItems[q].type === "black" && !String(bodyItems[q].text ?? "").trim()) q--;
+						const pv = q >= 0 ? bodyItems[q] : null;
+						hajCloses = pv?.type === "tag" && pv.parse?.primary?.tag === "button"
+							&& new RegExp(haj.button_pattern ?? "journal", "i").test(`${pv.text ?? ""} ${pv.blackAfter ?? ""}`);
+					}
+					const headingCloses = (h !== null && h <= actHeadMax && !sbsStay && !sssStay && !oihStay && !stepStay
+						&& (!cfg.heading_closes_only_after_content || top.hasContent)) || hbaCloses || hajCloses;
 					// a family dialect: in a listed family a title bar reaching a still-EMPTY box is that box's title
 					// (container_auto_close.activity_close_before.title_bar_title; env ACTTITLEBAR_OFF)
 					const tbt = cfg.title_bar_title;
@@ -2810,6 +2853,21 @@ class ContentConverter {
 						const nt = nx && nx.type === "tag" ? nx.parse?.primary?.tag : null;
 						const _rhOnly = _sarRhHit && !(sar.tags ?? []).includes(primary.tag);
 						if (nt && ((_rhOnly ? _sarRh.resume_tags : null) ?? sar.resume_tags ?? []).includes(nt)) { hit = false; it._sideHold = true; if (_rhOnly) it._rhHold = true; }
+					}
+					// a right-hand alert reached while the box holds only its title, a paragraph after it, leaves the box open; the box's
+					// «Step N:» headings then stay inside (side_alert_resume.right_hand.title_only; env SIDETITLEONLY_OFF)
+					const _sto = _sarRh?.title_only;
+					// (the box holds only its title: the item before the alert, past blank lines, is the activity opener itself)
+					const _stoPrev = (() => { let q = bodyItems.indexOf(it) - 1; while (q >= 0 && bodyItems[q].type === "black" && !String(bodyItems[q].text ?? "").trim()) q--; return q >= 0 ? bodyItems[q] : null; })();
+					if (hit && _sto && _sto.enabled !== false && _sarRhHit && !pendingSideAlert
+						&& _stoPrev?.type === "tag" && (_stoPrev.parse?.tags ?? []).some((x) => x.tag === "activity" && x.directive === "CONTAINER_OPEN")
+						&& !(typeof process !== "undefined" && process.env && process.env[_sto.env || "SIDETITLEONLY_OFF"])) {
+						const k0 = bodyItems.indexOf(it);
+						let k = k0 + 1;
+						while (k < bodyItems.length && bodyItems[k].type === "black" && bodyItems[k].consumedBy === undefined) k++;
+						const nx = k0 >= 0 ? bodyItems[k] : null;
+						const nt = nx && nx.type === "tag" ? nx.parse?.primary?.tag : null;
+						if (nt && (_sto.resume_tags ?? []).includes(nt)) { hit = false; it._sideHold = true; it._rhHold = true; top._titleHeld = true; }
 					}
 				}
 				if (!hit) return;
@@ -13529,7 +13587,11 @@ class ContentConverter {
 		if (!cfg || cfg.enabled === false) return false;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "WIDGETCLOSEKEEP_OFF"]) return false;
 		const ser = String(run?.moduleCode ?? "").match(/^[A-Za-z]+/)?.[0]?.toUpperCase() ?? "";
-		if (!(cfg.series ?? []).includes(ser)) return false;
+		// the next widget may follow the closer at once in these series (widget_closer_keeps_box.widget_follows_closer; env WIDGETCLOSENEXT_OFF)
+		const wfc = cfg.widget_follows_closer;
+		const nextOk = !!wfc && wfc.enabled !== false && (wfc.series ?? []).includes(ser)
+			&& !(typeof process !== "undefined" && process.env && process.env[wfc.env ?? "WIDGETCLOSENEXT_OFF"]);
+		if (!(cfg.series ?? []).includes(ser) && !nextOk) return false;
 		const ownerBundle = bundles[ownerIdx];
 		if (!ownerBundle) return false;
 		const wordRe = new RegExp(cfg.widget_word_pattern, "i"), denyRe = new RegExp(cfg.deny_word_pattern, "i");
@@ -13550,7 +13612,7 @@ class ContentConverter {
 				const b = bundles[c.consumedBy];
 				if (!b || b === ownerBundle) continue;
 				// the activity's next widget: one that opens no activity of its own, after the closer and the prose
-				if (!closer || !prose) return false;
+				if (!closer || (!prose && !nextOk)) return false;
 				if (b.canonTag === "activity" || b.activityOwner !== undefined || (b.activityId !== null && b.activityId !== undefined)) return false;
 				closer._dbxStrayCloser = true;
 				return true;
@@ -17218,6 +17280,18 @@ ${nx.blackAfter ?? ""}`;
 		}
 	}
 
+	/** A bilingual section's carousel request whose one captured table is one row of a cell of slides (BilingualBuilder.carouselWholeCell), or null. */
+	static #reoWholeCellCarousel(bundle, run) {
+		if (bundle?.type !== "carousel" || (bundle.extraTypes ?? []).length || !InteractiveBuilder.TypeIsOn("carousel")) return null;
+		const t = bundle.tables ?? [];
+		if (t.length !== 1 || (t[0]?.rows ?? []).length !== 1) return null;
+		for (const cell of t[0].rows[0] ?? []) {
+			const wc = BilingualBuilder.carouselWholeCell(String(cell ?? ""), run);
+			if (wc !== null) return wc;
+		}
+		return null;
+	}
+
 	static #interactivePlaceholder(bundle, run, opts = null) {
 		// FIRST: can we build this interactive for REAL? The InteractiveBuilder
 		// handles the small set of "easy" widgets we fully understand. It returns
@@ -17231,7 +17305,9 @@ ${nx.blackAfter ?? ""}`;
 		// writer link inside or beside a built widget would lose its href (AGH1009-7.0's "Yara N-Sensor" beside a
 		// carousel).
 		const wl = this.#widgetLinks(bundle);
-		let built = opts?.handoffOnly ? null : InteractiveBuilder.Build({
+		// the bilingual section's carousel request that is a whole cell of slides is built as the cell rule builds it, not
+		// handed off (data dual_language.carousel_tag.whole_cell; env REOCARCELL_OFF)
+		let built = opts?.handoffOnly ? (opts?.reo && !opts?.nested ? this.#reoWholeCellCarousel(bundle, run) : null) : InteractiveBuilder.Build({
 			bundle,
 			run,
 			templates: DataService.Data.EmitTemplates.interactive_builders,
