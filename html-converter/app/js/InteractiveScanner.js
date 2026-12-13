@@ -3569,6 +3569,31 @@ class InteractiveScanner {
 				if (reachedSlide && postImageBody && !this.#titledSlideBody(bundle, next)) break;   // 2nd post-image body → free body resumes after the carousel
 			}
 
+			// A [BODY] AFTER NUMBERED PANELS THAT LEADS INTO ANOTHER WIDGET (BLL246 lesson 2: «[Accordion 1] Example 1» …
+			// «[accordion 3] Example 3», each panel black lines only, then «[body] Find the compound sentences …» and «[word select]»):
+			// the [body] is the next activity's instruction, not a panel's — the accordion ends before it. Only where no panel so far
+			// holds a [body] of its own (a panel written with [body] lines keeps them) and the next line opens a widget.
+			// Data member_rule.accordion_body_before_widget; env ACCBODYWIDGET_OFF.
+			{
+				const abw = _mrB.accordion_body_before_widget;
+				if (p?.tag === "body" && p?.directive !== "INTERACTIVE" && abw && abw.enabled !== false
+					&& (abw.types ?? ["accordion"]).includes(bundle.type)
+					&& !(typeof process !== "undefined" && process.env && process.env[abw.env ?? "ACCBODYWIDGET_OFF"])) {
+					const mk = new Set(abw.marker_tags ?? ["accordion"]);
+					let markers = 0, bodies = 0;
+					for (const m of bundle.memberItems) {
+						if (m?.type !== "tag") continue;
+						if ((m.parse?.tags ?? []).some((x) => mk.has(x.tag))) markers++;
+						else if (m.parse?.primary?.tag === "body") bodies++;
+					}
+					let q = j + 1;
+					while (q < items.length && items[q]?.type === "black" && !String(items[q].text ?? "").trim()) q++;
+					const nx = items[q];
+					if (markers >= (abw.min_markers ?? 2) && !bodies && nx?.type === "tag" && nx.parse?.primary?.directive === "INTERACTIVE"
+						&& !(nx.parse?.tags ?? []).some((x) => mk.has(x.tag))) break;
+				}
+			}
+
 			// MEDIA-SERIES SECTION BREAK (as in ENGS404-00). A carousel authored as a
 			// back-to-back RUN of [image]/[video] members directly after the invocation —
 			// "[insert image carousel] [image 1] [image 2] [image 3] [image 4]" — IS the series:

@@ -236,11 +236,14 @@ class InteractiveBuilder {
 					// ordinary page content (paragraphs, headings, images, lists, tables in
 					// the human build) and must render through the
 					// converter's own emitters, exactly as the accordion's panels do.
-					html = this.#clickDropNested({ bundle, tpl, templates, renderInline, run, renderBlock, renderTable, renderNested, renderImage })
+					html = this.#clickDropImageButton({ bundle, tpl, renderInline, renderImage })
+						?? this.#clickDropNested({ bundle, tpl, templates, renderInline, run, renderBlock, renderTable, renderNested, renderImage })
 						?? this.#clickDropEntry({ bundle, tpl, renderInline, run, renderBlock, renderTable, renderNested });
 					break;
 				case "multiChoiceQuiz":
 					// the question blocks with a trailing answer mark first; the list / table forms where they decline
+					// a red first letter glued to its word («1. [N]egative three») is the word's own letter (multiChoiceQuiz.red_letter_join; env MCQREDLETTER_OFF)
+					this.#mcqRedLetterJoin(bundle, tpl);
 					html = this.#mcqQuestionBlocks({ bundle, templates, renderInline, run })
 						?? this.#multiChoiceQuiz({ bundle, tpl, renderInline });
 					if (html !== null) html = this.#dropQuizButtons(html, tpl, "multiChoiceQuiz");   // the quiz's Reset / Check answers row (multiChoiceQuiz.button_row; env MCQBUTTONS_OFF)
@@ -249,7 +252,7 @@ class InteractiveBuilder {
 					html = this.#memoryGame({ bundle, tpl, renderInline, run });
 					break;
 				case "slider":         // the writer's poles (+ a question or a statement list) → the KB COMP_06 slider
-					html = this.#slider({ bundle, tpl, renderInline });
+					html = this.#sliderTable({ bundle, tpl, renderInline }) ?? this.#slider({ bundle, tpl, renderInline });
 					break;
 				case "selectionBox":   // «[checkbox – Auto Check]» typed as question blocks, one marked answer each (KB 01D)
 					html = this.#mcqQuestionBlocks({ bundle, templates, renderInline, run })
@@ -260,6 +263,8 @@ class InteractiveBuilder {
 					// shape 1, the writer's red answer on the question line → the KB 03D text-only form.
 					// a «[Typing self-check]» table of sentence ║ box ║ answers → one self check a row (typing.self_check_table; env TYPSCTABLE_OFF)
 					html = this.#typingSelfCheckTable({ bundle, tpl, scTpl: templates?.selfCheck, renderInline })
+						// a «[typing self check]» prompt + «[possible answers to include]» + the answers → one self check (typing.self_check_answers; env TYPSCANSWERS_OFF)
+						?? this.#typingSelfCheckAnswers({ bundle, tpl, scTpl: templates?.selfCheck, renderInline })
 						?? this.#typing({ bundle, tpl, renderInline })
 						?? this.#typingTable({ bundle, tpl, renderInline, typed: true })   // shape 2, the TABLE form
 						?? this.#typingCarousel({ bundle, tpl, imgTpl: templates?.carousel, renderInline, run })   // shape 3, the SLIDESHOW form
@@ -321,7 +326,10 @@ class InteractiveBuilder {
 				case "dragAndDrop": // the narrow N:N text-matching case only (layout=standard)
 					// the image-pair form runs ONLY where the text form declined;
 					// the category-sort (column) form runs ONLY where both declined.
-					html = this.#dragAndDrop({ bundle, tpl, renderInline })
+					// a drag and drop whose writer says the typed order is the answer («Please jumble them») over numbered lines
+					// is a put-in-order list (dragAndDrop.as_reorder; env DDREORDER_OFF)
+					html = this.#ddAsReorder({ bundle, tpl, templates, renderInline })
+						?? this.#dragAndDrop({ bundle, tpl, renderInline })
 						?? this.#dragAndDropImages({ bundle, tpl, renderInline, run })
 						?? this.#dragAndDropColumn({ bundle, tpl, renderInline })
 						// the FIB form: the writer's red answers inside black sentences (the typing reading, a FIB render)
@@ -344,7 +352,7 @@ class InteractiveBuilder {
 					// a built widget REPLACES the whole captured bundle: the members rule keeps
 					// the bundle's OTHER members (prose around the table) or declines the build.
 					// (the FIB form placed every member itself — its black sentences ARE the widget — so it skips this)
-					if (html !== null && !bundle?.fillInBlank && !wordBuilt) html = this.#ddWithMembers({ bundle, tpl, html, renderBlock });
+					if (html !== null && !bundle?.fillInBlank && !wordBuilt && !InteractiveBuilder.#DD_AS_REORDER.has(bundle)) html = this.#ddWithMembers({ bundle, tpl, html, renderBlock });
 					// the bracket sort's answer key is the widget's, not a Writers Note: taken out once the build stands (and the
 					// developer's note about the answers it consumed becomes one)
 					if (html !== null && this.#DD_BRACKET_KEYS.has(bundle)) {
@@ -1921,7 +1929,36 @@ class InteractiveBuilder {
 		}
 		const tables = bundle?.tables ?? [];
 		if (tables.length !== 1) return null;
-		const srcRows = tables[0].rows ?? [];
+		let srcRows = tables[0].rows ?? [];
+		// THE ANSWER KEY IN THE REQUEST (dragAndDrop.answer_key; env DDANSKEY_OFF): «[Drag and drop]. Answers: 1–A 2–B 3–C 4–D 5–E» over
+		// numbered prompts beside lettered answers typed out of order (CEDR501) — each prompt takes the answer its key letter names,
+		// and the «1.» / «B.» labels leave both sides
+		{
+			const ak = tpl.answer_key;
+			if (ak && ak.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ak.env || "DDANSKEY_OFF"])) {
+				const said = [...(bundle?.openerItems ?? []), ...(bundle?.memberItems ?? []).filter((m) => m?.type === "tag")]
+					.map((m) => this.#cellText(String(m?.text ?? "") + " " + String(m?.blackAfter ?? ""))).join(" ");
+				const km = new RegExp(ak.key_pattern, "i").exec(said);
+				if (km) {
+					const key = new Map([...km[1].matchAll(new RegExp(ak.pair_pattern, "g"))].map((x) => [Number(x[1]), x[2].toUpperCase()]));
+					const numRe = new RegExp(ak.number_pattern), letRe = new RegExp(ak.letter_pattern);
+					const data = srcRows.filter((r) => Array.isArray(r) && r.length === 2 && numRe.test(this.#cellText(r[0]).trim()));
+					const byLetter = new Map();
+					for (const r of data) { const lm = letRe.exec(this.#cellText(r[1]).trim()); if (lm) byLetter.set(lm[1].toUpperCase(), this.#cellText(r[1]).trim().slice(lm[0].length).trim()); }
+					if (data.length >= 3 && byLetter.size === data.length && key.size === data.length) {
+						const re = data.map((r) => {
+							const nm = numRe.exec(this.#cellText(r[0]).trim());
+							const ans = byLetter.get(key.get(Number(nm[1])));
+							return ans ? [this.#cellText(r[0]).trim().slice(nm[0].length).trim(), ans] : null;
+						});
+						if (re.every(Boolean)) {
+							const head = srcRows.filter((r) => !data.includes(r));
+							srcRows = [...head, ...re];
+						}
+					}
+				}
+			}
+		}
 		// a bold header row naming a sort's categories is the column form's (data column.bold_header.standard_declines): never a pair
 		if (tpl.column?.bold_header?.standard_declines && this.#ddBoldSortHeader(bundle, srcRows[0], tpl.column)) return null;
 		const width = Math.max(0, ...srcRows.map((r) => (r ?? []).length));
@@ -2057,7 +2094,8 @@ class InteractiveBuilder {
 	 * for the members rule. Declines on a table, another widget, media, fewer than min_pairs pairs, a pair that is not one to
 	 * three words a side, or a repeated answer.
 	 */
-	static #DD_PAIR_LINES = new WeakMap();   // bundle → the member indices the pair-list form read (#ddWithMembers places the widget there)
+	static #DD_PAIR_LINES = new WeakMap();
+	static #DD_CARDS_BELOW = new WeakSet();   // bundles the column form read with the cards typed below the table (column.cards_below)   // bundle → the member indices the pair-list form read (#ddWithMembers places the widget there)
 
 	static #dragAndDropPairList({ bundle, tpl, renderInline }) {
 		const pl = tpl?.pair_list;
@@ -2487,14 +2525,119 @@ class InteractiveBuilder {
 		if (!cfg || cfg.enabled === false) return null;
 		if (typeof process !== "undefined" && process.env && process.env.DRAGDROP_OFF) return null;
 		if (typeof process !== "undefined" && process.env && cfg.env && process.env[cfg.env]) return null;
-		if (bundle?.extraTypes && bundle.extraTypes.length) return null;
+		// a request typed twice («[ACTIVITY DRAG AND DROP]» then «[Drag and drop]», COM1002) is one widget — only for the cards-below form
+		const dupDD = !!(bundle?.extraTypes?.length && bundle.extraTypes.every((x) => x === "dragAndDrop") && cfg.cards_below?.allow_repeated_request);
+		if (bundle?.extraTypes && bundle.extraTypes.length && !dupDD) return null;
+		let cardsBelow = false;
 		if ((bundle?.media ?? []).length) return null;
 		const tables = bundle?.tables ?? [];
 		if (tables.length !== 1) return null;
 		// empty cells at a row's end are not a column (column.trailing_empty_cells; env DDCOLTRAIL_OFF)
 		const te = cfg.trailing_empty_cells, teOn = !!te && te.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[te.env || "DDCOLTRAIL_OFF"]);
 		const trimRow = (r) => { if (!teOn) return r; const o = r.slice(); while (o.length > 1 && !String(typeof o[o.length - 1] === "string" ? o[o.length - 1] : o[o.length - 1]?.text ?? "").replace(/[║|\s]/g, "")) o.pop(); return o; };
-		const srcRows = (tables[0].rows ?? []).filter((r) => Array.isArray(r)).map(trimRow);
+		let srcRows = (tables[0].rows ?? []).filter((r) => Array.isArray(r)).map(trimRow);
+		// THE ROWS ARE THE CATEGORIES (column.row_categories; env CDNESTDRAG_OFF, the fix's one switch): the corner cell names the kind («Person») and every
+		// row opens with one of that kind, numbered («Person 1», «Person 2») — each row's cells go under its own column (JPFUN02 1B)
+		let rowCats = false;
+		const rc = cfg.row_categories;
+		if (rc && rc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[rc.env || "CDNESTDRAG_OFF"]) && srcRows.length >= (rc.min_rows ?? 3)) {
+			const plain = (c) => this.#cellText(c ?? "").replace(/\*+/g, "").replace(/\s+/g, " ").trim();
+			const corner = plain(srcRows[0][0]), w = srcRows[0].length;
+			if (new RegExp(rc.corner_pattern ?? "^[A-Za-z]+$").test(corner) && w >= 2
+				&& srcRows.slice(1).every((r) => r.length === w && !this.#hasRedText(r[0]) && plain(r[0]).toLowerCase().startsWith(corner.toLowerCase())
+					&& new RegExp(rc.label_tail_pattern ?? "^\\s*\\d+$").test(plain(r[0]).slice(corner.length)))) {
+				srcRows = [srcRows.slice(1).map((r) => r[0]), ...srcRows[0].slice(1).map((x, j) => srcRows.slice(1).map((r) => r[j + 1]))];
+				rowCats = true;
+			}
+		}
+		// THE NUMBERED CELL LABELS (column.cell_labels; env DDCOLLABEL_OFF): «[column 1 title] Like most other mammals ║ [column 2 title] …»
+		// over «[column 1 option 1] Has fur ║ [column 2 option 1] Has a beak» (SCBI202, SCES201) — each title label becomes the marked header's
+		// marker, each option label is dropped, so the items read black under a marked header
+		{
+			const cl = cfg.cell_labels;
+			if (cl && cl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[cl.env || "DDCOLLABEL_OFF"])) {
+				const RL = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
+				const titleRe = new RegExp(cl.title_pattern, "i"), optRe = new RegExp(cl.option_pattern, "i");
+				const lab = (c) => [...String(typeof c === "string" ? c : c?.text ?? "").matchAll(RL)].map((m) => m[1].trim()).filter(Boolean);
+				const all = srcRows.flat();
+				const head = srcRows[0] ?? [];
+				if (srcRows.length >= 2 && head.length >= 2 && head.every((c) => { const l = lab(c); return l.length === 1 && titleRe.test(l[0]); })
+					&& srcRows.slice(1).flat().every((c) => { const l = lab(c); return !String(typeof c === "string" ? c : c?.text ?? "").trim() || (l.length === 1 && optRe.test(l[0])); })
+					&& all.every((c) => typeof c === "string")) {
+					const strip = (c, title) => c.replace(RL, (m, inner) => (titleRe.test(inner.trim()) ? (title ? "\u{1f534}[RED TEXT] " + cl.title_marker + " [/RED TEXT]\u{1f534}" : "") : (optRe.test(inner.trim()) ? "" : m))).trim();
+					srcRows = [head.map((c) => strip(c, true)), ...srcRows.slice(1).map((r) => r.map((c) => strip(c, false)))];
+				}
+			}
+		}
+		// THE CARDS BELOW THE TABLE (column.cards_below; env DDCARDSBELOW_OFF): a table of column names with every row below left
+		// empty («Persuade ║ Inform ║ Entertain», «ADVANTAGES ║ DISADVANTAGES»), then the cards one a line, each ending in its column's
+		// name in red («• Shared risk. Advantage», «The Avon River flows through Christchurch. [correct answer Inform]») — WJFUN112,
+		// COM1002, ENWJ111. Each card goes under its column; the table's names become the marked header; the card lines are the
+		// widget's own (the members rule places it there)
+		{
+			const cb = cfg.cards_below;
+			const cellStr = (c) => String(typeof c === "string" ? c : c?.text ?? "");
+			if (cb && cb.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[cb.env || "DDCARDSBELOW_OFF"])
+				&& srcRows.length >= 2 && srcRows[0].length >= 2 && srcRows[0].length <= (cb.max_columns ?? 5)
+				&& srcRows.slice(1).every((r) => r.every((c) => !this.#cellText(cellStr(c)).trim()))
+				&& srcRows[0].every((c) => typeof c === "string" && !this.#hasRedText(c))) {
+				const norm = (s) => this.#cellText(String(s ?? "")).replace(/\*+/g, "").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim().replace(/s$/, "");
+				const heads = srcRows[0].map(norm);
+				const members = bundle?.memberItems ?? [];
+				const ti = members.findIndex((m) => m?.type === "table");
+				if (ti >= 0 && heads.every(Boolean) && new Set(heads).size === heads.length) {
+					const strip = new RegExp(cb.label_strip_pattern ?? "$^", "gi"), bul = new RegExp(cb.bullet_pattern ?? "$^");
+					const cols = heads.map(() => []), used = new Set();
+					let pend = null, pendIdx = [], matched = false;
+					for (let k = ti + 1; k < members.length; k++) {
+						const m = members[k];
+						if (!m) continue;
+						if (m.type === "black") {
+							const tx = this.#cellText(String(m.text ?? "")).trim();
+							if (!tx) continue;
+							if (pend !== null && !matched) break;
+							pend = tx.replace(bul, "").trim(); pendIdx = [k]; matched = false;
+							continue;
+						}
+						if (m.type !== "tag" || pend === null) break;
+						const lab = (this.#cellText(String(m.text ?? "")).replace(/\u{1f534}/gu, "") + " " + String(m.blackAfter ?? "")).replace(strip, " ").trim();
+						if (!lab) { if (matched) used.add(k); else pendIdx.push(k); continue; }
+						if (matched) break;
+						const col = heads.indexOf(norm(lab));
+						if (col < 0) break;
+						cols[col].push(pend);
+						for (const x of pendIdx) used.add(x);
+						used.add(k);
+						matched = true;
+					}
+					const n = cols.reduce((s, c) => s + c.length, 0);
+					if (n >= (cb.min_cards ?? 4) && cols.filter((c) => c.length).length >= 2) {
+						const depth = Math.max(...cols.map((c) => c.length));
+						const marker = "\u{1f534}[RED TEXT] " + (cb.title_marker ?? "[column title]") + " [/RED TEXT]\u{1f534}";
+						srcRows = [srcRows[0].map((c) => `${marker}${c}`), ...Array.from({ length: depth }, (_, r) => cols.map((c) => c[r] ?? ""))];
+						cardsBelow = true;
+						this.#DD_CARDS_BELOW.add(bundle);
+						const prev = this.#DD_PAIR_LINES.get(bundle);
+						this.#DD_PAIR_LINES.set(bundle, new Set([...(prev ?? []), ...used]));
+					}
+				}
+			}
+		}
+		if (dupDD && !cardsBelow) return null;
+		// A COLUMN OF TICKS AND CROSSES IS THE ANSWER KEY, NOT A CATEGORY (column.mark_column; env DDMARKCOL_OFF): «Note Card ║ Answers»
+		// over «The Waikato River is the longest. ║ ❌» (ENWJ303) — the writer marks which items are right; a sort would make the
+		// ticks into tiles. The request keeps the hand-off box
+		{
+			const mc = cfg.mark_column;
+			if (mc && mc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[mc.env || "DDMARKCOL_OFF"]) && srcRows.length >= 3) {
+				const markRe = new RegExp(mc.mark_pattern, "u");
+				const w = Math.max(0, ...srcRows.map((r) => r.length));
+				for (let c = 0; c < w; c++) {
+					const vals = srcRows.slice(1).map((r) => this.#cellText(String(typeof r[c] === "string" ? r[c] : r[c]?.text ?? "")).trim()).filter(Boolean);
+					if (vals.length >= (mc.min_marks ?? 3) && vals.every((v) => markRe.test(v))) return null;
+				}
+			}
+		}
 		srcRows.__src = tables[0].rows;
 		if (srcRows.length < (cfg.min_rows ?? 2)) return null;
 		const width = Math.max(0, ...srcRows.map((r) => r.length));
@@ -2511,7 +2654,7 @@ class InteractiveBuilder {
 		// THE BOLD HEADER ROW: a wholly-bold first row in a bundle whose tag names a sort (data column.bold_header) is a marked header
 		const boldHead = this.#ddBoldSortHeader(bundle, srcRows[0], cfg);
 		const wide = width >= (cfg.min_columns ?? 3);
-		if (!wide && !(mk && width >= (mk.min_columns ?? 2)) && !boldHead) return null;
+		if (!wide && !(mk && width >= (mk.min_columns ?? 2)) && !boldHead && !rowCats) return null;
 		const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
 		const markerRe = mk ? new RegExp(mk.header_marker_pattern ?? "^\\[\\s*(?:h[1-6]|static(?:\\s+heading)?|column\\s+(?:heading|title))\\s*\\]$", "i") : null;
 		const inline = renderInline ?? ((s) => s);
@@ -2533,7 +2676,7 @@ class InteractiveBuilder {
 				else return null;
 				marked = true;
 			} else t = this.#cellText(c).trim();
-			if (boldHead) marked = true;                                          // the writer's bold stays (the gold keeps it)
+			if (boldHead || rowCats) marked = true;                                          // the writer's bold stays (the gold keeps it)
 			if (!t || urlRe.test(t) || tagRe.test(t) || reject.test(t)) return null;
 			if (t.split(/\s+/).length > (cfg.header_max_words ?? 8)) return null;
 			headings.push(t);
@@ -3106,6 +3249,22 @@ class InteractiveBuilder {
 			if (akOn && akTag.test(tag) && !this.#cellText(words).trim()) {
 				const t = this.#cellText(String(m.text ?? "")).replace(/\u{1f534}/gu, "").replace(/\s+/g, " ").trim();
 				if (akCue.test(t)) { akNotes.push(t); continue; }
+			}
+			// the writer's note about the table («[table, correct answers shown] [options to be shown on right side …]», SCBI202):
+			// a table tag with no words after it, before the table, carried out as the Writers Note (members.table_note; env DDCOLLABEL_OFF)
+			{
+				const tn = cfg.table_note;
+				if (tn && tn.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tn.env || "DDCOLLABEL_OFF"])
+					&& !seenTable && (tn.tags ?? ["table"]).includes(tag) && !this.#cellText(words).trim()) {
+					const t = this.#cellText(String(m.text ?? "")).replace(/\u{1f534}/gu, "").replace(/\s+/g, " ").trim();
+					if (new RegExp(tn.cue_pattern, "i").test(t)) { akNotes.push(t); continue; }
+				}
+			}
+			// the cards-below form's own empty tags: the request typed a second time, a bold / unbold marker (column.cards_below.skip_tag_pattern)
+			if (this.#DD_CARDS_BELOW.has(bundle) && m.type === "tag" && !this.#cellText(words).trim()) {
+				const sk = tpl?.column?.cards_below?.skip_tag_pattern;
+				const tx = this.#cellText(String(m.text ?? "")).replace(/\u{1f534}/gu, "").replace(/\s+/g, " ").trim();
+				if (sk && (new RegExp(sk, "i").test(tag) || new RegExp(sk, "i").test(tx))) continue;
 			}
 			return null;
 		}
@@ -4840,6 +4999,21 @@ class InteractiveBuilder {
 				continue;
 			}
 
+			// THE WRITER'S FORMAT MARKER INSIDE A PANEL (clickDrop.general_items.format_members; env CDFORMATMEM_OFF): «[italics] The Port
+			// of Tauranga is … [end italics]» is the panel's own italic line (ENWJ206); a run inside an unfinished line joins that line
+			if (tag && (delims?.format_tags ?? []).includes(tag)) {
+				if (this.#hasRedText(raw)) return null;
+				const own = this.#cellText(String(m.text ?? "")).toLowerCase();
+				if (delims.format_style_pattern && !new RegExp(delims.format_style_pattern, "i").test(own)) return null;
+				let ft = text.trim();
+				if (!ft) continue;
+				if (/ital/.test(own) && !/^\*[^*][\s\S]*\*$/.test(ft)) ft = `*${ft.replace(/^\*+|\*+$/g, "")}*`;
+				else if (/bold/.test(own) && !/^\*\*[\s\S]*\*\*$/.test(ft)) ft = `**${ft.replace(/^\*+|\*+$/g, "")}**`;
+				const prev = parts[parts.length - 1];
+				if (prev && prev.role === "text" && typeof prev.text === "string" && prev.text.trim() && !/[.!?:;)\]"”]\s*$/.test(prev.text)) prev.text = prev.text.replace(/\s*$/, " ") + ft;
+				else parts.push({ role: "text", text: ft });
+				continue;
+			}
 			return null;                                           // a foreign tag we cannot place
 		}
 		return parts;
@@ -7485,7 +7659,7 @@ class InteractiveBuilder {
 			if (p?.directive === "INTERACTIVE" && /shape\s*hover/.test(p?.tag ?? "")) continue;
 			// a [shape n] member (carries the shape's heading) opens a new shape
 			if (tags.includes("shape n")) {
-				cur = { title: this.#cellText(m.blackAfter ?? "").trim(), body: "", img: "" };
+				cur = { title: this.#cellText(m.blackAfter ?? "").trim(), body: "", img: "", lines: [] };
 				shapes.push(cur);
 				continue;
 			}
@@ -7498,7 +7672,7 @@ class InteractiveBuilder {
 			if (p?.tag === "body" || (m.type === "black" && this.#cellText(raw))) {
 				if (this.#hasRedText(raw)) return null;          // embedded writer instruction → bail
 				const t = this.#cellText(raw).trim();
-				if (t) cur.body += (cur.body ? " " : "") + t;
+				if (t) { cur.body += (cur.body ? " " : "") + t; cur.lines.push(t); }
 				continue;
 			}
 			return null;                                         // any other member → not the clean form → bail
@@ -7509,6 +7683,35 @@ class InteractiveBuilder {
 			?? tpl.colour_var_by_phase?._default ?? "NCEA";
 		const layout = tpl.layout_default ?? "clockwise";
 		const outer = [], hover = [];
+		// THE SHAPES WITH NO PICTURES (data shapeHover.text_shapes; env SHAPETEXT_OFF): every shape a title and its text and no
+		// shape a picture («[shape 1] Taha tinana (physical wellbeing)» + a paragraph, OSSC501) — the human's plain shapes, the
+		// title in the shape
+		const ts = tpl.text_shapes;
+		if (ts && ts.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ts.env || "SHAPETEXT_OFF"])
+			&& shapes.every((s) => s.title && s.body && !s.img.trim()) && shapes.length <= (ts.max_shapes ?? 8)) {
+			const bul = new RegExp(ts.bullet_pattern ?? "^[•·▪◦]\\s*");
+			// the shape's own lines: a run of bullets is a list, every other line a paragraph
+			const body = (lines) => {
+				const out = [];
+				let ul = null;
+				for (const ln of lines.flatMap((x) => x.split(/\s*\n\s*/).filter(Boolean))) {
+					if (bul.test(ln)) { if (!ul) { ul = []; out.push(ul); } ul.push(`<li>${inline(ln.replace(bul, ""))}</li>`); continue; }
+					ul = null;
+					out.push(`<p>${inline(ln)}</p>`);
+				}
+				return out.map((x) => (Array.isArray(x) ? `<ul>\n${x.join("\n")}\n</ul>` : x)).join("\n");
+			};
+			for (const s of shapes) {
+				outer.push(Utils.FillTemplate(ts.shape, { title: inline(s.title), colour }));
+				hover.push(ts.content ? Utils.FillTemplate(ts.content, { body: body(s.lines) }) : Utils.FillTemplate(tpl.shape_content, { body: inline(s.body) }));
+			}
+			return [
+				Utils.FillTemplate(ts.container_open ?? tpl.container_open, { layout }),
+				tpl.outer_open, ...outer, tpl.outer_close,
+				tpl.hover_open, ...hover, tpl.hover_close,
+				tpl.container_close,
+			].join("\n");
+		}
 		for (const s of shapes) {
 			if (!s.title || !s.img.trim() || !s.body) return null;   // every shape needs title + image + body
 			const id = (s.img.match(/gm-?(\d{6,10})/) || s.img.match(/\/id\/(\d{4,10})/) || [])[1] ?? null;
@@ -9105,7 +9308,7 @@ class InteractiveBuilder {
 		// On any mismatch it declines and the function proceeds to the single-document
 		// button, else the general set fallback.
 		// a table of picture pop-ups, one a row (modal.image_table; env MODALIMGTABLE_OFF)
-		const itab = this.#modalImageTable({ bundle, tpl, renderBlock, run });
+		const itab = this.#modalImageTable({ bundle, tpl, renderBlock, run }) ?? this.#modalLabelTable({ bundle, tpl, run });
 		if (itab) return itab;
 		const ip = this.#modalImagePairs({ bundle, tpl, renderInline, renderBlock, run });
 		if (ip) return ip;
@@ -9358,6 +9561,73 @@ class InteractiveBuilder {
 		}
 		if (!out.length) return null;
 		return (cfg.set_open ? [cfg.set_open, ...out, cfg.set_close ?? "</div>"] : out).join("\n");
+	}
+
+	/**
+	 * PICTURE POP-UPS TYPED SIDEWAYS, ONE A COLUMN (data interactive_builders.modal.label_table; env MODALLABELTABLE_OFF).
+	 * ENGJ301 lesson 3: «[M Modal – please can you arrange these in two rows of five]» over two tables whose first column
+	 * names each row in red — «Image» (empty), «Link» (the picture's name, its stock address in the link), «Title» — and whose
+	 * every other column is one pop-up. The human builds a picture button a column, its pop-up holding the title and the same
+	 * picture. Every column must give a stock picture and a title, every table the same labels; anything else keeps the box.
+	 */
+	static #modalLabelTable({ bundle, tpl, run }) {
+		const cfg = tpl?.label_table, it = tpl?.image_table, pc = tpl?.image_pairs;
+		if (!cfg || cfg.enabled === false || !it || !pc) return null;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "MODALLABELTABLE_OFF"]) return null;
+		const tables = bundle?.tables ?? [];
+		if (!tables.length) return null;
+		const btnRe = new RegExp(cfg.allowed_tag_pattern, "i");
+		let opener = null;
+		for (const [k, m] of (bundle?.memberItems ?? []).entries()) {
+			if (!m || m.type === "table" || (m.block && m.block.type === "table")) continue;
+			// the invocation tag («[M Modal – please can you arrange these in two rows of five]»): its words are the developer's note
+			if (k === 0 && m.type === "tag" && !this.#cellText(String(m.blackAfter ?? "")).trim()) { opener = String(m.text ?? ""); continue; }
+			if (m.type === "tag" && btnRe.test(String(m.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").trim()) && !this.#cellText(String(m.blackAfter ?? "")).trim()) continue;
+			if (m.type === "black" && !String(m.text ?? "").trim()) continue;
+			return null;
+		}
+		const plain = (s) => String(s ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\s+/g, " ").trim();
+		const idRe = new RegExp(it.istock_id_pattern, "i");
+		const L = cfg.labels;   // { image, link, title } — each a pattern on the red first cell
+		const items = [];
+		for (const tb of tables) {
+			const rows = tb?.rows ?? [];
+			const find = (re) => rows.findIndex((r) => Array.isArray(r) && new RegExp(re, "i").test(plain(r[0])));
+			const li = find(L.link), ti = find(L.title), ii = L.image ? find(L.image) : -1;
+			if (li < 0 || ti < 0) return null;
+			for (let ri = 0; ri < rows.length; ri++) if (ri !== li && ri !== ti && ri !== ii) return null;   // only the named rows
+			if (ii >= 0 && rows[ii].slice(1).some((c) => plain(c).replace(/[║|]/g, "").trim())) return null;   // the Image row stays empty
+			const width = rows[li].length;
+			if (width < 2 || rows[ti].length !== width) return null;
+			const links = tb.rowLinks?.[li] ?? [];
+			for (let c = 1; c < width; c++) {
+				const name = plain(rows[li][c]), title = plain(rows[ti][c]);
+				if (!name || !title) return null;
+				const l = links.find((x) => x && plain(x.text) === name);
+				const im = l && String(l.target ?? "").match(idRe);
+				if (!im) return null;
+				items.push({ filename: Utils.FillTemplate(pc.filename_istock ?? "iStock-{id}.jpg", { id: im[1] || im[2] }), title, name });
+			}
+		}
+		if (items.length < (cfg.min_items ?? 2)) return null;
+		const imgTpl = { ...pc, image_mode_P: it.image_mode_P, image_mode_P_comment: it.image_mode_P_comment, image_mode_D: it.image_mode_D };
+		const popTpl = { ...pc, image_mode_P: cfg.pop_image_mode_P ?? it.image_mode_P, image_mode_P_comment: cfg.pop_image_mode_P_comment ?? it.image_mode_P_comment, image_mode_D: cfg.pop_image_mode_D ?? it.image_mode_D };
+		// the picture's description is the name the writer gave its link («Playground», «NZ Bush»), as the human page has it (alt_from_link)
+		const named = (html, name) => cfg.alt_from_link ? String(html).replace(/ alt=""/g, ` alt="${Utils.EscapeHtml(name)}"`) : html;
+		const per = cfg.per_row ?? 3, out = [];
+		for (let k = 0; k < items.length; k += per) {
+			out.push(cfg.set_open ?? "<div class=\"row\">");
+			for (const x of items.slice(k, k + per)) {
+				const pop = Utils.FillTemplate(pc.modal_open, { size: this.#modalSize(bundle, tpl, pc) })
+					+ "\n" + Utils.FillTemplate(it.title, { title: Utils.EscapeHtml(x.title) }) + "\n" + named(this.#assetImage(x.filename, popTpl, run), x.name) + "\n" + (pc.modal_close ?? "</div>");
+				out.push(cfg.item_open, Utils.FillTemplate(it.trigger, { image: named(this.#assetImage(x.filename, imgTpl, run), x.name) }), pop, cfg.item_close ?? "</div>");
+			}
+			out.push(cfg.set_close ?? "</div>");
+		}
+		// the invocation's own words («please can you arrange these in two rows of five») ride along as the Writers Note
+		const note = String(opener ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\s+/g, " ").trim();
+		if (note && cfg.opener_note_pattern && new RegExp(cfg.opener_note_pattern, "i").test(note) && !(bundle.instructions ?? []).includes(note)) bundle.instructions = [...(bundle.instructions ?? []), note];
+		return out.join("\n");
 	}
 
 	static #modalImagePairs({ bundle, tpl, renderBlock, run }) {
@@ -14828,28 +15098,100 @@ class InteractiveBuilder {
 		if (this.#NESTED_DONE.has(bundle)) { this.#NESTED_WHOLE.add(bundle); return this.#NESTED_DONE.get(bundle); }
 		const extra = bundle?.extraTypes ?? [];
 		if (extra.length !== 1) return null;
-		const inner = extra[0], innerTags = (cfg.inner_tags ?? {})[inner];
+		const penv = (typeof process !== "undefined" && process.env) ? process.env : {};
+		const on = (b, env) => !!b && b.enabled !== false && !penv[b.env || env];
+		// a drag and drop inside the panel (nested_widget.drag_and_drop; env CDNESTDRAG_OFF)
+		const ddC = on(cfg.drag_and_drop, "CDNESTDRAG_OFF") ? cfg.drag_and_drop : null;
+		const inner = extra[0], innerTags = (cfg.inner_tags ?? {})[inner] ?? (ddC && inner === "dragAndDrop" ? ddC.inner_tags : undefined);
 		if (!Array.isArray(innerTags) || !innerTags.length || !this.TypeIsOn(inner)) return null;
 		const members = bundle.memberItems ?? [];
 		const first = members[0];
-		if (!(first?.type === "tag" && first.parse?.primary?.tag === "click drop" && this.#cellText(first.blackAfter ?? "").trim())) return null;
+		if (!(first?.type === "tag" && first.parse?.primary?.tag === "click drop")) return null;
 		const at = members.findIndex((m, k) => k > 0 && m?.type === "tag" && innerTags.includes(m.parse?.primary?.tag));
 		if (at < 1) return null;
 		if (members.slice(1, at).some((m) => !(m?.type === "black" && !String(m.text ?? "").trim()))) return null;
-		const innerBundle = Object.assign({}, bundle, { type: inner, extraTypes: [], memberItems: members.slice(at) });
+		// the button's words: the click-to-reveal's own line, or — when the writer typed both tags first and the title after
+		// them («[Clickdrop] [Activity 1B] [Drag and drop [autocheck] 1B Introduction’s Listening», JPFUN02) — the inner tag's
+		// line (nested_widget.title_from_inner; env CDNESTDRAG_OFF)
+		let btn = first, innerMembers = members.slice(at);
+		if (!this.#cellText(first.blackAfter ?? "").trim()) {
+			const it = members[at], words = this.#cellText(it.blackAfter ?? "").trim();
+			if (!words || !on(cfg.title_from_inner, "CDNESTDRAG_OFF")) return null;
+			btn = Object.assign({}, first, { blackAfter: it.blackAfter });
+			innerMembers = [Object.assign({}, it, { blackAfter: "" }), ...members.slice(at + 1)];
+		}
+		// a drag and drop builds from its tag and its table alone; the panel keeps the rest in the writer's order around it:
+		// its lead and other prose, each audio line as its words and a player, the transcripts as one accordion
+		let panelRest = null, slots = null;
+		if (inner === "dragAndDrop") {
+			if (!ddC) return null;
+			const ti = innerMembers.findIndex((m) => m?.type === "table");
+			if (ti < 1 || innerMembers.filter((m) => m?.type === "table").length !== 1) return null;
+			const r = this.#nestedDragPanel(innerMembers.slice(1), ti - 1, ddC, renderInline, renderBlock);
+			if (!r) return null;
+			({ rest: panelRest, slots } = r);
+			innerMembers = [innerMembers[0], innerMembers[ti]];
+		}
+		const innerBundle = Object.assign({}, bundle, { type: inner, extraTypes: [], memberItems: innerMembers }, panelRest ? { media: [] } : {});
 		let innerHtml = null;
 		try { innerHtml = this.Build({ bundle: innerBundle, run, templates, renderInline, renderBlock, renderNested, renderTable, renderImage }); } catch { innerHtml = null; }
 		if (!innerHtml) return null;
 		const TOKEN = "CV2NESTEDWIDGETSLOT";
-		const outerBundle = Object.assign({}, bundle, { extraTypes: [], tables: [], memberItems: [first, { type: "black", text: TOKEN }] });
+		const outerBundle = Object.assign({}, bundle, { extraTypes: [], tables: [], memberItems: panelRest ? [btn, ...panelRest] : [btn, { type: "black", text: TOKEN }] });
 		let outer = null;
 		try { outer = this.#clickDropEntry({ bundle: outerBundle, tpl, renderInline, run, renderBlock, renderTable, renderNested }); } catch { outer = null; }
 		if (!outer || outer.split(TOKEN).length !== 2) return null;
-		const slot = new RegExp("<p>\\s*" + TOKEN + "\\s*</p>");
-		const done = slot.test(outer) ? outer.replace(slot, () => innerHtml) : outer.replace(TOKEN, () => innerHtml);
+		const fill = (html, tok, by) => { const sl = new RegExp("<p>\\s*" + tok + "\\s*</p>"); return sl.test(html) ? html.replace(sl, () => by) : html.replace(tok, () => by); };
+		let done = fill(outer, TOKEN, innerHtml);
+		for (const [tok, by] of slots ?? []) { if (done.split(tok).length !== 2) return null; done = fill(done, tok, by); }
 		this.#NESTED_WHOLE.add(bundle);
 		this.#NESTED_DONE.set(bundle, done);
 		return done;
+	}
+
+	/** THE PANEL AROUND A NESTED DRAG AND DROP (clickDrop.nested_widget.drag_and_drop; env CDNESTDRAG_OFF). The members after the
+	 *  drag and drop's tag, in order: the table becomes the widget's slot; an audio tag with words («[Person 1 Audio] Listen to
+	 *  Miyoko introduce herself.») becomes its words and a player titled from the tag; a run of transcript tags («[Transcript Person 1]
+	 *  Transcript button», then the transcript's lines) becomes ONE accordion, a row a transcript; everything else is left to the
+	 *  click-to-reveal's composer. Returns { rest, slots } (slots: [token, html]) or null when a transcript has no lines. */
+	static #nestedDragPanel(after, tableAt, cfg, renderInline, renderBlock) {
+		const inline = renderInline ?? ((t) => Utils.EscapeHtml(t));
+		const block = (t) => { const r = renderBlock ? renderBlock(t) : null; const h = Array.isArray(r) ? r.join("\n") : r; return h || "<p>" + inline(t) + "</p>"; };
+		const RED = /\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu;
+		const label = (m) => String(m?.text ?? "").replace(RED, " ").replace(/\s+/g, " ").trim().replace(/^\[\s*|\s*\]$/g, "");
+		const trRe = new RegExp(cfg.transcript_pattern ?? "^transcript\\s+(.+)$", "i");
+		const acc = DataService.Data.EmitTemplates?.interactive_builders?.accordion;
+		const rest = [], slots = [];
+		let n = 0;
+		for (let k = 0; k < after.length; k++) {
+			const m = after[k];
+			if (k === tableAt) { rest.push({ type: "black", text: "CV2NESTEDWIDGETSLOT" }); continue; }
+			const words = this.#cellText(m?.blackAfter ?? "").trim();
+			if (m?.type === "tag" && m.parse?.primary?.tag === "audio" && words) {
+				const tok = "CV2NESTEDSLOT" + (++n) + "X";
+				slots.push([tok, "<p>" + inline(String(m.blackAfter).trim()) + "</p>\n" + Utils.FillTemplate(cfg.audio_form, { title: Utils.EscapeHtml(label(m)) })]);
+				rest.push({ type: "black", text: tok });
+				continue;
+			}
+			if (m?.type === "tag" && trRe.test(label(m))) {
+				const rows = [];
+				while (k < after.length && after[k]?.type === "tag" && trRe.test(label(after[k])) && k !== tableAt) {
+					const who = trRe.exec(label(after[k]))[1].trim();
+					const lines = [];
+					while (k + 1 < after.length && after[k + 1]?.type === "black" && k + 1 !== tableAt) { k++; const t = String(after[k].text ?? "").trim(); if (t) lines.push(t); }
+					if (!lines.length) return null;
+					rows.push(Utils.FillTemplate(acc.row, { head: inline(Utils.FillTemplate(cfg.transcript_head, { who })), content: lines.map(block).join("\n") }));
+					k++;
+				}
+				k--;
+				const tok = "CV2NESTEDSLOT" + (++n) + "X";
+				slots.push([tok, [acc.open, ...rows, acc.close].join("\n")]);
+				rest.push({ type: "black", text: tok });
+				continue;
+			}
+			rest.push(m);
+		}
+		return { rest, slots };
 	}
 
 	static #clickDropEntry({ bundle, tpl, renderInline, run, renderBlock, renderTable, renderNested }) {
@@ -14970,6 +15312,9 @@ class InteractiveBuilder {
 				delimiter_media_role: cfg.delimiter_media_role !== false,
 				item_role_pattern: cfg.item_role_pattern,
 				delimiter_multi_bracket: cfg.delimiter_multi_bracket,
+				format_tags: (cfg.format_members && cfg.format_members.enabled !== false
+					&& !(typeof process !== "undefined" && process.env && process.env[cfg.format_members.env ?? "CDFORMATMEM_OFF"])) ? (cfg.format_members.tags ?? ["format"]) : undefined,
+				format_style_pattern: cfg.format_members?.style_pattern,
 			},
 		});
 		if (!parts) return null;
@@ -14977,6 +15322,13 @@ class InteractiveBuilder {
 		// (2) Resolve the ITEMS from the first delimiter kind that is present.
 		const items = this.#cdResolveItems(parts, cfg, tpl);
 		if (!items) return null;
+		// a button label's closing colon is the writer's lead-in («[Clickdrop] Example:»), not the button's name
+		// (general_items.label_colon; env CDLABELCOLON_OFF)
+		{
+			const lc = cfg.label_colon;
+			if (lc && lc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[lc.env ?? "CDLABELCOLON_OFF"]))
+				for (const it of items.list ?? []) if (it && typeof it.label === "string") it.label = it.label.replace(/\s*:\s*$/, "");
+		}
 		const floor = items.inferred ? (cfg.min_inferred_items ?? 2) : (cfg.min_items ?? 1);
 		if (items.list.length < floor) return null;
 		// an ASSET REQUEST an item carried ("[Clickdrop 1 Image] same image
@@ -15493,6 +15845,28 @@ class InteractiveBuilder {
 		// whose finished page ships precisely those three buttons). Tested FIRST,
 		// because the row/column readings below would otherwise pair a tagged cell
 		// with its neighbour and lose the delimiter the writer actually gave.
+		// ---- T0b: TAGGED TITLES OVER THEIR PANELS (general_items.tagged_titles; env CDTAGTITLES_OFF) ----
+		// «[clickdrop] Intent to harm ║ [clickdrop] Power imbalance …» over a second row of the panels' texts (OSBY401), or
+		// «[clickdrop 1] / **Check every answer**» over its text (PWY1007): each tagged title is a button, the cell under it its panel
+		{
+			const tt = cfg.tagged_titles;
+			if (tt && tt.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tt.env ?? "CDTAGTITLES_OFF"])
+				&& grid.length === 2 && w >= 2) {
+				const cols = [...Array(w).keys()].filter((c) => has(grid[0][c] ?? "") || has(grid[1][c] ?? ""));
+				if (cols.length >= 2 && cols.every((c) => isSelfDelim(grid[0][c] ?? "") && has(grid[1][c] ?? "") && !isSelfDelim(grid[1][c] ?? ""))) {
+					const items = [];
+					for (const c of cols) {
+						const label = this.#stripStructuralTags(this.#cellText(grid[0][c]).replace(new RegExp(cellDelimRe.source, "gi"), " "))
+							.replace(/\*\*/g, "").replace(/\s+\/\s+/g, " ").replace(/\s+/g, " ").trim();
+						if (!label || label.split(" ").length > (tt.label_max_words ?? 8) || /https?:|\[/.test(label)) { items.length = 0; break; }
+						const body = this.#stripStructuralTags(this.#cellText(grid[1][c])).trim();
+						if (!body || /https?:/.test(body)) { items.length = 0; break; }
+						items.push({ label, parts: [{ role: "text", text: this.#cdCellLines(body, cfg) }] });
+					}
+					if (items.length >= 2) return items;
+				}
+			}
+		}
 		if (grid.reduce((n, r) => n + r.filter(isSelfDelim).length, 0) >= 2) {
 			const items = [];
 			for (const r of grid) {
@@ -18510,6 +18884,28 @@ class InteractiveBuilder {
 		return [...leadHtml, cfg.open, ...lis, cfg.close].join("\n");
 	}
 
+	/**
+	 * A RED LETTER GLUED TO ITS WORD (data multiChoiceQuiz.red_letter_join; env MCQREDLETTER_OFF). MXDI211 types «1. [N]egative
+	 * three», the «N» alone in red: the red piece was dropped as noise, the question read «egative three», and «6. [N]egative eight»
+	 * was not seen as a question at all, so it joined the choices before it. A red piece of at most max_letters letters, with no
+	 * bracket, between a black piece and black text that starts with a letter, joins them into one black line.
+	 */
+	static #mcqRedLetterJoin(bundle, tpl) {
+		const c = tpl?.red_letter_join;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "MCQREDLETTER_OFF"])) return;
+		const ms = bundle?.memberItems;
+		if (!Array.isArray(ms)) return;
+		const letters = new RegExp("^\\p{L}{1," + (c.max_letters ?? 2) + "}$", "u");
+		for (let k = ms.length - 1; k > 0; k--) {
+			const m = ms[k], prev = ms[k - 1];
+			if (!m || m.type !== "tag" || m.parse?.primary?.tag || !prev || prev.type !== "black" || typeof prev.text !== "string") continue;
+			const own = String(m.text ?? "").trim(), after = String(m.blackAfter ?? "");
+			if (!letters.test(own) || !/^\p{Ll}/u.test(after) || /\n\s*$/.test(prev.text) || prev.blackAfter) continue;
+			prev.text = prev.text + own + after;
+			ms.splice(k, 1);
+		}
+	}
+
 	static #mcqQuestionBlocks({ bundle, templates, renderInline, run }) {
 		const mt = templates?.multiChoiceQuiz;
 		const cfg = mt?.question_blocks;
@@ -18572,6 +18968,14 @@ class InteractiveBuilder {
 		const head = new RegExp(tpl.role_header_pattern ?? "^$", "i");
 		// the first row is the column labels when every cell is a role label or wholly bold («**French expressions**»)
 		if (rows.length > 1 && rows[0].every((c) => !plain(c) || head.test(plain(c).replace(/\*\*/g, "").trim()) || /^\*\*[^*]+\*\*$/.test(plain(c)))) rows = rows.slice(1);
+		// THE RED LABEL ROW (data red_label_row; env MEMREDLABEL_OFF): a first row of short wholly-red labels («Hanzi ║ Image», CHNO901)
+		// over rows whose first cell is black is the column labels, never a pair of cards; a list number or bullet before a card's
+		// words («1. **山**») is dropped (strip_pattern)
+		const rl = tpl.red_label_row;
+		const rlOn = !!rl && rl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[rl.env || "MEMREDLABEL_OFF"]);
+		const rlStrip = rlOn && rl.strip_pattern ? new RegExp(rl.strip_pattern, "u") : null;
+		if (rlOn && rows.length > 2 && rows[0].every((c) => wholeRed(c) && plain(c).split(" ").length <= (rl.max_words ?? 3) && !/[\[\]]/.test(plain(c)))
+			&& rows.slice(1).every((r) => plain(r[0]) && !/\[RED TEXT\]/.test(String(r[0] ?? "")))) rows = rows.slice(1);
 		const pairs = [];
 		if (width === 2) {
 			for (const r of rows) {
@@ -18597,7 +19001,7 @@ class InteractiveBuilder {
 		if (picOn && pairs.some(([a, b]) => picUrl(a) && picUrl(b))) return null;
 		const cardOf = (c, n) => {
 			const u = picOn ? picUrl(c) : null;
-			if (!u) return Utils.FillTemplate(tpl.card, { n, text: inline(plain(c)) });
+			if (!u) return Utils.FillTemplate(tpl.card, { n, text: inline(rlStrip ? plain(c).replace(rlStrip, "") : plain(c)) });
 			const filename = this.#accImageFilename(u, pc, pc);
 			if (!filename) return null;
 			return Utils.FillTemplate(pc.card, { n, image: this.#ddImage({ url: u, filename }, pc, run) });
@@ -18623,6 +19027,74 @@ class InteractiveBuilder {
 	 * not two short labels (a scale of three, a chart, a first-then sequence) keep the hand-off box.
 	 * @returns {string|null} the built slider, or null for the hand-off box
 	 */
+	/**
+	 * THE SLIDER TYPED AS A TABLE (data interactive_builders.slider.table_form; env SLIDERTABLE_OFF). The writer's «[slider]» request
+	 * over one table, in three shapes: a row of scale words then rows of question cells, one slider a question («0 Never ║ 1 Rarely
+	 * ║ …», «Question 1 / I feel I need social media …», OSSM401); a question row then its own row of scale words, in pairs (OSOH101);
+	 * or one row of points and no question (OSGM201's four amounts, ENGR301's two poles with empty cells between). A red first row
+	 * that only names the scale («labels») is the writer's note. Never half-built: a red cell, a picture, a link, any black text
+	 * outside the table, too many points → the hand-off box.
+	 * @returns {string|null}
+	 */
+	static #sliderTable({ bundle, tpl, renderInline }) {
+		const cfg = tpl?.table_form;
+		if (!tpl || tpl.enabled === false || !cfg || cfg.enabled === false) return null;
+		if (typeof process !== "undefined" && process.env && (process.env[tpl.env || "SLIDER_OFF"] || process.env[cfg.env || "SLIDERTABLE_OFF"])) return null;
+		const tables = bundle?.tables ?? [];
+		if (tables.length !== 1 || (bundle?.media ?? []).length) return null;
+		if ((bundle?.extraTypes ?? []).some((x) => x !== "slider")) return null;
+		if ((bundle?.memberItems ?? []).some((m) => m && m.type === "black" && String(m.text ?? "").trim())) return null;
+		// a request for a chart drawn as a slider («[insert slider chart histogram version …]», XMES202) is not a scale
+		const reqText = [...(bundle?.openerItems ?? []), ...(bundle?.memberItems ?? []).filter((m) => m && m.type === "tag")].map((m) => String(m?.text ?? "")).join(" ");
+		if (cfg.refuse_request_pattern && new RegExp(cfg.refuse_request_pattern, "i").test(reqText)) return null;
+		const inline = renderInline ?? ((s) => s);
+		const RED = /\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/u;
+		const labelRe = new RegExp(cfg.label_row_pattern ?? "$^", "i");
+		const qPre = new RegExp(cfg.question_prefix_pattern ?? "$^", "i");
+		const pStrip = new RegExp(cfg.point_strip_pattern ?? "$^");
+		const words = (s) => s.replace(/\*+/g, "").split(/\s+/).filter(Boolean).length;
+		let rows = (tables[0].rows ?? []).map((r) => (Array.isArray(r) ? r : []).map((c) => String(c ?? "")));
+		rows = rows.filter((r) => r.some((c) => this.#cellText(c).trim()));
+		// the red row that only names the scale («labels»)
+		if (rows.length && rows[0].filter((c) => c.trim()).length === 1 && RED.test(rows[0].find((c) => c.trim()))
+			&& labelRe.test(this.#cellText(rows[0].find((c) => c.trim())).trim())) rows = rows.slice(1);
+		if (!rows.length) return null;
+		for (const r of rows) for (const c of r) if (RED.test(c) || /https?:|www\.|\[IMAGE|\[[^\]]*\]/i.test(c)) return null;
+		const cells = (r) => r.map((c) => this.#cellText(c).trim()).filter(Boolean);
+		// a cell's own lines (« / ») become line breaks inside the point
+		const point = (c) => Utils.FillTemplate(tpl.point, { text: c.replace(pStrip, "").split(/\s+\/\s+/).map((x) => inline(x.trim())).join(cfg.line_break ?? "<br>") });
+		const maxP = cfg.max_points ?? 8, maxW = cfg.max_point_words ?? 12;
+		const scaleOk = (cs) => cs.length >= 2 && cs.length <= maxP && cs.every((c) => words(c) <= maxW);
+		const sliders = [];
+		const mk = (q, pts) => Utils.FillTemplate(tpl.container, { question: q ? Utils.FillTemplate(tpl.question, { text: inline(q) }) : "", points: pts.map(point).join("\n") });
+		const r0 = cells(rows[0]);
+		if (rows.length === 1) {
+			// one row of points, no question (OSGM201; ENGR301's poles with empty cells between)
+			if (!scaleOk(r0)) return null;
+			sliders.push(mk(null, r0));
+		} else if (rows.every((r, i) => (i % 2 === 0 ? cells(r).length === 1 : cells(r).length >= 2)) && rows.length % 2 === 0) {
+			// a question, then its own scale, in pairs (OSOH101)
+			for (let i = 0; i < rows.length; i += 2) {
+				const q = cells(rows[i])[0].replace(/\*\*([^*]+)\*\*/g, "$1"), pts = cells(rows[i + 1]);
+				if (!scaleOk(pts) || words(q) > (tpl.max_question_words ?? 40)) return null;
+				sliders.push(mk(q, pts));
+			}
+		} else if (scaleOk(r0) && r0.every((c) => words(c.replace(pStrip, "")) <= (cfg.max_scale_words ?? 3))) {
+			// the scale first, then the question cells (OSSM401)
+			const qs = rows.slice(1).flatMap((r) => cells(r));
+			if (qs.length < 1 || qs.length > (cfg.max_questions ?? 12)) return null;
+			let n = 0;
+			for (const raw of qs) {
+				const pm = qPre.exec(raw);
+				const q = pm ? raw.slice(pm[0].length).trim() : raw;
+				if (!q || words(q) > (tpl.max_question_words ?? 40) || words(q) < (cfg.min_question_words ?? 4)) return null;
+				n++;
+				sliders.push(mk(pm && cfg.number_questions ? `${n}. ${q}` : q, r0));
+			}
+		} else return null;
+		return [tpl.open, ...sliders, tpl.close].join("\n");
+	}
+
 	static #slider({ bundle, tpl, renderInline }) {
 		if (!tpl || tpl.enabled === false) return null;
 		if (typeof process !== "undefined" && process.env && process.env[tpl.env || "SLIDER_OFF"]) return null;
@@ -19300,6 +19772,10 @@ class InteractiveBuilder {
 		const avAltRe = aifOn && aif.item_pattern ? re(aif.item_pattern) : null;
 		if (aifOn) for (const hp of aif.header_patterns ?? []) headRes.push(re(hp));
 		const tailAltRe = aifOn && aif.tail_pattern ? re(aif.tail_pattern) : null;
+		// a tick-box checklist inside the transcript («[Non-marking tickbox] Here's my checklist:» and its bullets), the [Body] line
+		// after it the page's own text after the persona (audio_item_form.checklist; env PERSONACHECKLIST_OFF)
+		const ckl = aifOn ? aif.checklist : null;
+		const cklRe = ckl && ckl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ckl.env ?? "PERSONACHECKLIST_OFF"]) ? re(ckl.tag_pattern) : null;
 		const names = Object.keys(cfg.personas ?? {});
 		const alias = cfg.name_aliases ?? {};
 		const nameOf = (s) => {
@@ -19345,7 +19821,9 @@ class InteractiveBuilder {
 						if (black) cur.transcript.push(black);
 						mode = "transcript"; continue;
 					}
+					if (cklRe && cklRe.test(leadRed) && mode === "transcript" && cur && black) { cur.transcript.push(black); cur.checklist = true; continue; }
 					if (bodyRe.test(leadRed) && !leadRed.replace(bodyRe, "").trim()) {
+						if (cklRe && cur?.checklist && black) { (cur.after ??= []).push(black); mode = "after"; continue; }
 						if (mode !== "transcript" || !black) return no("a [Body] line outside a transcript", p);
 						cur.transcript.push(black); continue;
 					}
@@ -19360,6 +19838,7 @@ class InteractiveBuilder {
 				if (reds.length) return no("a red word inside the line", p);
 				if (imgRe.test(black)) { mode = cur ? "item" : "none"; continue; }
 				if (mode === "transcript") { cur.transcript.push(black); continue; }
+				if (mode === "after") { cur.after.push(black); continue; }
 				if (mode === "alert") { cur.alert.lines.push(black); continue; }
 				return no("untagged words outside a transcript", p);
 			}
@@ -19405,7 +19884,8 @@ class InteractiveBuilder {
 		});
 		const alert = (r) => !r.alert ? "" : "\n" + Utils.FillTemplate(tpl.alert_open, { modifiers: r.alert.blank ? " blank" : "" })
 			+ `\n<div class="row">\n<div class="${tpl.alert_col ?? "col-12"}">\n${paras(r.alert.lines, null)}\n</div>\n</div>\n</div>`;
-		if (recs.length === 1) return `<div class="row">\n${persona(recs[0])}\n</div>${alert(recs[0])}`;
+		if (recs.length === 1) return `<div class="row">\n${persona(recs[0])}\n</div>${alert(recs[0])}` + (recs[0].after?.length ? "\n" + paras(recs[0].after, null) : "");
+		if (recs.some((r) => r.after?.length)) return null;
 		const cols = tpl.pair_columns ?? [];
 		if (cols.length < recs.length) return null;
 		return `<div class="row">\n${recs.map((r, k) => `<div class="${cols[k]}">\n<div class="row">\n${persona(r)}\n</div>${alert(r)}\n</div>`).join("\n")}\n</div>`;
@@ -19450,20 +19930,47 @@ class InteractiveBuilder {
 		const markRe = new RegExp(tf.mark_pattern, "iu");
 		const unred = (c) => String(c ?? "").replace(RED, "$1");
 		const plain = (c) => unred(c).replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim();
-		const rows = (tables[0].rows ?? []).filter((r) => Array.isArray(r) && r.some((c) => plain(c)));
+		let rows = (tables[0].rows ?? []).filter((r) => Array.isArray(r) && r.some((c) => plain(c)));
 		if (!rows.length) return null;
+		// A FEEDBACK COLUMN (table_form.feedback_column; env RADIOFEEDBACK_OFF): a fourth column headed by the writer's red request
+		// («[Feedback to show once ākonga have pressed check answers]», «[show Answer]») holds each statement's feedback, which the
+		// human builds as the row's hint; its statements may carry a pop-up definition («Ethnicity [large hover trigger] [Definition:
+		// **Ethnicity** is …]») and the include column a «Y»
+		const fc = tf.feedback_column;
+		const fcOn = !!fc && fc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[fc.env || "RADIOFEEDBACK_OFF"]);
+		let feedback = null;
+		if (fcOn && rows[0].length === 4 && rows.every((r) => r.length === 4) && new RegExp(fc.head_pattern, "iu").test(plain(rows[0][3]))
+			&& rows.slice(1).every((r) => plain(r[3]) && ![...String(r[3]).matchAll(RED)].some((m) => m[1].trim()))) {
+			feedback = rows.slice(1).map((r) => plain(r[3]));
+			rows = rows.map((r) => r.slice(0, 3));
+		}
+		const fcMarkRe = feedback && fc.extra_mark_pattern ? new RegExp(fc.extra_mark_pattern, "iu") : null;
+		const fcInfoRe = feedback && fc.info_trigger_pattern ? new RegExp(fc.info_trigger_pattern, "iu") : null;
+		const fcStripRe = feedback && fc.item_strip_pattern ? new RegExp(fc.item_strip_pattern, "u") : null;
 		const width = rows[0].length;
 		if (rows.some((r) => r.length !== width) || (width !== 2 && width !== 3)) return null;
 		// a mark typed in square brackets («[correct]») is the same mark (table_form.bracket_marks; env RADIOBRACKET_OFF)
 		const bmOn = !!tf.bracket_marks && tf.bracket_marks.enabled !== false
 			&& !(typeof process !== "undefined" && process.env && process.env[tf.bracket_marks.env || "RADIOBRACKET_OFF"]);
-		const isMark = (c) => !!plain(c) && (markRe.test(plain(c)) || (bmOn && markRe.test(plain(c).replace(/^\[\s*|\s*\]$/g, ""))));
+		const isMark = (c) => !!plain(c) && (markRe.test(plain(c)) || (bmOn && markRe.test(plain(c).replace(/^\[\s*|\s*\]$/g, ""))) || (!!fcMarkRe && fcMarkRe.test(plain(c))));
 		const denyRe = new RegExp(tf.deny_cell_pattern ?? "https?://|www\\.|\\[\\s*(?:image|video|audio|picture|photo)\\b", "i");
 		// a statement: black words only (a red span is a request this form cannot place) — but the red letters glued to the
 		// front of a word are its own letters («[red T]own where you live», glued_red_letters_pattern)
 		const glueRe = tf.glued_red_letters_pattern ? new RegExp(tf.glued_red_letters_pattern, "gu") : null;
 		const statement = (c) => {
 			let s = String(c ?? "");
+			if (fcStripRe) s = s.replace(fcStripRe, "");
+			// the pop-up definition: the word, its definition kept for the infoTrigger (a token the row fills after inline rendering)
+			if (fcInfoRe) {
+				const im = s.match(fcInfoRe);
+				if (im) {
+					const term = im[1].replace(/\s+/g, " ").trim();
+					let def = im[2].replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim();
+					if (!/[.!?]$/.test(def)) def += ".";
+					if (!term || !def || [...term.matchAll(RED)].length) return null;
+					return { info: { term, def } };
+				}
+			}
 			if (glueRe) s = s.replace(glueRe, "$1");
 			if (denyRe.test(s) || [...s.matchAll(RED)].some((m) => m[1].trim())) return null;
 			const t = s.replace(/\s+/g, " ").trim();
@@ -19476,7 +19983,8 @@ class InteractiveBuilder {
 		if (width === 3) {
 			// (A) the label row, then the statement column: the one column every data row fills with words that are not a mark
 			const head = rows[0], data = rows.slice(1);
-			if (data.length < (tf.min_rows ?? 2) || head.some((c) => isMark(c))) return null;
+			// (feedback form) a heading word that is also a mark word («Correct ║ Incorrect») is the column's heading, not a mark
+			if (data.length < (tf.min_rows ?? 2) || head.some((c) => isMark(c) && !(feedback && /^[\p{L}]{2,}/u.test(plain(c))))) return null;
 			const sc = [0, 1, 2].filter((j) => data.every((r) => plain(r[j]) && !isMark(r[j])));
 			if (sc.length !== 1) return null;
 			const s = sc[0], opts = [0, 1, 2].filter((j) => j !== s);
@@ -19486,9 +19994,9 @@ class InteractiveBuilder {
 			for (const r of data) {
 				const marks = opts.map((j) => isMark(r[j]));
 				if (marks.filter(Boolean).length !== 1 || opts.some((j, k) => !marks[k] && plain(r[j]))) return null;
-				const text = statement(r[s]);
-				if (!text) return null;
-				items.push({ text, answer: marks[0] ? "true" : "false" });
+				const st = statement(r[s]);
+				if (!st) return null;
+				items.push(typeof st === "object" ? { text: st.info.term, info: st.info, answer: marks[0] ? "true" : "false" } : { text: st, answer: marks[0] ? "true" : "false" });
 			}
 		} else {
 			// (B) statement ║ answer, the label row optional
@@ -19531,7 +20039,10 @@ class InteractiveBuilder {
 		const parts = [
 			tpl.open,
 			Utils.FillTemplate(tpl.headings, { t: inline(labels[0]), f: inline(labels[1]), d: inline(desc || (tf.default_description ?? "Description")) }),
-			...items.map((it) => Utils.FillTemplate(tpl.row, { answer: it.answer, text: inline(it.text) })),
+			...items.map((it, k) => {
+				const txt = it.info ? Utils.FillTemplate(fc.info_trigger, { info: Utils.EscapeHtml(it.info.def), term: inline(it.info.term) }) : inline(it.text);
+				return feedback ? Utils.FillTemplate(fc.row, { answer: it.answer, text: txt, feedback: inline(feedback[k]) }) : Utils.FillTemplate(tpl.row, { answer: it.answer, text: txt });
+			}),
 			tpl.buttons,
 			tpl.close,
 		];
@@ -19565,6 +20076,8 @@ class InteractiveBuilder {
 			? new RegExp(tcfg.pattern, "i") : null;
 		const leads = [], items = [];
 		let pending = null, headOpen = false, seenOpener = false, desc = null;
+		const al = lf.answer_line_lead;
+		const leadOn = !!al && al.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[al.env || "RADIOANSLEAD_OFF"]);
 		const answer = (w) => {
 			if (pending === null) return false;
 			items.push({ text: pending, w: word[w.toLowerCase()] ?? w.toLowerCase() });
@@ -19606,6 +20119,13 @@ class InteractiveBuilder {
 			if (qaRe.test(red)) { const a = after.match(/^\s*(\S+?)[.\s]*$/); if (!a || !ansRe.test(a[1]) || !answer(ansRe.exec(a[1])[1])) return null; continue; }
 			if (headRe.test(red)) { if (pending === null) return null; if (after) { const a = after.match(/^\s*(\S+?)[.\s]*$/); if (!a || !ansRe.test(a[1]) || !answer(ansRe.exec(a[1])[1])) return null; } else headOpen = true; continue; }
 			const am = ansRe.exec(red);
+			// THE STATEMENT ON THE ANSWER'S OWN LINE (line_form.answer_line_lead; env RADIOANSLEAD_OFF): the first statement can reach
+			// this reader only inside the red answer's line («1. A household is defined as … 🔴True🔴», COM1005) — its black words
+			// before the answer are that statement
+			if (am && !after && pending === null && leadOn) {
+				const own = String(m.block?.text ?? "").replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\s+/g, " ").trim();
+				if (own && !items.length) pending = own;
+			}
 			if (am && !after) { if (!answer(am[1])) return null; continue; }
 			return null;                                            // any other tag — not this shape
 		}
@@ -19678,7 +20198,33 @@ class InteractiveBuilder {
 	 * in an item, an item of word tiles («我wǒ / 的de / 老师lǎoshī» — a per-line sentence reorder), anything after the items
 	 * but the buttons, or too few / too many items keeps the hand-off box.
 	 */
-	static #reorderLines({ bundle, tpl, renderInline }) {
+	/**
+	 * A DRAG AND DROP THAT IS A PUT-IN-ORDER LIST (data interactive_builders.dragAndDrop.as_reorder; env DDREORDER_OFF).
+	 * BLL254 lesson 2 types «[drag and drop]», the red note «the sentences are currently in the [correct] order. Please jumble
+	 * them.» and six numbered sentences; the human builds the KB re-standard put-in-order list. Where every item is a numbered
+	 * line (numbered_pattern) the reorder LINE form reads the request, its number stripped (item_strip_pattern); the line form's
+	 * own checks (the writer says the order is the answer, no table, no picture, 3–20 items) decide.
+	 */
+	static #DD_AS_REORDER = new WeakSet();
+	static #ddAsReorder({ bundle, tpl, templates, renderInline }) {
+		const ar = tpl?.as_reorder, rt = templates?.reorder;
+		if (!ar || ar.enabled === false || !rt?.line_form) return null;
+		if (typeof process !== "undefined" && process.env && process.env[ar.env || "DDREORDER_OFF"]) return null;
+		const numRe = new RegExp(ar.numbered_pattern, "u");
+		const lines = [];
+		for (const m of bundle?.memberItems ?? []) {
+			const r = this.#peekMember(m);
+			if (r?.type === "black") for (const l of String(r.text ?? "").split("\n")) if (l.trim()) lines.push(l.trim());
+		}
+		if (lines.length < (rt.line_form.min_items ?? 3) || !lines.every((l) => numRe.test(l))) return null;
+		const lf = { ...rt.line_form, item_strip_pattern: ar.item_strip_pattern };
+		const html = this.#reorderLines({ bundle, tpl: { ...rt, line_form: lf }, renderInline, saidNotes: true });
+		// the list holds every member (its lines, the note, the [body] leads): the drag-and-drop members rule must not print them again
+		if (html) InteractiveBuilder.#DD_AS_REORDER.add(bundle);
+		return html;
+	}
+
+	static #reorderLines({ bundle, tpl, renderInline, saidNotes = false }) {
 		const lf = tpl?.line_form, tf = tpl?.table_form ?? {};
 		if (!lf || lf.enabled === false) return null;
 		if (typeof process !== "undefined" && process.env && process.env[lf.env || "REORDERLINES_OFF"]) return null;
@@ -19711,6 +20257,9 @@ class InteractiveBuilder {
 			const p = m.parse?.primary, red = String(m.text ?? ""), after = String(m.blackAfter ?? "").trim();
 			if (!seenOpener && p?.directive === "INTERACTIVE") { seenOpener = true; said.push(red, after); continue; }
 			if (m.parse?.class === "instruction" && !items.length) { said.push(red); continue; }
+			// (from a drag and drop, as_reorder) the writer's red note before the items that says the order is the answer
+			// («Note: the sentences are currently in the [correct] order. Please jumble them.» parses as a «correct» tag)
+			if (saidNotes && !items.length && !after && lf.order_said_pattern && new RegExp(lf.order_said_pattern, "i").test(red)) { said.push(red); continue; }
 			if (p && textTags.has(String(p.tag ?? "").toLowerCase()) && !items.length) { said.push(after); if (after) leads.push(after); continue; }
 			if (p?.tag === "button" && items.length && btnRe.test(after)) { done = true; continue; }
 			return null;                                            // any other tag — not this shape
@@ -19976,6 +20525,93 @@ class InteractiveBuilder {
 		return out.length >= (cfg.min_rows ?? 2) ? out.join("\n") : null;
 	}
 
+	/**
+	 * THE TYPED SELF CHECK WITH ITS POSSIBLE ANSWERS (typing.self_check_answers; env TYPSCANSWERS_OFF). BLLR206 lesson 4:
+	 * «[typing self check]», «[body] Write one detail from the final section that supports this important idea.»,
+	 * «[possible answers to include]», then one answer a line. The human builds one self check: the prompt, a box to
+	 * type in, the answers to reveal. Only this shape: no table, one prompt, an answers tag, at least one answer line.
+	 */
+	static #typingSelfCheckAnswers({ bundle, tpl, scTpl, renderInline }) {
+		const cfg = tpl?.self_check_answers;
+		if (!cfg || cfg.enabled === false || !scTpl?.open || !scTpl?.row) return null;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "TYPSCANSWERS_OFF"]) return null;
+		if ((bundle?.tables ?? []).length) return null;
+		const unRed = (x) => String(x ?? "").replace(this.#redMarkerRe(), " ").replace(/\s+/g, " ").trim();
+		// the request: the opener, or the bundle's first member when it is the request tag itself
+		const reqRe = new RegExp(cfg.request_pattern, "i");
+		const said = (m0) => { const m = this.#peekMember(m0); return unRed(m?.text) + " " + (m?.parse?.folded ?? ""); };
+		const mem = [...(bundle?.memberItems ?? [])];
+		if (!(bundle?.openerItems ?? []).some((m0) => reqRe.test(said(m0)))) {
+			const f = this.#peekMember(mem[0]);
+			if (f?.type !== "tag" || !reqRe.test(said(mem[0])) || unRed(f.blackAfter)) return null;
+			mem.shift();
+		}
+		const ansRe = new RegExp(cfg.answer_tag_pattern, "i"), promptTags = new Set(cfg.prompt_tags ?? ["body"]);
+		const prompt = [], answers = [];
+		let inAns = false;
+		for (const m0 of mem) {
+			const m = this.#peekMember(m0);
+			if (!m) continue;
+			if (m.type === "black") {
+				for (const l of String(m.text ?? "").split(/\n/).map(unRed).filter(Boolean)) (inAns ? answers : prompt).push(l);
+				continue;
+			}
+			if (m.type !== "tag") return null;
+			if (ansRe.test(unRed(m.text))) { if (inAns) return null; inAns = true; if (unRed(m.blackAfter)) answers.push(unRed(m.blackAfter)); continue; }
+			if (inAns || !promptTags.has(m.parse?.primary?.tag) || (m.parse?.tags ?? []).length !== 1) return null;
+			if (unRed(m.blackAfter)) prompt.push(unRed(m.blackAfter));
+		}
+		if (!inAns || prompt.length !== 1 || answers.length < (cfg.min_answers ?? 1)) return null;
+		const inline = renderInline ?? ((x) => x);
+		return [
+			scTpl.open,
+			Utils.FillTemplate(scTpl.row, { question: inline(prompt[0]) }),
+			cfg.answer_open,
+			...answers.map((a) => Utils.FillTemplate(cfg.answer_line, { text: inline(a) })),
+			cfg.answer_close,
+			scTpl.close ?? "</div>",
+		].join("\n");
+	}
+
+	/**
+	 * THE PICTURE THAT IS THE BUTTON (clickDrop.image_button; env CDIMGBTN_OFF). BLLR207 lesson 4: a magnifying-glass
+	 * picture, then «[clickdrop text] In your journal add this main stage to the third box …», «[button] Go to journal»,
+	 * «[close clickdrop]». The human makes the picture the button and reveals the text and the journal heading. The
+	 * converter's pre-pass ties the picture to the bundle (bundle._imageButton); this builds it — the text lines only.
+	 */
+	static #clickDropImageButton({ bundle, tpl, renderInline, renderImage }) {
+		const cfg = tpl?.image_button, pic = bundle?._imageButton;
+		if (!cfg || cfg.enabled === false || !pic || typeof renderImage !== "function") return null;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "CDIMGBTN_OFF"]) return null;
+		const unRed = (x) => String(x ?? "").replace(this.#redMarkerRe(), " ").replace(/\s+/g, " ").trim();
+		const textRe = new RegExp(cfg.text_tag_pattern, "i"), closeRe = new RegExp(cfg.close_tag_pattern, "i");
+		const jr = new RegExp(cfg.journal_label_pattern, "i");
+		const inline = renderInline ?? ((x) => Utils.EscapeHtml(x));
+		const body = [];
+		let closed = false, lastJournal = false;
+		for (const m0 of bundle.memberItems ?? []) {
+			const m = this.#peekMember(m0);
+			if (!m || closed) { if (m) return null; continue; }
+			lastJournal = false;
+			if (m.type === "black") { for (const l of String(m.text ?? "").split(/\n/).map(unRed).filter(Boolean)) body.push(Utils.FillTemplate(cfg.line, { text: inline(l) })); continue; }
+			if (m.type !== "tag") return null;
+			const said = unRed(m.text), after = unRed(m.blackAfter);
+			if (closeRe.test(said)) { if (after) return null; closed = true; continue; }
+			if (textRe.test(said)) { if (after) body.push(Utils.FillTemplate(cfg.line, { text: inline(after) })); continue; }
+			if (m.parse?.primary?.tag === "button" && jr.test(after)) { body.push(cfg.journal_form); lastJournal = true; continue; }
+			return null;
+		}
+		// no close tag: the writer ended the reveal with its journal button (BLLR206 lessons 4; image_button.journal_ends; env CDIMGBTNOPEN_OFF)
+		const je = cfg.journal_ends;
+		let after = "";
+		if (!closed && lastJournal && je && je.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[je.env || "CDIMGBTNOPEN_OFF"])) { closed = true; after = body.pop(); }   // the journal heading stands after the reveal, as the human places it
+		if (!closed || !body.length) return null;
+		const img = String(renderImage(pic) ?? "");
+		if (!/<img\b/.test(img)) return null;
+		const button = img.replace(/class="img-fluid"/g, cfg.image_class_attr).replace(/(<img\b(?![^>]*\bstyle=)[^>]*?)(\s*\/?>)/, "$1 " + cfg.image_style_attr + "$2");
+		return [button, cfg.content_open, ...body, cfg.content_close, ...(after ? [after] : [])].join("\n");
+	}
+
 	static #typingCarousel({ bundle, tpl, imgTpl, renderInline, run }) {
 		const cfg = tpl?.carousel_form;
 		if (!tpl || tpl.enabled === false || !cfg || cfg.enabled === false || !imgTpl) return null;
@@ -20116,7 +20752,11 @@ class InteractiveBuilder {
 		const cfg = tpl?.in_slideshow;
 		if (!cfg || cfg.enabled === false) return null;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "FLIPSLIDES_OFF"]) return null;
-		const head = (bundle?.memberItems ?? []).find((m) => m?.type === "tag");
+		const found = (bundle?.memberItems ?? []).find((m) => m?.type === "tag");
+		// the tag line is LOOKED AT, not read: a read marks the opening tag consumed and the members rule then declines the build
+		// over the prose after it (WJFUN106 lesson 0) — data in_slideshow.peek_head; env FLIPSLIDEHEAD_OFF
+		const ph = cfg.peek_head;
+		const head = ph && ph.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ph.env || "FLIPSLIDEHEAD_OFF"]) ? this.#peekMember(found) : found;
 		const said = String((head?.text ?? "") + " " + (head?.blackAfter ?? "")).replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ");
 		if (!new RegExp(cfg.request_pattern, "i").test(said)) return null;
 		let n = cfg.per_slide ?? 2;

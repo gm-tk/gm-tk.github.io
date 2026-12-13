@@ -3265,6 +3265,9 @@ class ContentConverter {
 		// wrongly captured, and tags the paired panel anchors. See #cdTilePrepass below.
 		// Data: interactive_builders.clickDrop.tile_grid   Env: CDTILES_OFF
 		const tileRowTiles = this.#cdTilePrepass(bodyItems, bundles, tpl, run, page);
+		// a picture typed just before a click-to-reveal that opens with its text (no button tag) is that request's button
+		// (interactive_builders.clickDrop.image_button; env CDIMGBTN_OFF)
+		ContentConverter.#cdImageButtonPrepass(bodyItems, bundles);
 
 		for (let i = 0; i < bodyItems.length; i++) {
 			const it = bodyItems[i];
@@ -4624,6 +4627,63 @@ class ContentConverter {
 			}
 
 			if (it._openBoxTag) continue;   // consumed by the sentence before it (embeds.open_box)
+			if (it._cdImageButton) continue;   // the picture is the button of the click-to-reveal after it (clickDrop.image_button)
+			// numbered statements, then «Answers:» and one «True» / «False» a statement, under a tag asking for true or false, are a
+			// true/false quiz with those answers (AGH1003 lesson 8; data interactive_builders.radioQuiz.answer_list; env TFANSLIST_OFF)
+			if (it.type === "black" || it.type === "tag") {
+				const _tf = ContentConverter.TrueFalseAnswerList(bodyItems, i);
+				if (_tf) {
+					rowFor("textRun");
+					const _rq = DataService.Data.EmitTemplates.interactive_builders.radioQuiz, _al = _rq.answer_list;
+					for (const _g of _tf.gathered ?? []) { _g._consumed = true; _g._openBoxTag = true; }
+					if (_tf.before.trim()) emit(...actDeBold(ListsAndRuns.renderBlackText(_tf.before, run, it.block?.links)));
+					emit(_rq.open, Utils.FillTemplate(_rq.headings, { t: _al.true_label ?? "True", f: _al.false_label ?? "False", d: _al.description_label ?? "Description" }));
+					for (const _s of _tf.rows) {
+						const _sp = ListsAndRuns.renderBlackText(_s.text, run, it.block?.links);
+						emit(Utils.FillTemplate(_rq.row, { answer: _s.answer, text: String(_sp[0] ?? "").replace(/^<p>/, "").replace(/<\/p>$/, "").trim() }));
+					}
+					emit(_rq.buttons, _rq.close);
+					if (_tf.consumed) {
+						_tf.consumed._openBoxTag = true;
+						// words after the answers line stay, but for the button wording the quiz's own Check button carries («Check your answers»)
+						const _rest = String(_tf.consumed.blackAfter ?? "").trim();
+						if (_rest && !new RegExp(_al.button_words_pattern ?? "^check\\s+(?:your\\s+)?answers?\\.?$", "i").test(_rest)) emit(...ListsAndRuns.renderBlackText(_rest, run, _tf.consumed.block?.links));
+					}
+					if (_tf.after.trim()) emit(...actDeBold(ListsAndRuns.renderBlackText(_tf.after, run, it.block?.links)));
+					markContent();
+					continue;
+				}
+			}
+			// a question followed at once by a request for a box to type the answer in («[box to type in]», «[box to type
+			// answer]», «[insert type answer with self mark at end]») is a self check: the question, its box, and the writer's
+			// «[correct]» answer under it when one follows (embeds.box_question; env BOXQSC_OFF)
+			const _bq = ContentConverter.BoxQuestionAfter(bodyItems, i);
+			if (_bq) {
+				rowFor("textRun");
+				const _bc = DataService.Data.EmitTemplates.embeds.box_question;
+				const _ls = String((it.type === "black" ? it.text : it.blackAfter) ?? "").split(/\n/);
+				let _li = _ls.length - 1;
+				while (_li > 0 && !_ls[_li].trim()) _li--;
+				let _tailLine = null;
+				if (_bq.tail) { _tailLine = _ls[_li]; _li--; while (_li > 0 && !_ls[_li].trim()) _li--; }
+				const _before = _ls.slice(0, _li).join("\n");
+				const _qText = _ls[_li].replace(new RegExp(_bc.number_pattern ?? "^\\s*\\d+[.)]\\s*"), "");
+				const _qp = ListsAndRuns.renderBlackText(_qText, run, it.block?.links);
+				if (_qp.length === 1 && /^<p>(?:(?!<p>)[\s\S])*<\/p>$/.test(_qp[0])) {
+					if (_before.trim()) emit(...actDeBold(ListsAndRuns.renderBlackText(_before, run, it.block?.links)));
+					emit(_bc.open, Utils.FillTemplate(_bc.row, { question: _qp[0].replace(/^<p>/, "").replace(/<\/p>$/, "").trim() }));
+					_bq.tag._openBoxTag = true;
+					if (_tailLine) emit(...ListsAndRuns.renderBlackText(_tailLine, run, it.block?.links));
+					for (const _g of _bq.gaps) { _g._openBoxTag = true; emit(...ListsAndRuns.renderBlackText(_g.text, run, _g.block?.links)); }
+					if (_bq.answer) {
+						_bq.answer._openBoxTag = true;
+						emit(_bc.answer_open, ...ListsAndRuns.renderBlackText(_bq.answer.blackAfter, run, _bq.answer.block?.links), _bc.answer_close);
+					}
+					emit(_bc.close);
+					markContent();
+					continue;
+				}
+			}
 			if (it.type === "black") {
 				rowFor("textRun");
 				// a sentence followed at once by an empty open-box tag («… one of your actions. [insert text box]») is a typing
@@ -4631,6 +4691,48 @@ class ContentConverter {
 				const _ob = ContentConverter.OpenBoxAfter(bodyItems, i);
 				if (_ob) {
 					const _cfg = DataService.Data.EmitTemplates.embeds.open_box;
+					// two or more such sentences in a row, only picture requests between them, are ONE self check: each sentence
+					// a question with its one-line box, the writer's drawn blank («____») dropped (WJFUN212 lesson 0.0, activity
+					// 1D: «As busy as a bee. ____ [typeable box]», «I have butterflies in my stomach. ____ [typeable box]» …).
+					// Data embeds.open_box.run_as_self_check; env OPENBOXRUN_OFF.
+					const _rc = _cfg.run_as_self_check;
+					if (_rc && _rc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_rc.env || "OPENBOXRUN_OFF"])) {
+						if (it._obRun === undefined) {
+							const _runIdx = [i];
+							let _k = bodyItems.indexOf(_ob) + 1;
+							for (;;) {
+								while (_k < bodyItems.length && ((bodyItems[_k]?.type === "black" && !String(bodyItems[_k].text ?? "").trim())
+									|| (_rc.between_types ?? ["assettodo"]).includes(bodyItems[_k]?.type))) _k++;
+								if (bodyItems[_k]?.type !== "black") break;
+								// a later sentence joins only when its item holds nothing else but picture links (between_line_pattern): a sentence of the writer's own between two
+								// boxes («This is your fastest action!», XTAS101 lesson 3) keeps each box its own typing paragraph
+								const _lines = String(bodyItems[_k].text ?? "").split(/\n/).filter((l) => l.trim());
+								const _picRe = new RegExp(_rc.between_line_pattern ?? "(?!)", "i");
+								if (!_lines.slice(0, -1).every((l) => _picRe.test(l))) break;
+								const _nb = ContentConverter.OpenBoxAfter(bodyItems, _k);
+								if (!_nb) break;
+								_runIdx.push(_k);
+								_k = bodyItems.indexOf(_nb) + 1;
+							}
+							const _on = _runIdx.length >= (_rc.min_items ?? 2);
+							_runIdx.forEach((x, n) => { bodyItems[x]._obRun = _on ? { first: n === 0, last: n === _runIdx.length - 1 } : null; });
+						}
+						const _r = it._obRun;
+						if (_r) {
+							const _blank = new RegExp(_rc.blank_pattern ?? "\\s*_{3,}\\s*", "g");
+							const _qs = ListsAndRuns.renderBlackText(String(it.text ?? "").replace(_blank, " ").replace(/[ \t]+(\*\*|__)?\s*$/gm, "$1"), run, it.block?.links);
+							const _ql = _qs[_qs.length - 1];
+							if (_qs.length >= 1 && /^<p>(?:(?!<p>)[\s\S])*<\/p>$/.test(_ql ?? "")) {
+								_ob._openBoxTag = true;
+								if (_qs.length > 1) emit(...actDeBold(_qs.slice(0, -1)));
+								if (_r.first) emit(_rc.open);
+								emit(Utils.FillTemplate(_rc.row, { question: _ql.replace(/^<p>/, "").replace(/<\/p>$/, "").replace(/\s+(<\/(?:b|strong|i|em)>)$/, "$1").trim() }));
+								if (_r.last) emit(_rc.close);
+								markContent();
+								continue;
+							}
+						}
+					}
 					const _ps = ListsAndRuns.renderBlackText(it.text, run, it.block?.links);
 					const _lp = _ps[_ps.length - 1];
 					if (_ps.length >= 1 && /^<p>(?:(?!<p>)[\s\S])*<\/p>$/.test(_lp ?? "")) {
@@ -4680,6 +4782,21 @@ class ContentConverter {
 					swLastIdx = i;
 					run.AddNote("info", "ContentConverter", `A red request for a stopwatch → the KB 04C stopWatch (${_sw.cls}) in an alertActivity box (stopwatch_build).`);
 				} else if (parse.class === "instruction") emit(this.#instrNote(it.text, run));   // #instrNote (AKONGALABEL_OFF)
+				else {
+					// A RED CHOICE AMONG BLACK CHOICES IS LESSON TEXT (body_region.red_choice_line; env REDCHOICE_OFF): «A) excited»,
+					// «B) nervous» in red, «C) angry» — the writer marked the right answer red; printed as a quiz in ordinary text the
+					// learner still needs the choice (HPFUN403)
+					const rc = DataService.Data.EmitTemplates.body_region?.red_choice_line;
+					if (rc && rc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[rc.env ?? "REDCHOICE_OFF"])) {
+						const choiceRe = new RegExp(rc.choice_pattern);
+						const own = String(it.text ?? "").trim();
+						const siblings = String(it.block?.text ?? "").split("\n").filter((l) => !/\[RED TEXT\]/.test(l) && choiceRe.test(l.replace(/\*\*/g, "").trim()));
+						if (choiceRe.test(own) && !/\[/.test(own) && siblings.length >= (rc.min_black_choices ?? 2)) {
+							emit(...actDeBold(ListsAndRuns.renderBlackText(own, run, it.block?.links)));
+							markContent();
+						}
+					}
+				}
 				if (it.blackAfter.trim()) { emit(...actDeBold(ListsAndRuns.renderBlackText(it.blackAfter, run, it.block?.links))); markContent(); }
 				continue;
 			}
@@ -10696,6 +10813,37 @@ class ContentConverter {
 	 *       repair — WITH pairing, which needs the number= it writes) ·
 	 *       CDTILEPAIR_OFF (the clickDropContent post-pass alone)
 	 */
+	static #cdImageButtonPrepass(bodyItems, bundles) {
+		const cfg = DataService.Data.EmitTemplates?.interactive_builders?.clickDrop?.image_button;
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env || "CDIMGBTN_OFF"])) return;
+		const red = /\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu;
+		const textRe = new RegExp(cfg.text_tag_pattern, "i"), btnRe = new RegExp(cfg.button_tag_pattern, "i");
+		const peek = (m) => (m && typeof m === "object" && Object.getOwnPropertySymbols(m).length ? m[Object.getOwnPropertySymbols(m)[0]] ?? m : m);
+		for (const b of bundles ?? []) {
+			if (b?.type !== "clickDrop" || (b.openerItems ?? []).length) continue;
+			const mem = (b.memberItems ?? []).map(peek);
+			const first = mem[0];
+			if (first?.type !== "tag" || !textRe.test(String(first.text ?? "").replace(red, " "))) continue;
+			if (mem.some((m) => m?.type === "tag" && btnRe.test(String(m.text ?? "").replace(red, " ")))) continue;   // it has a button of its own
+			// back over the writer's notes (tags with no element of their own) to the picture
+			const at = bodyItems.indexOf(first);   // the bundle's place among this page's items (its startIndex counts another list)
+			if (at < 1) continue;
+			for (let k = at - 1, n = 0; k >= 0 && n < (cfg.look_back ?? 3); k--, n++) {
+				const it = bodyItems[k];
+				if (it?.type === "black" && !String(it.text ?? "").trim()) { n--; continue; }
+				if (it?.type !== "tag") break;
+				const tag = it.parse?.primary?.tag;
+				if ((cfg.image_tags ?? ["image"]).includes(tag) && (it.parse?.tags ?? []).length === 1 && new RegExp(cfg.url_pattern, "i").test(String(it.blackAfter ?? ""))) {
+					if (it._cdImageButton || it._openBoxTag) break;
+					it._cdImageButton = true;
+					b._imageButton = it;
+					break;
+				}
+				if (tag) break;   // another element: no picture button
+			}
+		}
+	}
+
 	static #cdTilePrepass(bodyItems, bundles, tpl, run, page) {
 		const cfg = tpl.interactive_builders?.clickDrop?.tile_grid;
 		if (!cfg || cfg.enabled === false) return null;
@@ -12684,6 +12832,84 @@ class ContentConverter {
 	 *  callouts.text_box_display_alert, env TEXTBOXALERT_OFF). The alert built from it carries a marker; it takes the rows after
 	 *  its own, one column each, up to a heading ranked at or above the box's first heading, a row of several columns, or a
 	 *  nested row — the whole article, its sub-headings and pictures, sits in the box as published. */
+	/**
+	 * THE TEXT THAT POPS UP AFTER THE ACTIVITY (data body_region.popup_after_note; env POPUPAFTERNOTE_OFF). The writer asks in a
+	 * red note, in their own words, for the paragraphs above it to appear only once the activity is done («[Body] can text popup
+	 * after quiz is completed (e.g. show answer)», OSBY301, OSBY501). The human page puts those paragraphs behind a click-to-reveal
+	 * button. When the note (cue_pattern) closes a column whose only other content is plain paragraphs, the paragraphs go into the
+	 * KB click-drop (template) and the request, now carried out, leaves the page.
+	 */
+	static #popupAfterNote(html, run) {
+		const cfg = DataService.Data.EmitTemplates.body_region?.popup_after_note;
+		if (!cfg || cfg.enabled === false || !html) return html;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "POPUPAFTERNOTE_OFF"]) return html;
+		const cue = new RegExp(cfg.cue_pattern, "i");
+		const re = /(<div class="col-[^"]*">\s*)((?:<p>(?:(?!<\/?p\b|<\/?div\b)[\s\S])*<\/p>\s*)+)(<p class="cv2-note"[^>]*>((?:(?!<\/?p\b|<\/?div\b)[\s\S])*)<\/p>)(\s*<\/div>)/g;
+		let n = 0;
+		const moves = [];
+		let out = html.replace(re, (all, open, paras, note, noteText, close, at) => {
+			if (!cue.test(noteText.replace(/<[^>]+>/g, " "))) return all;
+			const ps = paras.match(/<p>(?:(?!<\/?p\b|<\/?div\b)[\s\S])*<\/p>/g) ?? [];
+			if (ps.length < (cfg.min_paragraphs ?? 1) || ps.length > (cfg.max_paragraphs ?? 8)) return all;
+			n++;
+			const built = Utils.FillTemplate(cfg.template, { label: cfg.label, content: ps.join("\n") });
+			// INTO THE ACTIVITY (into_activity): the column is the only one of its row and the row right after an activity box — the
+			// human sets the button inside that box, under the activity; the emptied row leaves the page
+			const into = cfg.into_activity ? this.#popupActivityEnd(html, at) : -1;
+			if (into >= 0) { moves.push({ built, note }); return all; }
+			return open + built + close;
+		});
+		if (moves.length) {
+			for (const mv of moves) {
+				const noteAt = out.indexOf(mv.note);
+				const colAt = noteAt < 0 ? -1 : out.lastIndexOf('<div class="col-', noteAt);
+				const into = colAt < 0 ? -1 : this.#popupActivityEnd(out, colAt);
+				const rowStart = colAt < 0 ? -1 : out.lastIndexOf('<div class="row">', colAt);
+				const end = rowStart < 0 ? -1 : this.#popupRowEnd(out, rowStart);
+				if (into < 0 || end < 0) continue;
+				out = out.slice(0, into) + mv.built + "\n" + out.slice(into, rowStart) + out.slice(end);
+			}
+		}
+		if (n && run && typeof run.AddNote === "function") run.AddNote("info", "ContentConverter", `${n} paragraph run${n > 1 ? "s" : ""} the writer asked to pop up after the activity put behind a click-drop button (body_region.popup_after_note)`);
+		return out;
+	}
+
+	/** the position, inside the activity box that ends just before the row holding `at`, of its last column's close — or -1 */
+	static #popupActivityEnd(html, at) {
+		const rowStart = html.lastIndexOf('<div class="row">', at);
+		if (rowStart < 0 || !/^<div class="row">\s*$/.test(html.slice(rowStart, at))) return -1;
+		// the text before the row must end with the activity box's five closes: col, row, box, col, row
+		const before = html.slice(0, rowStart);
+		const tail = /(?:<\/div>\s*){5}$/.exec(before);
+		if (!tail) return -1;
+		const boxOpen = before.lastIndexOf('<div class="activity');
+		if (boxOpen < 0) return -1;
+		// walk the box: it must close at the third of the five closes
+		const tok = /<div\b[^>]*>|<\/div>/g;
+		tok.lastIndex = boxOpen;
+		let depth = 0, m, closeAt = -1;
+		while ((m = tok.exec(before)) !== null) {
+			depth += m[0][1] === "/" ? -1 : 1;
+			if (depth === 0) { closeAt = m.index; break; }
+		}
+		if (closeAt < 0) return -1;
+		const closes = [...before.slice(tail.index).matchAll(/<\/div>/g)].map((x) => tail.index + x.index);
+		if (closes[2] !== closeAt) return -1;
+		return closes[0];
+	}
+
+	/** the end of the row that opens at `rowStart` (just past its own </div>), or -1 */
+	static #popupRowEnd(html, rowStart) {
+		const tok = /<div\b[^>]*>|<\/div>/g;
+		tok.lastIndex = rowStart;
+		let depth = 0, m;
+		while ((m = tok.exec(html)) !== null) {
+			depth += m[0][1] === "/" ? -1 : 1;
+			if (depth === 0) return tok.lastIndex;
+		}
+		return -1;
+	}
+
 	static #textBoxRun(html, run) {
 		const MARK = "<!--pf-textbox-run-->";
 		if (!html || !html.includes(MARK)) return html;
@@ -12742,6 +12968,7 @@ class ContentConverter {
 	}
 
 	static #summaryHeadingAlert(html, run) {
+		html = this.#popupAfterNote(html, run);   // POPUPAFTERNOTE_OFF
 		html = this.#textBoxRun(html, run);   // TEXTBOXALERT_OFF: the marker is only written while the rule is on
 		html = this.#emptyCalloutHeadingBox(html, run);   // runs first, so #summaryHeadingAlert never re-boxes a heading it took
 		const cfg = DataService.Data.EmitTemplates.body_region?.summary_heading_alert;
@@ -14904,6 +15131,120 @@ class ContentConverter {
 		return name
 			? Utils.FillTemplate(c.named_template ?? "{note} — {name}: {url}", { note: text.trim(), name, url })
 			: Utils.FillTemplate(c.template ?? "{note} — {url}", { note: text.trim(), url });
+	}
+
+	/** Numbered statements then «Answers:» and a numbered «True» / «False» for each, in the black item at items[i], under a tag that
+	 *  asks for true or false (interactive_builders.radioQuiz.answer_list; env TFANSLIST_OFF): { before, rows: [{ text, answer }],
+	 *  after } — or null. */
+	static TrueFalseAnswerList(items, i) {
+		const cfg = DataService.Data.EmitTemplates?.interactive_builders?.radioQuiz?.answer_list;
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env || "TFANSLIST_OFF"])) return null;
+		const it = items?.[i];
+		const red = /\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu;
+		let src = null;
+		const gathered = [];
+		if (it?._consumed) return null;   // already read with the body tag before it
+		if (it?.type === "black") src = String(it.text ?? "");
+		const _trOff = typeof process !== "undefined" && process.env && process.env[cfg.trailing_env || "TFTRAILING_OFF"];
+		if (it?.type === "black") { /* read below */ }
+		else if (!_trOff && it?.type === "tag" && cfg.body_tags && (cfg.body_tags).includes(it.parse?.primary?.tag) && (it.parse?.tags ?? []).length === 1) {
+			// a body tag gathers the black lines after it (MediaBuilder.gatherFollowing): read them as one block
+			src = String(it.blackAfter ?? "");
+			for (let j = i + 1; j < items.length && items[j]?.type === "black" && items[j].consumedBy === undefined && !items[j]._consumed; j++) { src += "\n" + String(items[j].text ?? ""); gathered.push(items[j]); }
+			if (!gathered.length) return null;
+		}
+		if (src === null) return null;
+		const lines = src.split(/\n/);
+		const numRe = new RegExp(cfg.number_pattern ?? "^\\s*(\\d+)[.)]\\s+(.*\\S)\\s*$");
+		const headRe = new RegExp(cfg.answers_head_pattern ?? "^\\s*answers?\\s*:?\\s*$", "i");
+		const tfRe = new RegExp(cfg.answer_pattern ?? "^(true|false|t|f)\\.?$", "i");
+		let h = lines.findIndex((l) => headRe.test(l.replace(red, "")));
+		// or the answers on one line of their own after the block: «Answers: T, F, T, F, T» (PES1005 lesson 8; inline_pattern)
+		let inline = null;
+		if (h < 0 && cfg.inline_pattern) {
+			let k = i + 1;
+			while (items[k]?.type === "black" && !String(items[k].text ?? "").trim()) k++;
+			const nx = items[k];
+			const m = String((nx?.type === "black" || nx?.type === "tag" || nx?.type === "note") ? (nx.text ?? "") : "").replace(red, " ").replace(/\s+/g, " ").trim().match(new RegExp(cfg.inline_pattern, "i"));
+			if (m) { inline = { item: nx, answers: m[1].split(/\s*[,;\/]\s*|\s+/).filter(Boolean) }; h = lines.length; }
+		}
+		// or each statement's answer at its own end, after a tab or a wide space: «1. … describes a family relationship.	F»
+		// (JPN1004 lesson 1; trailing_pattern)
+		let trailing = null;
+		if (h < 0 && !_trOff && cfg.trailing_pattern) { trailing = new RegExp(cfg.trailing_pattern); h = lines.length; }
+		if (h < 1) return null;
+		// the statements: the numbered run that ends right above «Answers:» (or the block's end)
+		let s = h - 1;
+		while (s >= 0 && !lines[s].trim()) s--;
+		const st = [];
+		for (let x = s; x >= 0; x--) { if (!lines[x].trim()) continue; const m = lines[x].match(numRe); if (!m) break; st.unshift({ n: +m[1], text: m[2], at: x }); }
+		if (st.length < (cfg.min_rows ?? 3) || st.some((q, k) => q.n !== k + 1)) return null;
+		// the answers: one numbered True / False a statement, straight after the head (or the one line's, in order)
+		const an = [];
+		let e = h + 1;
+		if (trailing) {
+			for (const q of st) { const m = q.text.match(trailing); if (!m) return null; q.text = m[1]; an.push(/^t/i.test(m[2]) ? "true" : "false"); }
+		}
+		if (inline) { if (inline.answers.length !== st.length || !inline.answers.every((x) => tfRe.test(x))) return null; for (const x of inline.answers) an.push(/^t/i.test(x) ? "true" : "false"); }
+		for (; !inline && !trailing && e < lines.length && an.length < st.length; e++) { if (!lines[e].trim()) continue; const m = lines[e].replace(red, "").match(numRe); if (!m || +m[1] !== an.length + 1 || !tfRe.test(m[2].trim())) return null; an.push(/^t/i.test(m[2].trim()) ? "true" : "false"); }
+		if (an.length !== st.length) return null;
+		// the request: the nearest tags before the item, or the line above the statements, ask for true or false
+		const askRe = new RegExp(cfg.request_pattern ?? "\\btrue\\s*(?:or|of|and|\\/)\\s*false\\b", "i");
+		let asked = lines.slice(0, st[0].at).some((l) => askRe.test(l.replace(red, " ")));
+		for (let x = i - 1, n = 0; !asked && x >= 0 && n < (cfg.request_window ?? 3); x--) {
+			if (items[x]?.type === "black" && !String(items[x].text ?? "").trim()) continue;
+			n++;
+			asked = askRe.test(String(items[x]?.text ?? "").replace(red, " ") + " " + String(items[x]?.blackAfter ?? ""));
+		}
+		if (!asked) return null;
+		return { before: lines.slice(0, st[0].at).join("\n"), rows: st.map((q, k) => ({ text: q.text, answer: an[k] })), after: inline || trailing ? "" : lines.slice(e).join("\n"), consumed: inline ? inline.item : null, gathered };
+	}
+
+	/** A box-to-type-the-answer request right after a question at items[i] (embeds.box_question; env BOXQSC_OFF):
+	 *  { tag, answer, gaps } — the request, the writer's «[correct]» answer after it (or null), and the one short line before
+	 *  or after the request ([] or one item) — or null. A [body] tag's words count as the question too. */
+	static BoxQuestionAfter(items, i) {
+		const cfg = DataService.Data.EmitTemplates?.embeds?.box_question;
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env || "BOXQSC_OFF"])) return null;
+		const it = items?.[i];
+		const src = it?.type === "black" ? it.text : (it?.type === "tag" && it.parse?.primary?.tag === "body" ? it.blackAfter : null);
+		if (!String(src ?? "").trim()) return null;
+		const red = /\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu;
+		const lines = String(src).split(/\n/).filter((l) => l.trim());
+		const wc = (l) => String(l ?? "").replace(/[*_]/g, "").trim().split(/\s+/).filter(Boolean).length;
+		// a numbered question with one short line of its own after it in the same block («1. I thought I heard …» then «Show
+		// **suspense**», ENGS404 question 1): the numbered line is the question, the short line stays inside the self check
+		const tail = lines.length >= 2 && wc(lines[lines.length - 1]) <= (cfg.gap_max_words ?? 8)
+			&& new RegExp(cfg.number_pattern ?? "^\\s*\\d+[.)]\\s*").test(lines[lines.length - 2])
+			&& !new RegExp(cfg.number_pattern ?? "^\\s*\\d+[.)]\\s*").test(lines[lines.length - 1]);
+		if (tail) lines.pop();
+		const words = String(lines[lines.length - 1] ?? "").replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/[*_]/g, "").trim().split(/\s+/).filter(Boolean);
+		if (words.length < (cfg.min_words ?? 3) || words.length > (cfg.max_words ?? 40)) return null;
+		// a question: a numbered line or one that asks (question_pattern) — an instruction («Talk with your education tutor …
+		// and note some ideas in the self-reflection box below», CEDT501) is not one
+		if (cfg.question_pattern && !new RegExp(cfg.question_pattern).test(String(lines[lines.length - 1]).replace(red, ""))) return null;
+		const skip = (x) => { while (items[x]?.type === "black" && !String(items[x].text ?? "").trim()) x++; return x; };
+		const short = (x) => { const g = items[x]?.type === "black" ? String(items[x].text ?? "").split(/\n/).filter((l) => l.trim()) : []; return g.length === 1 && g[0].replace(/[*_]/g, "").trim().split(/\s+/).length <= (cfg.gap_max_words ?? 8); };
+		const gaps = [];
+		let k = skip(i + 1);
+		// one short line between the question and the request («Show **suspense**», ENGS404 question 1) stays inside the self check
+		if (short(k) && items[skip(k + 1)]?.type === "tag") { const k2 = skip(k + 1); const tt = String(items[k2].text ?? "").replace(red, "").replace(/\s+/g, " ").trim(); if (new RegExp(cfg.tag_pattern, "i").test(tt)) { gaps.push(items[k]); k = k2; } }
+		const nx = items[k];
+		if (nx?.type !== "tag" || nx._openBoxTag || String(nx.blackAfter ?? "").trim()) return null;
+		const tagText = String(nx.text ?? "").replace(red, "").replace(/\s+/g, " ").trim();
+		if (!new RegExp(cfg.tag_pattern, "i").test(tagText)) return null;
+		// a box the teacher marks or a recording may answer (an MTK quiz, «[allow students to do voice recording]», SCFUN09) is
+		// the quiz's: the human builds the quiz button, not a self check (context_decline_pattern, the nearest tags either side)
+		if (cfg.context_decline_pattern) {
+			const dre = new RegExp(cfg.context_decline_pattern, "i");
+			const tagTxt = (x) => (x?.type === "tag" ? String(x.text ?? "").replace(red, " ") : "");
+			for (let x = i - 1, n = 0; x >= 0 && n < (cfg.context_window ?? 3); x--) { if (items[x]?.type === "black" && !String(items[x].text ?? "").trim()) continue; n++; if (dre.test(tagTxt(items[x]))) return null; }
+			if (dre.test(tagTxt(items[skip(k + 1)]))) return null;
+		}
+		let m = skip(k + 1);
+		const isAns = (x) => x?.type === "tag" && (cfg.answer_tags ?? ["correct", "answer"]).includes(x.parse?.primary?.tag) && String(x.blackAfter ?? "").trim();
+		if (!isAns(items[m]) && !gaps.length && short(m) && isAns(items[skip(m + 1)])) { gaps.push(items[m]); m = skip(m + 1); }
+		return { tag: nx, answer: isAns(items[m]) ? items[m] : null, gaps, tail };
 	}
 
 	/** The empty open-box tag right after a black sentence at items[i] (embeds.open_box; env TYPEOPENBOX_OFF), or null. */

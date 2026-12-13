@@ -43,6 +43,18 @@
 				"env": "COLOURBOX_OFF"
 			},
 			{
+				"_doc": "«[END SUMMARY]» CLOSES THE ALERT THAT HOLDS A LESSON SUMMARY. The maths writers open the lesson summary with «[Alert]», then «[H3] Lesson summary», the summary sentences, «[Hint button] Need help?» with its answer, a picture and «[Speech bubble] …», and close it with «[End summary]» (MXDI210 lessons 1, 2 and 3; MXDI211 lessons 2, 4 and 5; MXEX105). The human builds one alert box holding all of it, the hint and the speech bubble included. «[End summary]» resolved to no tag, so the alert had no close and PageForge built no box: the summary stood loose and the hint and bubble after it. Read as «[end alert]». Env ENDSUMALERT_OFF.",
+				"tag": "end alert",
+				"aliases": ["end summary", "end of summary", "summary ends here", "end lesson summary"],
+				"env": "ENDSUMALERT_OFF"
+			},
+			{
+				"_doc": "«[SLIDESHOW ENDS]» CLOSES THE SLIDESHOW. BLL251 lesson 2 types «[slideshow]», four «[image N] <picture address>» lines and «[slideshow ends]»; the human builds the four pictures as a slideshow. The closer resolved to no tag, so the slideshow read an unknown member and went to the hand-off page. These spellings of the slideshow\u2019s end (each typed once in the finished modules) join the container closers.",
+				"tag": "end other",
+				"aliases": ["slideshow ends", "slideshow ends here", "slide show ends", "slide show end", "carousel end here"],
+				"env": "SLIDESHOWEND_OFF"
+			},
+			{
 				"_doc": "Writers' spellings of existing widget tags that the alias lists lack — red brackets that would otherwise resolve to NO tag — merged into the alias map by TagNormaliser's constructor unless SPELLALIAS_OFF is set (a toggled group, so it can be switched off as a unit; the extension rule above is unchanged for untoggled additions). `[type and check]` (MXEO201, MXEX302, MXFL203, MXFUN01–03, SSCI205 — the gold builds typing quizzes there); `[click drops]` / `[clickdrops]`; `[radioquiz]`; `[carrousel]`. `[checkboxes]` is NOT here: the gold builds multiChoiceQuiz or selectionBox for it, no single target.",
 				"tag": "typing quiz",
 				"aliases": ["type and check"],

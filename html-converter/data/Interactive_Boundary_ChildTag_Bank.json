@@ -355,7 +355,7 @@
 			},
 			"noted_content_title_ends_at_body": {
 				"_doc": "A POP-UP WHOSE CONTENT IS ONLY A NOTE ENDS AT THE NEXT [BODY]. ENGI103 lesson 2 types «[modal] [button] *The Boys in Waka Ama* (video from previous lesson)» — the button's words, then a red note naming content the writer did not type — and then «[body] This story shows how proud the boys are …», the lesson going on. The pop-up took the paragraph as its content; the human page holds the video in the pop-up and the paragraph after it as page text. When the widget's opener line carries black words followed by a red note (note_pattern) and nothing has been captured since, a following [body] tag is the writer resuming the page. A pop-up whose opener carries no such note keeps its [body] as content (SMFUN01's «[Modal 1] … [Body] …»). Env NOTEDTITLEBODY_OFF.",
-				"enabled": false,
+				"enabled": true,
 				"env": "NOTEDTITLEBODY_OFF",
 				"types": [
 					"modal"
@@ -702,6 +702,18 @@
 				"rotateBanner"
 			],
 			"slideshow_heading_internal_note": "(As in OSAI501-04.) A carousel/slideshow's slide TITLES are [H#] headings INSIDE the widget ([Slide N] then [H5] 'Data ingestion'). The bank flags carousel heading_is_terminator:true, so the FIRST slide [H5] would terminate capture → the carousel would build nothing ('RED FLAG: Un-built [carousel] marker — no content captured') and every slide would leak as an orphan [slide n] sub-tag. For these slideshow types InteractiveScanner forces headingTerminates=false so slide titles are captured; lone_heading_section_break still bounds a REAL post-carousel section heading (a CLUSTER of slide titles never trips lone_heading). env CARSLIDE_OFF lets the heading terminate.",
+			"accordion_body_before_widget": {
+				"_doc": "A [BODY] AFTER NUMBERED ACCORDION PANELS THAT LEADS INTO ANOTHER WIDGET ENDS THE ACCORDION. BLL246 lesson 2 types «[Accordion 1] Example 1», «[accordion 2] Example 2», «[accordion 3] Example 3», each panel a sentence in black, then «[body] Find the compound sentences in the short text below …» and a «[word select]» activity. The human ends the accordion before the [body] line; PageForge took the line and the word select into the accordion, so the whole accordion went to the hand-off page and its words were missing from the lesson. Where at least min_markers panel markers (marker_tags) are captured, no captured member is a [body], and the next line opens a widget that is not another panel, the [body] line ends the accordion.",
+				"enabled": true,
+				"env": "ACCBODYWIDGET_OFF",
+				"types": [
+					"accordion"
+				],
+				"marker_tags": [
+					"accordion"
+				],
+				"min_markers": 2
+			},
 			"slideshow_marker_heading_break": {
 				"_doc": "A SECTION HEADING AFTER A NUMBERED SLIDESHOW ENDS IT, EVEN WHEN ANOTHER HEADING FOLLOWS LATER. «[carousel]», «[slide 1]» … «[slide 6]», each an [image] and a [body], then «[H3] Looking after your devices» and a table, and further down «[H3] Looking after your online accounts»: the lone-heading test kept the first heading inside the slideshow because a second heading of its level lay ahead, so the slideshow swallowed the next section and its table and was left unbuilt. In a slideshow the writer numbers with two or more slide markers, a heading of a listed level that does not follow a slide marker and is followed by ordinary section content ends the slideshow; a slide's own title (right after its marker) stays inside.",
 				"enabled": true,
