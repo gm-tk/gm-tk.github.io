@@ -340,6 +340,34 @@
 				"button_pattern": "button|journal|dropbox",
 				"lookahead": 30
 			},
+			"video_slides_text_ends": {
+				"_doc": "THE LEARNER'S TEXT AFTER A RUN OF VIDEOS ENDS A VIDEO SLIDESHOW. CEDR101 lesson 6 types «[Carousel of videos]» then five «[Video] <YouTube address>» lines, then the learner's own words «If you would like to try some more warm-ups with these coaches, you can find them here:», a link, a question and a journal button. The capture ran on through all of it, the video walk met words where it wants a video and gave up, and the slideshow went to the hand-off page; the human page builds the five videos as a slideshow with the words after it. When every member captured so far is a video tag carrying a video address (url_pattern) or an empty line, there are at least min_videos, and the next item is a black line of words, the walk ends before it (an owned activity box stays open for it). Env VIDTAILTEXT_OFF.",
+				"enabled": true,
+				"env": "VIDTAILTEXT_OFF",
+				"types": [
+					"carousel"
+				],
+				"video_tags": [
+					"video"
+				],
+				"min_videos": 2,
+				"url_pattern": "youtu\\.?be|youtube\\.com|vimeo\\.com"
+			},
+			"noted_content_title_ends_at_body": {
+				"_doc": "A POP-UP WHOSE CONTENT IS ONLY A NOTE ENDS AT THE NEXT [BODY]. ENGI103 lesson 2 types «[modal] [button] *The Boys in Waka Ama* (video from previous lesson)» — the button's words, then a red note naming content the writer did not type — and then «[body] This story shows how proud the boys are …», the lesson going on. The pop-up took the paragraph as its content; the human page holds the video in the pop-up and the paragraph after it as page text. When the widget's opener line carries black words followed by a red note (note_pattern) and nothing has been captured since, a following [body] tag is the writer resuming the page. A pop-up whose opener carries no such note keeps its [body] as content (SMFUN01's «[Modal 1] … [Body] …»). Env NOTEDTITLEBODY_OFF.",
+				"enabled": false,
+				"env": "NOTEDTITLEBODY_OFF",
+				"types": [
+					"modal"
+				],
+				"note_pattern": "^\\s*\\(?[^()]*\\b(?:video|clip|image|picture|audio|recording|link|from|previous|lesson|insert|use|same)\\b[^()]*\\)?\\s*$"
+			},
+			"panel_label_opener_with_link": {
+				"_doc": "A SOURCE WIDGET THAT CARRIES ITS OWN ADDRESS HAS NO PANEL LABEL AFTER IT. ANZH404 lesson 3 types two click-to-reveal sources — «[Primary source: click drop] <address> …», «[Secondary source: click drop] Insert page 9 of this text only: <address>» — then the section «[H3] The Kauhanganui parliament», its [Body] text, and a third source. The lone-heading rule ends a widget at such a heading, but its panel-label exclusion took the heading for the label of the source before it (the nearest captured member was a same-type opener), so the set swallowed the heading and the text; the human page keeps them between the sources. The exclusion is meant for a numbered panel's EMPTY opener («[clickdrop N text]»); an opener whose own line carries an address (url_pattern) is a complete widget, so a heading after it is not its label. Env PANELLABELLINK_OFF.",
+				"enabled": true,
+				"env": "PANELLABELLINK_OFF",
+				"url_pattern": "https?://|www\\."
+			},
 			"template_prompt_terminates": {
 				"enabled": true,
 				"env": "PROMPTFENCE_OFF",
@@ -469,6 +497,13 @@
 			"_trailing_media_note": "TRAILING MEDIA: a tag listed here, when it is the LAST member of an interactive block, is trimmed back out of the block so it renders as its OWN standalone element. Writers often place an explainer [video] AFTER a widget's content (e.g. OSBY301's video after the last accordion panel); the boundary scan swallows it, but the human renders it separately. Add/remove tags here to tune. (image is deliberately NOT listed: an image at the end of a block is usually the last panel's own image, not a separate element.)",
 			"same_activity_note": "When a NEW interactive tag appears while a bundle that belongs to an [Activity N] is open — and no new [Activity] wrapper has appeared — the human developers build it as part of the SAME activity block (as in BLL155 1A: carousel + [self check] = one activity). The engine therefore absorbs it into the open bundle as an additional widget type instead of splitting (extraTypes on the bundle/manifest). Openerless INLINE bundles still split.",
 			"same_activity_display_terminates": true,
+			"task_follower_terminates": {
+				"_doc": "A task the writer types straight after a self-contained quiz, inside the same activity, is its own activity on the human page: BLLR206 Activity 4A types «[multichoice + autocheck]», the question and its three choices, then «[typing self check] Write one detail …» with its possible answers; the human builds 4A as the multiple-choice quiz alone and 4B as the self check. Absorbed as a second widget of the open request, the quiz builder declined the pair and both went to the hand-off page as one placeholder. A follower of follower_types after a request of open_types closes that request, and the follower opens its own. Env TASKFOLLOWSPLIT_OFF.",
+				"enabled": true,
+				"env": "TASKFOLLOWSPLIT_OFF",
+				"open_types": ["multiChoiceQuiz"],
+				"follower_types": ["typing", "selfCheck"]
+			},
 			"display_terminator_types": [
 				"speechBubble",
 				"flipCard",
@@ -755,6 +790,12 @@
 				"list_line_pattern": "^\\s*[•●▪‣◦☐❑□]\\s*\\S"
 			},
 			"widget_table_terminates": {
+				"persona_headers": {
+					"_doc": "A PERSONA'S OWN TABLE IS NOT THE WIDGET BEFORE IT. PWY1006 lesson 2.1 types a drag and drop's table and straight after it the persona's one-cell table «[Persona box] / [Please put these images in circles …] / [The first circle] …»; the drag and drop took it as its second table, so the persona was lost in the drag and drop's hand-off box. «[Persona box]» reads as a sub-tag, not a widget opener, so this rule did not see a new widget. A one-cell table whose first red span matches one of the persona builder's own header_patterns (Emit_Templates interactive_builders.pathwaysPersona.header_patterns) opens a pathwaysPersona. Env PERSONATBLEND_OFF.",
+					"enabled": true,
+					"env": "PERSONATBLEND_OFF",
+					"widget_type": "pathwaysPersona"
+				},
 				"_doc": "A table holding one non-empty cell that opens with a widget tag is that widget: the capture before it ends there, so the next activity is not swallowed into the previous hand-off box. Fenced on captured content.",
 				"enabled": true,
 				"env": "WIDGETTBL_OFF"

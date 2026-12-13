@@ -471,6 +471,10 @@ class TagNormaliser {
 			&& !/[\[\]]/.test(s) && (btw.words ?? []).includes(s.trim().toLowerCase())) s = "[" + s.trim() + "]";
 		const nbf = this.#lexicon?._meta?.nested_bracket_flatten;
 		if (nbf && nbf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[nbf.env || "NESTBRACKET_OFF"])) {
+			// the outer bracket left open at the end («[Drag and drop [autocheck]»): closed first (nested_bracket_flatten.unclosed_outer)
+			const uo = nbf.unclosed_outer;
+			if (uo && uo.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[uo.env || "TAGOPENCLOSE_OFF"])
+				&& (s.match(/\[/g) || []).length === (s.match(/\]/g) || []).length + 1 && /\[[^\[\]]*\[[^\[\]]*\]\s*$/.test(s)) s = s.trimEnd() + "]";
 			for (let k = 0; k < 4 && /\[[^\[\]]*\[[^\[\]]*\][^\[\]]*\]/.test(s); k++)
 				s = s.replace(/\[([^\[\]]*)\[([^\[\]]*)\]([^\[\]]*)\]/g, (m0, a, b, c) => {
 					const outer = `${a} ${c}`.replace(/\s+/g, " ").trim();
@@ -500,7 +504,11 @@ class TagNormaliser {
 			// capture numbering BEFORE it gets stripped (activity/lesson ids)
 			for (const n of frag.matchAll(/#?(\d+(?:\.\d+)*[a-z]?)\b/g)) numbers.push(n[1]);
 
-			const resolved = this.#resolveFragment(frag);
+			let resolved = this.#resolveFragment(frag);
+			// another course's activity named in the bracket («[Current JPO201 Module 3 Activity 7D]») opens no box (activity_course_reference)
+			const acr = this.#lexicon?._meta?.activity_course_reference;
+			if (acr && acr.enabled !== false && acr.pattern && !(typeof process !== "undefined" && process.env && process.env[acr.env || "TAGCOURSEREF_OFF"])
+				&& resolved.some((t) => t.tag === "activity") && new RegExp(acr.pattern, "i").test(Utils.Fold(frag))) resolved = resolved.filter((t) => t.tag !== "activity");
 			if (!resolved.length) {
 				// unmatched fragment: its folded, de-numbered text is a
 				// "remainder" — often an embedded title (kept downstream)

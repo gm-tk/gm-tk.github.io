@@ -3635,6 +3635,11 @@ class ContentConverter {
 						&& this.#pageLessonNumber != null
 						// dropDown + typing join the box behind their own list (the gold usually boxes them); env SABOX367_OFF
 						&& ((saCfg.types ?? []).includes(bundle.type)
+							// the writer typed the activity on the widget's own line (standalone_widget_box.own_line_activity; env OWNLINEACT_OFF)
+							|| (saCfg.own_line_activity && saCfg.own_line_activity.enabled !== false
+								&& !(typeof process !== "undefined" && process.env && process.env[saCfg.own_line_activity.env || "OWNLINEACT_OFF"])
+								&& it.type === "tag" && (it.parse?.tags ?? []).some((t) => t.tag === "activity" && t.directive === "CONTAINER_OPEN"
+									&& new RegExp(saCfg.own_line_activity.word_pattern ?? "\\bactivit", "i").test(String(t.fragment ?? t.raw ?? ""))))
 							|| (!(typeof process !== "undefined" && process.env && process.env[saCfg.box_types_env || "SABOX367_OFF"])
 								&& (saCfg.box_types ?? []).includes(bundle.type)
 								// the KB c43 upload box is a dropDown-typed bundle (the lexicon's `dropbox` alias) and
@@ -4618,8 +4623,24 @@ class ContentConverter {
 				continue;
 			}
 
+			if (it._openBoxTag) continue;   // consumed by the sentence before it (embeds.open_box)
 			if (it.type === "black") {
 				rowFor("textRun");
+				// a sentence followed at once by an empty open-box tag («… one of your actions. [insert text box]») is a typing
+				// paragraph with an open box (embeds.open_box; env TYPEOPENBOX_OFF)
+				const _ob = ContentConverter.OpenBoxAfter(bodyItems, i);
+				if (_ob) {
+					const _cfg = DataService.Data.EmitTemplates.embeds.open_box;
+					const _ps = ListsAndRuns.renderBlackText(it.text, run, it.block?.links);
+					const _lp = _ps[_ps.length - 1];
+					if (_ps.length >= 1 && /^<p>(?:(?!<p>)[\s\S])*<\/p>$/.test(_lp ?? "")) {
+						_ob._openBoxTag = true;
+						if (_ps.length > 1) emit(...actDeBold(_ps.slice(0, -1)));
+						emit(_cfg.open, _lp.replace(/<\/p>$/, " " + _cfg.input + "</p>"), _cfg.close);
+						markContent();
+						continue;
+					}
+				}
 				emit(...actDeBold(ListsAndRuns.renderBlackText(it.text, run, it.block?.links)));
 				markContent();
 				continue;
@@ -14883,6 +14904,23 @@ class ContentConverter {
 		return name
 			? Utils.FillTemplate(c.named_template ?? "{note} — {name}: {url}", { note: text.trim(), name, url })
 			: Utils.FillTemplate(c.template ?? "{note} — {url}", { note: text.trim(), url });
+	}
+
+	/** The empty open-box tag right after a black sentence at items[i] (embeds.open_box; env TYPEOPENBOX_OFF), or null. */
+	static OpenBoxAfter(items, i) {
+		const cfg = DataService.Data.EmitTemplates?.embeds?.open_box;
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env || "TYPEOPENBOX_OFF"])) return null;
+		const it = items?.[i];
+		if (it?.type !== "black") return null;
+		const lines = String(it.text ?? "").split(/\n/).filter((l) => l.trim());   // the sentence the box ends is the item's last line
+		const words = String(lines[lines.length - 1] ?? "").replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/[*_]/g, "").trim().split(/\s+/).filter(Boolean);
+		if (words.length < 2 || words.length > (cfg.max_words ?? 30)) return null;
+		let k = i + 1;
+		while (items[k]?.type === "black" && !String(items[k].text ?? "").trim()) k++;   // an empty line the writer's spacing left
+		const nx = items[k];
+		if (nx?.type !== "tag" || String(nx.blackAfter ?? "").trim()) return null;
+		const tagText = String(nx.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").replace(/\s+/g, " ").trim();
+		return new RegExp(cfg.tag_pattern, "i").test(tagText) ? nx : null;
 	}
 
 	static #elementCore(it, bodyItems, i, stack, run) {

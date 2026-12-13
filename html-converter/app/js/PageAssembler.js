@@ -381,6 +381,100 @@ class PageAssembler {
 	}
 
 	/**
+	 * A NOTE TO THE DEVELOPER ASKING FOR A BOX TO TYPE IN UNDER EACH QUESTION. «[Activity] [Dev short answer boxes to write in please
+	 * for each question]», then a heading, a lead sentence and the numbered questions: the human keeps the heading and the lead in the
+	 * activity box and builds the questions as a self check. The note is a developer's instruction, so nothing opened a widget; a
+	 * self-check marker is put in front of the first numbered question («1. …») that follows before the activity ends.
+	 * Data Tag_Lexicon _meta.box_per_question_request; env BOXPERQ_OFF.
+	 */
+	static #boxPerQuestion(items, normaliser) {
+		const cfg = DataService.Data.TagLexicon?._meta?.box_per_question_request;
+		if (!cfg || cfg.enabled === false || !cfg.pattern || !normaliser) return;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "BOXPERQ_OFF"]) return;
+		const re = new RegExp(cfg.pattern, "i");
+		const first = new RegExp(cfg.first_question ?? "^\\s*1[.)]\\s+\\S");
+		const unRed = (t) => String(t ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "");
+		for (let i = 0; i < items.length; i++) {
+			const it = items[i];
+			if (it?.type !== "tag" || !re.test(Utils.Fold(unRed(it.text)))) continue;
+			if ((it.parse?.tags ?? []).some((t) => t.directive === "INTERACTIVE")) continue;   // the note already opens a widget
+			for (let k = i + 1; k < Math.min(items.length, i + 1 + (cfg.window ?? 12)); k++) {
+				const nx = items[k];
+				if (nx?.type === "tag" && (nx.parse?.tags ?? []).some((t) => t.directive === "CONTAINER_CLOSE" || t.directive === "INTERACTIVE")) break;
+				const txt = nx?.type === "black" ? nx.text : (nx?.type === "tag" ? nx.blackAfter : "");
+				if (!first.test(unRed(txt))) continue;
+				const tagText = `[${cfg.as_tag}]`;
+				items.splice(k, 0, { type: "tag", text: tagText, blackAfter: "", parse: normaliser.Parse(tagText), block: { text: tagText, links: [] }, _boxPerQuestion: true });
+				i = k;
+				break;
+			}
+		}
+	}
+
+	/**
+	 * THE ACTIVITY'S PREVIEW LINE: a line of interactive tags only, directly under an activity's title, whose every tag is tagged again
+	 * before the activity ends, lists what the activity holds; it is no widget of its own and is dropped (see the data's _doc).
+	 */
+	static #activityPreviewLine(items) {
+		const cfg = DataService.Data.TagLexicon?._meta?.activity_preview_line;
+		if (!cfg || cfg.enabled === false) return;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "ACTPREVIEW_OFF"]) return;
+		const tagsOf = (it) => (it?.type === "tag" ? it.parse?.tags ?? [] : []);
+		const isOpen = (it) => tagsOf(it).some((t) => t.directive === "CONTAINER_OPEN" && /^activity\b/i.test(String(t.tag ?? "")));
+		for (let i = items.length - 1; i > 0; i--) {
+			const it = items[i];
+			const tags = tagsOf(it);
+			if (!tags.length || !tags.every((t) => t.directive === "INTERACTIVE") || String(it.blackAfter ?? "").trim()) continue;
+			if (!isOpen(items[i - 1])) continue;
+			const later = new Set();
+			for (let k = i + 1; k < Math.min(items.length, i + 1 + (cfg.window ?? 150)); k++) {
+				if (isOpen(items[k]) || tagsOf(items[k]).some((t) => t.directive === "PAGE_BOUNDARY")) break;
+				for (const t of tagsOf(items[k])) if (t.directive === "INTERACTIVE") later.add(String(t.tag ?? "").toLowerCase());
+			}
+			if (tags.every((t) => later.has(String(t.tag ?? "").toLowerCase()))) items.splice(i, 1);
+		}
+	}
+
+	/**
+	 * A BOX TO TYPE IN UNDER EACH SENTENCE, ITS ANSWER IN THE REQUEST («[Typeable box] [correct answer should]» under each numbered
+	 * sentence): a run of such pairs becomes a typing bundle — a marker in front, each request the answer alone on its own line.
+	 * Data Tag_Lexicon _meta.answer_box_lines; env ANSWERBOX_OFF.
+	 */
+	static #answerBoxLines(items, normaliser) {
+		const cfg = DataService.Data.TagLexicon?._meta?.answer_box_lines;
+		if (!cfg || cfg.enabled === false || !cfg.pattern || !normaliser) return;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "ANSWERBOX_OFF"]) return;
+		const re = new RegExp(cfg.pattern, "i");
+		const unRed = (t) => String(t ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "");
+		const isReq = (it) => it?.type === "tag" && re.test(unRed(it.text))
+			&& String(it.blackAfter ?? "").trim() && String(it.blackAfter).trim().split(/\s+/).length <= (cfg.max_answer_words ?? 4);
+		const isClose = (it) => it?.type === "tag" && unRed(it.text).trim() === "]" && !String(it.blackAfter ?? "").trim();
+		const isQ = (it) => it?.type === "black" && String(it.text ?? "").trim();
+		const joinRe = new RegExp(cfg.join_pattern ?? "^(?:and|or|\\/)$", "i");
+		const isJoin = (it) => it?.type === "tag" && joinRe.test(unRed(it.text).trim()) && String(it.blackAfter ?? "").trim();
+		for (let i = 0; i < items.length; i++) {
+			if (!isQ(items[i]) || !isReq(items[i + 1])) continue;
+			// the run: question, request (with its joined alternatives «Please … and … help»), [«]»], question, request, …
+			const seg = [];
+			let k = i;
+			while (isQ(items[k]) && isReq(items[k + 1])) {
+				const alts = [String(items[k + 1].blackAfter).replace(/\s+/g, " ").trim()];
+				let e = k + 2;
+				while (isJoin(items[e])) { alts.push(String(items[e].blackAfter).replace(/\s+/g, " ").trim()); e++; }
+				const ans = alts.join("||");
+				const parse = normaliser.Parse(" " + alts[0] + " ");
+				seg.push(items[k], { type: "tag", text: " " + ans + " ", blackAfter: "", parse: { ...parse, class: "noise", primary: null, tags: [] }, block: { text: ans, links: [] }, _answerBox: true });
+				while (isClose(items[e])) e++;
+				k = e;
+			}
+			if (seg.length / 2 < (cfg.min_rows ?? 2)) { i = k - 1; continue; }
+			const tagText = "[" + (cfg.as_tag ?? "typing") + "]";
+			items.splice(i, k - i, { type: "tag", text: tagText, blackAfter: "", parse: normaliser.Parse(tagText), block: { text: tagText, links: [] }, _answerBox: true }, ...seg);
+			i += seg.length;
+		}
+	}
+
+	/**
 	 * THE TEMPLATE'S OWN GUIDANCE UNDER A HEADING IS NEVER LEARNER TEXT. The template's italic prompt beside an overview
 	 * heading («**Understand:** *Insert big idea from your resource planner (…)*») is cut from a black paragraph and from a
 	 * tag's tail before the split and the menu read the item; a paragraph left with no words is dropped. Data
@@ -1442,6 +1536,9 @@ class PageAssembler {
 		PageAssembler.#oneCellUnfold(items, run, normaliser);   // ONECELLUNFOLD_OFF — before the split and the scanner
 		PageAssembler.#frontMatterBody(items, run);   // FRONTMATTERBODY_OFF
 		PageAssembler.#templatePrompts(items, run);   // TEMPLATEPROMPT_OFF
+		PageAssembler.#activityPreviewLine(items);   // ACTPREVIEW_OFF — before the split and the scanner
+		PageAssembler.#boxPerQuestion(items, normaliser);   // BOXPERQ_OFF — before the split and the scanner
+		PageAssembler.#answerBoxLines(items, normaliser);   // ANSWERBOX_OFF — before the split and the scanner
 		run.stickyNavAsked = PageAssembler.#stickyNavRequests(items);   // STICKYNAVASKED_OFF
 		const floatingNavGlossary = PageAssembler.#floatingNavTable(items, run);   // FLOATNAVTABLE_OFF
 		run.stickyNavGlossary = PageAssembler.#stickyGlossaryAsked(items) || (floatingNavGlossary && !!PageAssembler.#stickyGlossaryCfg());   // GLOSSNAV_OFF

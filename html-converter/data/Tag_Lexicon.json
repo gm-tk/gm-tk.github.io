@@ -188,7 +188,49 @@
 		"nested_bracket_flatten": {
 			"_doc": "KB constraint 14: the writer's tag decides the component. A NESTED red bracket `[Drag and drop [autocheck]]` / `[Multichoice [autocheck]]` / `[reorder [autocheck]]` read innermost-only would lose the widget's own name, and `autocheck` (an alias of `typing quiz`, below) would become the tag — the hand-off box would say 'typing' and the widget's builder would never run. So Parse flattens `[a [b] c]` into `[a c] [b]` before extracting (the separate-bracket form `[Drag and drop] [autocheck]` reads right as it is). Most nested red brackets carry `autocheck` inside. Env NESTBRACKET_OFF.",
 			"enabled": true,
-			"env": "NESTBRACKET_OFF"
+			"env": "NESTBRACKET_OFF",
+			"unclosed_outer": {
+				"_doc": "THE OUTER BRACKET LEFT OPEN. The writer types the widget tag with its condition inside it but leaves the outer bracket unclosed at the end of the red span: «[Drag and drop [autocheck]» (JPFUN02 activity 1B). Read innermost-first, only «autocheck» (an alias of «typing quiz») survived and the drag and drop was lost; the span is closed («[Drag and drop [autocheck]]») before the flatten, so it reads as the writer's closed form does. Only when the span holds exactly one more «[» than «]» and ends with the inner bracket's «]».",
+				"enabled": true,
+				"env": "TAGOPENCLOSE_OFF"
+			}
+		},
+		"answer_box_lines": {
+			"_doc": "A BOX TO TYPE IN UNDER EACH SENTENCE, ITS ANSWER IN THE REQUEST. «1 Everyone should put rubbish in the bin.» then «[Typeable box] [correct answer should]» (the answer in black inside the red bracket), and so on for each sentence (ENWJ111 lesson 3.0): the human builds one typing activity, a row per sentence with a box whose answer is that word. «Typeable box» names no widget the tag reader knows, so the sentences and answers were printed as lesson text. A run of at least min_rows such pairs gets a typing marker in front of its first sentence, and each request becomes the answer alone on the line after its sentence (the typing builder's shape 1); words the writer joins inside the bracket («[correct answer Please and help]») are alternatives (answer=\"Please||help\", as the human builds it); the bracket's stray closing «]» is dropped. Env ANSWERBOX_OFF.",
+			"enabled": true,
+			"env": "ANSWERBOX_OFF",
+			"pattern": "^\\s*\\[\\s*(?:typeable|typing|text|answer)\\s+box\\s*\\]\\s*\\[\\s*correct\\s+answers?\\s*:?\\s*$",
+			"max_answer_words": 4,
+			"join_pattern": "^(?:and|or|\\/)$",
+			"min_rows": 2,
+			"as_tag": "typing"
+		},
+		"image_link_line": {
+			"_doc": "THE WRITER'S «LINK FOR IMAGE» LINE. ENGJ302 types, on a line of its own after a passage, the linked words «Link for image» whose link is a stock picture («__Link for image__ [LINK: https://media.istockphoto.com/id/1348866041/…]») — 9 times, most inside accordion panels; XDLS905 and XDLS906 the same once each. It tells the developer which picture to use: the published pages show the picture for 2 of ENGJ302's 9 and drop the other 7, and never print the words. PageForge printed «Link for image» as lesson text. A black line whose words, without their link, match pattern and that carries a link is the writer's note, rendered as the red Writers Note with its address (note_form). Env IMAGELINKNOTE_OFF.",
+			"enabled": true,
+			"env": "IMAGELINKNOTE_OFF",
+			"pattern": "^(?:link|links)\\s+(?:for|to|of)\\s+(?:the\\s+)?(?:image|picture|photo)s?\\s*[:(]?$",
+			"note_form": "Link for image: {url}"
+		},
+		"activity_preview_line": {
+			"_doc": "THE ACTIVITY'S PREVIEW LINE. Right under an activity's title the writer lists the widgets the activity will hold («[Activity 2D] Cross-checking and combining information», then «[Drag and Drop][Dropdown quiz – Auto check]» — ENWJ304 lesson 2.0) and tags each of them again where it starts («[Drag and Drop / Matching]», «[Dropdown quiz – Auto check] …»). The preview line opened an empty widget and the activity box closed there, so the heading, lead and tabs that follow sat outside the box the human keeps them in. A tag line of interactive tags only, with no words after it, directly under the activity's title, whose every tag is tagged again as an interactive before the activity ends (the next activity, or within window items), is dropped. Env ACTPREVIEW_OFF.",
+			"enabled": true,
+			"env": "ACTPREVIEW_OFF",
+			"window": 150
+		},
+		"box_per_question_request": {
+			"_doc": "A NOTE TO THE DEVELOPER ASKING FOR A BOX TO TYPE IN UNDER EACH QUESTION OPENS A SELF CHECK. «[Activity] [Dev short answer boxes to write in please for each question]» above six numbered questions (HPFUN401 lesson 0.0), «[Written response. Add a typing box for each question]» (PWY1002), «[Written responses (please provide a typing box for each question)]» (PWY1004): the human builds a self check, each question with its box. The note is an instruction to the developer, so the reader dropped it and the questions printed as a plain list. A fragment that matches pattern is read as the tag in as_tag. Env BOXPERQ_OFF.",
+			"enabled": true,
+			"env": "BOXPERQ_OFF",
+			"pattern": "\\b(?:answer|typing|typeable|type)\\s+box(?:es)?\\b.*\\bfor\\s+(?:each|every)\\s+question\\b|\\bbox(?:es)?\\s+to\\s+(?:write|type)\\s+in\\b.*\\bfor\\s+(?:each|every)\\s+question\\b",
+			"as_tag": "self check"
+		},
+		"activity_course_reference": {
+			"_doc": "AN ACTIVITY IN ANOTHER COURSE IS A REFERENCE, NOT A BOX. The writer names where merged content came from inside a red bracket: «[Current JPO201 Module 3 Activity 7D]» (JPFUN02 activity 1B, after «[Merged item]»). Its words hold «activity» and a number, so the reader took it as the opener of a new activity box: the click-to-reveal's content was cut off there and a box numbered 1C opened, pushing every later activity one number up. A bracket whose words name a course code (2–5 letters then 3–4 digits) BEFORE the word activity names another course's activity: its activity tag is dropped and its words are kept as a remainder (a note). A bracket that OPENS with the word «activity» («[Activity from MXO443 Activity 3B]» after «Activity 3C») is this activity's own marker carrying its source, and still opens the box.",
+			"enabled": true,
+			"env": "TAGCOURSEREF_OFF",
+			"pattern": "^(?!\\s*activity\\b)(?!.*\\b(?:renam|merged|also\\s+in|adapt|combin|original|workbook|source))(?=.*\\b[a-z]{2,5}\\d{3,4}\\b.*\\bactivity\\b)",
+			"_pattern_doc": "Not when the bracket asks for the source activity to be renamed or names merged content («[GRO101 4C renamed Activity 3E]», «[6A Merged item 1 from … rename 6A]» — GENO901; «[Merged content – Merged item 1: PWO1007: … Activity 4B:» — PWY1001): those open this course's box, and the human builds it."
 		},
 		"condition_primary_demote": {
 			"_note": "MODIFIER-NOT-PRIMARY. 'self check'/'autocheck' are aliases of 'typing quiz', so in a COMPOUND like [clickdrop quiz autocheck] the condition could win the primary slot over the real widget (click drop), building the wrong widget. When a span matches the listed tag VIA one of these condition aliases AND another non-condition INTERACTIVE tag is present, TagNormaliser demotes it so the real widget governs. A STANDALONE [self check]/[autocheck] (the only INTERACTIVE tag) is unaffected — it stays a typing/selfCheck widget. Env PRIMARYFIX_OFF turns this off.",

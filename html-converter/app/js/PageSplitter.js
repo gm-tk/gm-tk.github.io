@@ -364,6 +364,31 @@ class PageSplitter {
 	 * @returns {Object[]} pages
 	 */
 	static Split(items, run, normaliser = null) {
+		// THE WRITER'S «LINK FOR IMAGE» LINE: linked words naming a picture's source are the writer's note, not lesson text.
+		// Data Tag_Lexicon _meta.image_link_line; env IMAGELINKNOTE_OFF.
+		{
+			const _ill = DataService.Data.TagLexicon?._meta?.image_link_line;
+			if (_ill && _ill.enabled !== false && _ill.pattern
+				&& !(typeof process !== "undefined" && process.env && process.env[_ill.env || "IMAGELINKNOTE_OFF"])) {
+				const _illRe = new RegExp(_ill.pattern, "i");
+				let _illN = 0;
+				for (const it of items) {
+					if (!it || it.type !== "black") continue;
+					const raw = String(it.text ?? "");
+					const linkInText = raw.match(/\[LINK:\s*(\S+?)\s*\]/);
+					const url = linkInText?.[1] ?? (it.block?.links ?? []).map((l) => typeof l === "string" ? l : (l?.target ?? l?.url ?? l?.href ?? "")).find(Boolean) ?? "";
+					if (!url) continue;
+					const words = raw.replace(/\[LINK:[^\]]*\]/g, " ").replace(/__|\*\*/g, "").replace(/\s+/g, " ").trim();
+					if (!words || !_illRe.test(words)) continue;
+					const text = Utils.FillTemplate(_ill.note_form ?? "Link for image: {url}", { url });
+					it.type = "tag"; it.text = text; it.blackAfter = "";
+					it.block = { ...(it.block ?? {}), text, links: [] };
+					it.parse = { class: "instruction", primary: null, tags: [], folded: text.toLowerCase(), remainders: [], numbers: [], hasBrackets: false };
+					_illN++;
+				}
+				if (_illN) run.AddNote("info", "PageSplitter", `${_illN} «Link for image» line${_illN === 1 ? "" : "s"} read as the writer's note (Tag_Lexicon _meta.image_link_line).`);
+			}
+		}
 		// A LESSON TAG THAT IS A MEDIA NOTE («[lesson 1 outro comic in development]») is a writer instruction, not a
 		// page boundary. Data page_split.lesson_boundary_guard.note_lesson_tag; env LESSONNOTE_OFF.
 		{

@@ -2864,6 +2864,28 @@ class InteractiveScanner {
 				}
 				break;
 			}
+			// THE LEARNER'S TEXT AFTER A RUN OF VIDEOS ENDS A VIDEO SLIDESHOW (member_rule.video_slides_text_ends; env VIDTAILTEXT_OFF)
+			{
+				const vt = DataService.Data.BoundaryBank?._meta?.member_rule?.video_slides_text_ends;
+				if (vt && vt.enabled !== false && j > startJ && (vt.types ?? []).includes(bundle.type)
+					&& !(typeof process !== "undefined" && process.env && process.env[vt.env ?? "VIDTAILTEXT_OFF"])
+					&& next.type === "black" && /[A-Za-z\u00C0-\u024F]{2,}/.test(String(next.text ?? "").replace(/https?:\/\/\S+/g, ""))) {   // a bare address is no learner text
+					const urlRe = new RegExp(vt.url_pattern ?? "youtu\\.?be|youtube\\.com|vimeo\\.com", "i");
+					const vtags = vt.video_tags ?? ["video"];
+					let vids = 0, other = false;
+					for (const m of bundle.memberItems ?? []) {
+						if (m?.type === "black" && !String(m.text ?? "").trim()) continue;
+						if (m?.type === "tag" && [bundle.canonTag, bundle.type].includes(m.parse?.primary?.tag) && !String(m.blackAfter ?? "").trim()) continue;   // its own opener
+						if (m?.type === "tag" && vtags.includes(String(m.parse?.primary?.tag ?? "")) && urlRe.test(`${m.blackAfter ?? ""} ${m.text ?? ""}`)) { vids++; continue; }
+						other = true; break;
+					}
+					if (!other && vids >= (vt.min_videos ?? 2)) {
+						run?.AddNote?.("info", "InteractiveScanner", `${bundle.type}: the slideshow of ${vids} videos ends before the learner's text «${String(next.text ?? "").trim().slice(0, 60)}»`);
+						if (bundle.activityOwner) bundle._postTableResume = true;
+						break;
+					}
+				}
+			}
 			// THE LEARNER'S TEXT AFTER A LINK-ONLY CAPTURE IS PAGE TEXT (member_rule.link_tail_terminates; env LINKTAIL_OFF)
 			if (j > startJ && this.#linkTailStart(bundle, items, j)) {
 				run?.AddNote?.("info", "InteractiveScanner", `${bundle.type}: the link-only capture ends before the learner's text «${String(next.blackAfter || next.text || "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").trim().slice(0, 60)}» (link_tail_terminates).`);
@@ -3216,6 +3238,12 @@ class InteractiveScanner {
 					const _bt = String(next.text || "").trim();
 					if (_bt && _absTxt.some((re) => new RegExp(re, "i").test(_bt))) break;
 				}
+				// after a data widget's table, a sentence that asks for a box to type in («… [insert text box]») is the activity's next
+				// task, not the widget's: the walk ends, the box stays open (embeds.open_box; env TYPEOPENBOX_OFF)
+				if (bundle.tables.length > 0 && (DataService.Data.EmitTemplates.embeds?.open_box?.release_from ?? []).includes(bundle.type) && ContentConverter.OpenBoxAfter(items, j)) {
+					if (bundle.activityOwner) bundle._postTableResume = true;
+					break;
+				}
 				bundle.memberItems.push(next);
 				this.#harvestMedia(bundle, next);
 				continue;
@@ -3444,6 +3472,25 @@ class InteractiveScanner {
 					&& (_mrB.face_empty_keeps_body ?? true)
 					&& !(typeof process !== "undefined" && process.env && process.env.FACEBODY_OFF);
 				if (recentFace && !faceKeepsBody) break;   // [Body] resumes free body after a CONTENT-carrying face member
+			}
+
+			// a title-only widget whose content is a red note ends at the next [body] (member_rule.noted_content_title_ends_at_body; env NOTEDTITLEBODY_OFF)
+			if (p?.tag === "body" && p?.directive !== "INTERACTIVE") {
+				const nct = _mrB.noted_content_title_ends_at_body;
+				if (nct && nct.enabled !== false && (nct.types ?? []).includes(bundle.type)
+					&& !(typeof process !== "undefined" && process.env && process.env[nct.env ?? "NOTEDTITLEBODY_OFF"])) {
+					const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
+					const opener = bundle.memberItems.find((m) => m.type === "tag" && m.parse?.primary?.directive === "INTERACTIVE");
+					const rest = bundle.memberItems.slice(bundle.memberItems.indexOf(opener) + 1);
+					const line = String(opener?.blackAfter ?? "");
+					const black = line.replace(RED, " ").trim();
+					// the note rides on the opener line after its words, or on the unnamed red member that follows it
+					const reds = [...line.matchAll(RED)].map((m) => m[1].trim()).filter(Boolean)
+						.concat(rest.filter((m) => m.type === "tag" && !m.parse?.primary).map((m) => String(m.text ?? "").replace(RED, "$1").replace(/[\u{1f534}]/gu, "").replace(/\[\/?RED TEXT\]/g, "").trim()).filter(Boolean));
+					const noteRe = new RegExp(nct.note_pattern, "i");
+					if (opener && black && reds.length && reds.every((x) => noteRe.test(x)) && !/^\s*\u{1f534}/u.test(line)
+						&& rest.every((m) => (m.type === "black" && !String(m.text ?? "").trim()) || (m.type === "tag" && !m.parse?.primary))) break;
+				}
 			}
 
 			// SELF-CAPTIONED widget (speechBubble): the bubble TEXT rides on the widget's OWN
@@ -3933,6 +3980,12 @@ class InteractiveScanner {
 								if (mp?.directive === "INSTRUCTION") continue;   // skip a retained note
 								if (mp?.directive === "INTERACTIVE") {
 									isPanelLabel = this.#widgetTypeFor(mp.tag, mp.alias, normaliser) === bundle.type;
+									// an opener carrying its own address is a complete widget, not a panel's empty opener
+									// (member_rule.panel_label_opener_with_link; env PANELLABELLINK_OFF)
+									const plw = _mrB.panel_label_opener_with_link;
+									if (isPanelLabel && plw && plw.enabled !== false
+										&& !(typeof process !== "undefined" && process.env && process.env[plw.env ?? "PANELLABELLINK_OFF"])
+										&& new RegExp(plw.url_pattern ?? "https?://", "i").test(String(m.blackAfter ?? ""))) isPanelLabel = false;
 								}
 								break;   // first substantive tag decides
 							}
@@ -4322,6 +4375,13 @@ class InteractiveScanner {
 					&& !(typeof process !== "undefined" && process.env && process.env.ACTSPLIT_OFF)
 					&& extra !== null && !sameType
 					&& (meta.display_terminator_types ?? []).includes(extra);
+				// a task typed straight after a self-contained quiz is its own activity (member_rule.task_follower_terminates; env TASKFOLLOWSPLIT_OFF)
+				const tft = meta.task_follower_terminates;
+				if (tft && tft.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tft.env || "TASKFOLLOWSPLIT_OFF"])
+					&& extra !== null && !sameType && (tft.open_types ?? []).includes(bundle.type) && (tft.follower_types ?? []).includes(extra)) {
+					run.AddNote("info", "InteractiveScanner", `${bundle.activityId ? "Activity " + bundle.activityId : bundle.type}: the task follower [${p.tag}] (${extra}) closes the ${bundle.type} capture (task_follower_terminates).`);
+					break;
+				}
 				if (meta.same_activity_multi_widget && normaliser && !displayTerminates
 					&& (sameType || bundle.activityId)) {
 					(bundle.extraTypes ??= []).push(extra);
@@ -6134,7 +6194,14 @@ class InteractiveScanner {
 		const m = /^\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/u.exec(cells[0]);
 		if (!m) return null;
 		const parse = normaliser.Parse(m[1]);
-		return parse.primary?.directive === "INTERACTIVE" ? this.#widgetTypeFor(parse.primary.tag, parse.primary.alias, normaliser) : null;
+		if (parse.primary?.directive === "INTERACTIVE") return this.#widgetTypeFor(parse.primary.tag, parse.primary.alias, normaliser);
+		// a persona's own header («[Persona box]») opens a persona too (member_rule.widget_table_terminates.persona_headers; env PERSONATBLEND_OFF)
+		const ph = DataService.Data.BoundaryBank?._meta?.member_rule?.widget_table_terminates?.persona_headers;
+		if (ph && ph.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ph.env ?? "PERSONATBLEND_OFF"])) {
+			const heads = DataService.Data.EmitTemplates?.interactive_builders?.pathwaysPersona?.header_patterns ?? [];
+			if (heads.some((h) => new RegExp(h, "i").test(m[1].trim()))) return ph.widget_type ?? "pathwaysPersona";
+		}
+		return null;
 	};
 
 	/** True when nothing but writer's notes and empty lines lies between item `from` and the section's end: the page's last

@@ -4090,6 +4090,13 @@
 				"close_outer_subjects": [],
 				"_doc": "A SYNTHETIC WIDGET BOX NEVER OPENS INSIDE AN OPEN ACTIVITY BOX — the widget belongs to the open box. The synthetic box (saOwner) and the level-pages box (lvOwner) are decided AFTER the bundle site's isNewActivity guard, so a standalone task widget met while a writer's activity frame is still open (a bundle-owned box whose frame stayed open after its own widget, a plain writer box, a super-content box) would open its box INSIDE the open one; the human almost never nests activity boxes. Where the human does separate them it starts a sibling box (some Mathematics / English / FRFUN pages), while BLL's phonics multi-widget box keeps the widgets inside (KB CL-0030); keeping the widget inside the open box fits the human build best across every subject group. Rule: when the synthetic owner is about to open and the stack top is an activity, the synthetic box is SUPPRESSED and the widget renders inside the open box (the container_auto_close.activity_close_before keeps_inside rule); a subject listed in close_outer_subjects (the module index's subject; none listed) takes the other form — the outer closes first (the isNewActivity convention) and the widget becomes the next sibling box. Env NESTBOX_OFF allows the nested box."
 			},
+			"own_line_activity": {
+				"_doc": "THE WRITER ASKED FOR THE ACTIVITY ON THE WIDGET'S OWN LINE. «[Individual activity] [Drop down quiz scatter]» (PHE1007 lesson 2.0): an unnumbered activity tag on the same line as the widget's tag is the writer's own request for an activity box, so the widget gets the synthetic box with the next positional letter whatever its type (the types list above is for widgets the writer did NOT ask to box; dropDown is left off it because most drop-down captures are reveals). The other conditions (a numbered lesson, a bundle with content, no open owner) still apply. Env OWNLINEACT_OFF.",
+				"enabled": true,
+				"env": "OWNLINEACT_OFF",
+				"word_pattern": "\\bactivit",
+				"_word_pattern_doc": "The activity bracket must say «activity» itself: the tag reader also reads «interactive» as an activity («[insert either drop click or flip card interactive with images on front]», ENGI405 lesson 2.0), where the writer asked for no box."
+			},
 			"box_types": [],
 			"box_types_env": "SABOX367_OFF",
 			"_types_extra_note": "box_types is an optional second type list (env SABOX367_OFF) and is deliberately EMPTY. dropDown and typing captures look boxed in the human build by a loose text match, but the converter's dropDown-typed captures are mostly the writer's `[drop down]` reveal / go-to / dropbox variants, which the human folds into the PRECEDING activity (ENGC202 lesson 1 keeps `The big reveal` inside box 1A), not dropQuiz widgets; there is no derivable discriminator between a `[drop down]` quiz and a `[drop down]` reveal. The KB c43 UPLOAD BOX (`[upload to dropbox]`, a dropDown-typed bundle through the lexicon's `dropbox` alias) always lives inside the preceding activity and never gets its own box, so the saOn branch excludes InteractiveBuilder.UploadBoxCandidate bundles.",
@@ -4771,6 +4778,19 @@
 		},
 		"iframe": "<div class=\"ratio ratio-16x9\">\n<iframe src=\"{url}\" loading=\"lazy\" frameborder=\"0\" allowfullscreen></iframe>\n</div>",
 		"text_box": "<textarea class=\"form-control\" rows=\"4\" placeholder=\"{placeholder}\"></textarea>",
+		"open_box": {
+			"_doc": "A SENTENCE THAT ENDS IN A REQUEST FOR A BOX TO TYPE IN. «Record how many times you did one of your actions. [insert text box]» (XTAS101 lesson 3, activity 3A): the human builds a typing paragraph whose sentence ends in an open input box (answer «||», «Type here»). A black sentence followed at once by an empty open-box tag (tag_pattern) renders so, and the tag is consumed. Inside a data widget's bundle (a drag and drop, a drop quiz …), after the widget's table, such a sentence ends the bundle (the activity box stays open), so the line is not swept into the widget's placeholder (InteractiveScanner). Env TYPEOPENBOX_OFF.",
+			"enabled": true,
+			"env": "TYPEOPENBOX_OFF",
+			"tag_pattern": "^\\[\\s*(?:insert\\s+(?:a\\s+)?text\\s*box|typeable\\s+box|box\\s+to\\s+type(?:\\s+in)?)\\s*\\]$",
+			"max_words": 30,
+			"_tag_pattern_doc": "A bare «[text box]» is not read: WJFUN208 lesson 0.0 types it under a passage the human shows in a tab pane (a box to read, not to type in).",
+			"release_from": ["dragAndDrop"],
+			"_release_from_doc": "The data widgets whose bundle a box-request sentence ends. Not a self check or a typing widget: there the question and its box ARE the widget (CEDT501 lesson 8.1's «What was the purpose of this talanoa? [Typeable box]» is a self check's question, its model answer after it).",
+			"open": "<div class=\"typing\" layout=\"paragraph\">",
+			"input": "<input class=\"form-control\" type=\"text\" answer=\"||\" placeholder=\"Type here\" caseSensitive=\"false\">",
+			"close": "</div>"
+		},
 		"text_box_content": {
 			"_doc": "A [TEXT BOX] THAT HOLDS THE WRITER'S OWN SENTENCES SHOWS THEM. The text box is an input (a textarea whose placeholder is a short prompt) — but a writer who types a text box and then whole sentences after it (`[text box 1] Early Māori and Pacific peoples observed the position and movement of stars…`) is describing a box that DISPLAYS that text; the human boxes the words visibly (alert solid / alertActivity), where the placeholder form hid them from the learner the moment they typed. A tail of at least min_words words renders as the writer's paragraph(s); a shorter tail stays the placeholder. Env TEXTBOXCONTENT_OFF restores the placeholder.",
 			"enabled": true,
@@ -5263,6 +5283,12 @@
 				"ratio": 0.3,
 				"cell_ratio": 0.3,
 				"red_tag_line_exempt": true,
+				"answer_attr_shown": {
+					"_doc": "A TYPED ANSWER IS SHOWN. A slideshow of typing sentences takes the missing word out of each sentence and puts it in the box's answer («Jimmy did not mean to [box: break] the vase», BLLR202 lesson 1.0), so the sentence's words on the page lack it and the check above judged the slide's table unshown. For these types, an answer attribute's words count as shown. Env MEMBERSANSWER_OFF.",
+					"enabled": true,
+					"env": "MEMBERSANSWER_OFF",
+					"types": ["carousel"]
+				},
 				"media_cell_line_pattern": "(?:🔴\\[RED TEXT\\]\\s*)?\\[\\s*(?:insert\\s+)?(?:image|picture|photo|video|audio|embed)\\b[^\\]]*\\][^\\n]*?(?=\\s\\/\\s|\\n|$)",
 				"_media_cell_line_doc": "In a table member's cells, a line that opens with a picture or video request bracket («[Image] woman in supermarket», «[image][Media item 26]») names the media to find, never page text: the line, up to the cell's next line break (« / » in the captured cell), is left out before the cell's words are looked for in the build. The cell's other lines (a [Body] sentence, a caption) still count.",
 				"_red_tag_line_doc": "A tag member with no black words after its bracket is the writer's red instruction to the developer (a picture-board slot's «[Modal 5 image] Use the same image from BLL110», a widget slot label): its words are never learner text, so it needs no showing and the members rule treats it as before.",
@@ -5418,6 +5444,16 @@
 			},
 			"modal_sets": {
 				"enabled": true,
+				"one_cell_rows": {
+					"_doc": "A NUMBERED POP-UP TYPED IN ONE TABLE CELL. SMFUN01 lesson 0 types «[Modals]» over a one-column table, each row «[Modal 1] Fa’aaloalo (Respect) / [Body] Respect is shown through: / • Using the correct greeting / …» — the trigger's words after the numbered tag, then the pop-up's text after [Body], the writer's « / » between lines. The table reading took only label ║ content rows of two cells, so the set went to the hand-off page. A one-cell row matching row_pattern is a pop-up: its title the trigger and the pop-up’s heading (title_level), the rest its text, one line a « / » part (the row as the reader sees it, its red marks removed; no other bracket allowed). Every non-empty row must match, or the table declines. Env MODALONECELL_OFF.",
+					"enabled": true,
+					"env": "MODALONECELL_OFF",
+					"row_pattern": "^\\s*\\[\\s*(?:modal|pop[\\s-]?up|pop[\\s-]?out)\\s*\\d+\\s*\\]\\s*([^\\[\\]]+?)\\s+/\\s+\\[\\s*(?:body|text|modal\\s+content)\\s*\\]\\s*([^\\[\\]]+)$",
+					"line_split": "\\s+/\\s+",
+					"title_level": "h4",
+					"label_max_words": 9,
+					"min_rows": 2
+				},
 				"as_clickdrop": {
 					"_doc": "THE PICTURE POP-OUTS ARE THE SERIES' CLICK-DROP BOARD. In the module series named by module_pattern (the BLL series — not BLLR), a numbered set of picture + text pop-outs («[Modal 1 Image] same image from BLL110» / «[Modal 1 text] Find things in your house …», the Optional activities set) is the board the series' finished pages carry: every trigger picture as a tile in rows of tiles_per_row columns (img.img-fluid.clickDrop), then one clickDropContent panel per set holding that pop-out's content, paired by position — the KB click-drop form. The pictures stay the writer's (a placeholder named for the referenced module where the writer names another module's picture). Applies only when every set in the widget has a picture trigger; a set triggered by a text label keeps the pop-out form, and every other series keeps the writer's pop-outs. Env MODALCLICKDROP_OFF restores the pop-out form in the series too.",
 					"enabled": true,
@@ -5529,6 +5565,34 @@
 			},
 			"form": "<a href=\"{url}\" target=\"_blank\"><div class=\"button\">{label}</div></a>",
 			"note": "A [modal] whose captured content is a SINGLE document/PDF URL is the human's external-resource BUTTON (as in OSBY201-02). The button WORDING is editorial (the WT gives only the URL), so {label} is a derived short writer link-phrase or default_label; the STRUCTURE (the <a><div.button>) is the derivable match. CONSERVATIVE (never half-build): builds ONLY on exactly one URL with no data table / rich members — anything richer keeps the orange placeholder. Env MODALBTN_OFF.",
+			"noted_title": {
+				"_doc": "A POP-UP WITH ONLY ITS TITLE AND A NOTE IS STILL A POP-UP. ENGI103 lessons 2 and 4 type «[modal] [button] *The Boys in Waka Ama*» and a red note «(video from previous lesson)» naming content the writer did not type; once the following [body] stays page text (member_rule.noted_content_title_ends_at_body) the pop-up has no content, and the set reading declined it, losing the button. The human page keeps the button with the video inside. A bundle of only the opener (its words the button) and red notes matching the member rule’s note_pattern builds the button and a pop-up holding the note as the red Writers Note (note_html), for the developer to replace. Same switch as the member rule: NOTEDTITLEBODY_OFF.",
+				"enabled": false,
+				"env": "NOTEDTITLEBODY_OFF",
+				"note_html": "<p class=\"cv2-note\" style=\"color: red; font-weight: bold;\">Writers Note: {note}</p>",
+				"size": "M"
+			},
+			"image_table": {
+				"_doc": "A TABLE OF PICTURE POP-UPS, ONE A ROW. ENGJ301 lesson 1 types «[L Modal]» over a table whose every row is «[L Modal N image] / <the picture, its stock address in the link> ║ [H5] <title> / [body] <text> / <YouTube address> [clip times]» — eight doors, each opening a pop-up with its style of story and a video. The picture pop-up reading took only lines, never a table, so the set went to the hand-off page. Each row whose first cell carries the trigger tag (trigger_pattern) and a stock number (istock_id_pattern) builds the picture trigger and its pop-up (image_pairs' own picture and pop-up forms): the [H#] line is the pop-up's title (title), a video address its video (the shared YouTube form), every other line its text; the writer's red notes (clip times) are left out. Any row that does not fit declines the whole table. Env MODALIMGTABLE_OFF.",
+				"enabled": true,
+				"env": "MODALIMGTABLE_OFF",
+				"trigger_pattern": "\\[[^\\]]*\\bmodal\\s*\\d*\\s*image\\b[^\\]]*\\]",
+				"istock_id_pattern": "istockphoto\\.com\\/id\\/(\\d{6,10})|gm-?(\\d{6,10})",
+				"title_tag_pattern": "^\\[\\s*h[1-6]\\s*\\]$",
+				"text_tag_pattern": "^\\[\\s*body\\s*\\]$",
+				"video_pattern": "youtu\\.be\\/([\\w-]{11})|youtube\\.com\\/(?:watch\\?v=|embed\\/)([\\w-]{11})",
+				"title": "<h4>{title}</h4>",
+				"min_rows": 2,
+				"_layout_doc": "The human page sets the doors in a row of columns, each a button box holding the picture with its pop-up after it (ENGJ301 1.0: eight col-md-3 col-sm-6 columns).",
+				"set_open": "<div class=\"row\">",
+				"set_close": "</div>",
+				"item_open": "<div class=\"col-md-3 col-sm-6 offset-md-0 col-12\">",
+				"item_close": "</div>",
+				"trigger": "<div class=\"button TKmodalButton\">\n{image}\n</div>",
+				"image_mode_P": "<img class=\"img-fluid\" src=\"https://placehold.co/600x400?text={label}\" alt=\"\" loading=\"lazy\">",
+				"image_mode_P_comment": "<!-- <img class=\"img-fluid\" loading=\"lazy\" src=\"images/{filename}\" alt=\"\"> -->",
+				"image_mode_D": "<img class=\"img-fluid\" loading=\"lazy\" src=\"images/{filename}\" alt=\"\">"
+			},
 			"image_pairs": {
 				"enabled": true,
 				"filename_istock": "iStock-{id}.jpg",
@@ -5915,6 +5979,16 @@
 				"_doc": "THE PICTURE-ROW MATCH (AGH1003 lesson 4, the developer's form). The writer's table: a first row of 3 plain headings, one naming the picture column (heading_pattern), then 3 or more rows of two short text cells and one pasted picture (the extractor's cell-picture side list). Built as the column layout: one ddColumn a row holding its picture and one drop a text cell, then every text cell as a drag in row order, padding ddColumns, the button row. Never half-builds. Env DDPICMATCH_OFF.",
 				"enabled": true,
 				"env": "DDPICMATCH_OFF",
+				"label_answer": {
+					"_doc": "THE PICTURE, ITS WORD AND THE MEANING TO DRAG. The BLLR writers type a drag and drop as a table headed «[image] ║ Word to go below the image ║ Definition» (red), each row a stock-picture address, the word that stands under the picture, and its meaning marked «[correct]» (BLLR203 lesson 4: «…gm1310045406… ║ invent + or ║ [correct] A person who invents things.»; BLLR204 lesson 2: «under + ground = underground ║ [correct] To be below the ground.»). The human pages build the column layout: each picture with its word under it and a drop, the meanings the tiles to drag. Rows of exactly three cells, the first a picture address, exactly one marked «[correct]» (the tile), the other a word or two (label_max_words); the red heading row is dropped. A picture address that is not an iStock one is named by fallback_filename. Never half-builds. Env DDPICLABEL_OFF.",
+					"enabled": true,
+					"env": "DDPICLABEL_OFF",
+					"min_rows": 3,
+					"label_max_words": 8,
+					"answer_mark_pattern": "\\[\\s*correct\\s*\\]",
+					"fallback_filename": "dnd-image-{n}.jpg",
+					"label": "<p>{text}</p>"
+				},
 				"heading_pattern": "^(?:images?|pictures?|photos?)$",
 				"min_rows": 3,
 				"max_text_words": 40,
@@ -6514,6 +6588,19 @@
 			"_paragraph_note": "The writer's ' / ' inside a bubble is a PARAGRAPH break when every part is sentence/paragraph-like — at least paragraph_min_words words AND containing ending punctuation (.!?); then the parts render as multiple <p> (OSAI501-02 #7's GenAI bubble). A ' / ' list of SHORT labels (or any bulleted/numbered bubble — OSBY301's kaitiakitanga list) is left as the honest placeholder. Lower this only if a genuine multi-paragraph bubble has unusually short paragraphs."
 		},
 		"flipCard": {
+			"in_slideshow": {
+				"_doc": "FLIP CARDS IN A SLIDESHOW. The writer asks for the cards to be shown a few at a time in a slideshow («[slideshow + flipcards] As there are ten of them, please could they be grouped in pairs in a slideshow.» — BLLR205 lesson 1.0): the human builds a slideshow (row carousel > viewer) whose every slide holds a flip-card row of that many cards, each card a column of the matching width. Read from the flip-card tag line: request_pattern must match; the group size from group_words («pairs» = 2) or «N per slide», else per_slide. Declines when the built cards are not one flip-card row, or there are no more cards than one slide holds. Env FLIPSLIDES_OFF.",
+				"enabled": true,
+				"env": "FLIPSLIDES_OFF",
+				"request_pattern": "\\b(?:slide\\s*show|carousel)\\b",
+				"group_words": { "pairs": 2, "pair": 2, "twos": 2, "threes": 3, "fours": 4 },
+				"per_slide": 2,
+				"container_open": "<div class=\"row flipCardsContainer\">",
+				"open": "<div class=\"row carousel\">\n<div class=\"col-md-8 col-12 viewer paddingLR\">",
+				"item_open": "<div class=\"item\">",
+				"item_close": "</div>",
+				"close": "</div>\n</div>"
+			},
 			"dev_note_lines": {
 				"_doc": "A NOTE TO THE DEVELOPER IN A CARD IS NOT THE CARD'S WORDS. TWHA906 lesson 0 types each card's front cell as «DEV: Colour code for phase 2: / Facing: Plants we can see when we walk», the first line and the label wholly red; PageForge headed the card «DEV: Colour code for phase 2:» and printed «Facing: Plants we can see when we walk». The published page heads the card «Plants we can see when we walk» and keeps the note out of sight. When the cards as read print such a note, they are read again with every cell line that is wholly red and opens with a developer's prefix (note_pattern) removed, and a red face label opening a line (label_pattern: «Facing:», «Reverse:») removed from it; the second reading is kept only when it prints no note. Env FLIPDEVNOTE_OFF.",
 				"enabled": true,
@@ -7038,6 +7125,27 @@
 			"close": "</div>"
 		},
 		"carousel": {
+			"scenario_sort_slides": {
+				"_doc": "A SLIDESHOW OF SCENARIOS, EACH WITH ITS OWN SORT. OSBY401, OSBY301 and OSBY501 lesson 2 type «[Carousel] can you include a [drag and drop] of ‘do and do not’ for each slide …» over one table a scenario: a first row of one cell «Scenario 1: Social media / [image] <stock address> / *Ella* posts a photo …», then «[drag and drop static] ║ Do ║ Do not», then rows «[move] ║ <a do> ║ <a do not>». The table-slides reading built every row as a slide of its own (20 slides where the human has 4). Each such table is one slide: the title as its heading, the picture, the story, then a column sort of the rows (the dragAndDrop column form, its heading row the sort's labels). Every table must have this shape or nothing is built. Env CARSCENSORT_OFF.",
+				"enabled": true,
+				"env": "CARSCENSORT_OFF",
+				"sort_tag_pattern": "drag\\s*(?:and|&|n)\\s*drop",
+				"part_split": "\\s+/\\s+",
+				"slide_marker_pattern": "^\\s*\\[\\s*slide\\s*\\d*\\s*\\]\\s*$",
+				"image_marker_pattern": "^\\s*\\[\\s*(?:image|picture|photo)\\s*\\]\\s*$",
+				"item_open": "<div class=\"item\">",
+				"heading": "<h4>{heading}</h4>",
+				"body": "<p>{text}</p>",
+				"item_close": "</div>",
+				"min_slides": 2,
+				"min_sort_columns": 2
+			},
+			"one_cell_slides": {
+				"_doc": "A SLIDE TYPED IN ONE CELL. SSOG105 lesson 1 types its slideshow as a one-column table, each row «[Image] <stock address> / [Body] Celebrations are special events where people show happiness …» — the picture and its words in one cell, the writer's « / » between them (ENGI103, OSBY401, OSGM401, SCBI101, SSOG103 the same way). The image-and-caption reading takes a row of two cells, so the slideshow went to the hand-off page. A one-cell row matching pattern is read as its two halves, the picture and the caption (the caption keeps its red label, which caption_red_lead leaves out). Env CARONECELL_OFF.",
+				"enabled": true,
+				"env": "CARONECELL_OFF",
+				"pattern": "^(\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*(?:image|picture|photo)\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*https?:\\/\\/\\S+)\\s+\\/\\s+(\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*(?:body|caption|text)\\s*\\][\\s\\S]+)$"
+			},
 			"caption_red_lead": {
 				"enabled": true,
 				"env": "CARREDLEAD_OFF",
@@ -7379,6 +7487,12 @@
 			}
 		},
 		"clickDrop": {
+			"nested_widget": {
+				"_doc": "A CLICK-TO-REVEAL WHOSE CONTENT IS ONE OTHER WIDGET. «[Clickdrop] [Activity 1D] 1D Classroom Instructions», then «[Multichoice [autocheck]]», its lead line and its question table: the scanner keeps the two tags in one bundle (clickDrop + multiChoiceQuiz) and the click-to-reveal's own walks decline the quiz's tag, so the whole activity went to the hand-off page. The human builds the quiz inside the revealed panel (JPFUN02 0.0, 1D). The click-to-reveal's tag line is the button; every member from the inner widget's own tag on is built as that widget and put in the panel. Only a bundle of exactly one other type that inner_tags names, whose tag line is the bundle's first member and carries the button's words, with nothing between it and the inner widget's tag; when the inner widget does not build, nothing changes.",
+				"enabled": true,
+				"env": "CDNESTQUIZ_OFF",
+				"inner_tags": { "multiChoiceQuiz": ["mcq"] }
+			},
 			"general_items": {
 				"picture_tiles": {
 					"_doc": "PICTURE TILES. The writer gives each button a picture and puts its title under it: «[Click drop] 2x2», then for each clue «[Image] whathappenedonwaitangiday.png [link]», «[Heading H5] Under image What happened on Waitangi Day?» and «[Body] …» (SSOG105 lesson 2). The picture line's address sits in the line's link, not its words, so it was read as a request for a picture and dropped, and four text buttons were built. When the picture line names its file and every button has one picture just before its title, the buttons are pictures in a row of columns (the human's form, an img with the clickDrop class; its words are the picture's alt text), and each panel opens with the title at the writer's heading level, then the button's words, as the published page does (panel_heading). A «NxM» after the tag sets how many go in a row (the col class); otherwise per_row. Env CDPICTILES_OFF.",
@@ -7678,6 +7792,18 @@
 			"realises_tables": true,
 			"_realises_note": "The reader declines on any line it does not place, so a built persona has realised every red request in its table (the circle-image request, the audio request, the box and circle labels): none of them is repeated as a Writers Note after it.",
 			"_header_note": "A header line is the persona's own furniture: the circle-image request and its stock address (the KB names the image), the audio-recording request and its request document, the box / circle labels. Its words are realised by the build, so they are not shown; a header line is allowed only outside a transcript (it ends one).",
+			"audio_item_form": {
+				"_doc": "THE «AUDIO ITEM» FORM. PWY1002 and PWY1004 type the persona as «[Pathways persona Whai» (the bracket left open, the name inside it) over «[Audio item 1]: <the audio request document>», «[Transcript]» and the words — the reader wanted «Audiovisual item» and the «[pathways persona] [Name]» header, so the persona was printed as a «Bilingual table» box with its words left off the page. An item tag matching item_pattern is read as an audiovisual item and a line matching header_patterns as the persona header (naming the persona, or the circle picture with its play button), «Audiovisual requests <file>» (tail_pattern) as the request beside the item, and a red span holding only a bracket is the open header's closing bracket. Env PERSONAAUDIOITEM_OFF.",
+				"enabled": true,
+				"env": "PERSONAAUDIOITEM_OFF",
+				"item_pattern": "^\\[\\s*audio\\s+item\\s*(\\d+)\\b([^\\]]*)\\]\\s*:?",
+				"header_patterns": [
+					"^\\[\\s*pathways\\s+persona\\s*:?\\s*\\p{L}+\\s*\\]?$",
+					"^\\[\\s*audio\\s*image\\b[^\\]]*\\]$"
+				],
+				"tail_pattern": "^[\\s:]*(?:__)?[^\\[\\]_]*?\\baudiovisual\\s+requests?\\b[^\\[\\]_]*?(?:__)?\\s*(?:\\[LINK:[^\\]]*\\])?\\s*(?:https?:\\/\\/\\S+)?\\s*$",
+				"_bracket_doc": "A red span holding only a bracket («]») closes the writer's open header bracket and is no note."
+			},
 			"request_tail_pattern": "^(?:\\s*:?\\s*URL\\b)?[\\s:]*(?:(?:__)?[^\\[\\]_]*?\\baudiovisual\\s+request\\b[^\\[\\]_]*?(?:__)?)?\\s*(?:\\[LINK:[^\\]]*\\])?\\s*(?:https?:\\/\\/\\S+)?\\s*$",
 			"_request_tail_note": "What may follow an audiovisual item's tag: the writer's «: URL» placeholder and the audio request document («PWY1007 Audiovisual request draft.docx», its link) — the request is the recording team's, not the learner's. Anything else beside the tag declines the table.",
 			"image_line_pattern": "^(?:\\s*\\[IMAGE:[^\\]]*\\])+\\s*$",
@@ -7707,6 +7833,19 @@
 				"_doc": "THE RADIO QUIZ TYPED AS LINES. The writer types each statement on its own line and its answer right after it in RED — «100% means one completed set» + «true», «Move faster?» + «[yes]», «… vehicles.» + «[correct answer Yes]» — or numbers the pairs «[Q1] Stars are balls of hot rock.» / «[Q1 answer] F». Every statement carries ONE answer and every answer comes from one two-value set (yes / no, or true / false, the single letters included): the build is the table form's radioQuiz — the two options as its headings (Yes / No or True / False), one radioButtons row per statement, true = the first option. A lead line before the first statement that ends with a colon («When you added thermal energy, did the particles:») is the quiz's description heading (the human's p.description; «Description» otherwise), and the writer's [body] line renders as a paragraph before the quiz; a leading list number on a statement is dropped. Never half-built: a statement without its answer, an answer outside the set or two sets mixed, a table, media, any other tag → the hand-off box.",
 				"enabled": true,
 				"env": "RADIOLINES_OFF",
+				"tick_choice": {
+					"_doc": "THE TICKED CHOICE ON THE STATEMENT. ANZH404 lesson 2 types «[Interactive: the correct answers for this quiz have been highlighted below]» over six numbered statements, each ending in its two choices with the right one ticked: «1. The Māori Party was formed in 2024. (True/✅False- formed in 2004)», «2. Politicians meet at Rātana every January … (✅True/False)». The published page builds a true/false radio quiz. PageForge printed a numbered list with «(True/False- formed in 2004)» on each line, the answer showing. A general request (types) whose every line is such a statement, exactly one choice ticked, at least min_rows of them, is this quiz: the statement is the row, the ticked choice its answer, the choices and the writer's explanation after them go. Env RADIOTICK_OFF.",
+					"enabled": true,
+					"env": "RADIOTICK_OFF",
+					"highlight_colors": ["yellow"],
+					"button_label_pattern": "^(?:check(?:\\s+(?:your\\s+)?answers?)?|reset)(?:\\s+buttons?)?\\.?$",
+					"_button_doc": "The writer's own button requests under such a quiz («[add button] Check answer button», «Reset button» — ANZH404) are the quiz's KB button row, already built.",
+					"_highlight_doc": "The tick is usually the writer's yellow highlight on the right choice (ANZH404: «(True/False- formed in 2004)» with «False- formed in 2004» highlighted, under «[Interactive: the correct answers for this quiz have been highlighted below]»); the extractor keeps it beside the text (block.marks), not as a ✅. A choice whose highlighted words open with it counts as ticked when no ✅ is typed; exactly one of the two must be ticked.",
+					"types": ["unclassified", "interactive"],
+					"pattern": "^(.*?)\\s*\\(\\s*(✅)?\\s*(true|yes)\\s*\\/\\s*(✅)?\\s*(false|no)\\b[^)]*\\)\\s*$",
+					"number_pattern": "^\\s*\\d{1,2}\\s*[.)]\\s*\\)?\\s*",
+					"min_rows": 3
+				},
 				"answer_pattern": "^\\[?\\s*(?:correct\\s+answers?\\s*:?\\s*)?(yes|no|true|false|y|n|t|f)\\s*\\]?\\.?$",
 				"answer_head_pattern": "^\\[?\\s*correct\\s+answers?\\s*:?$",
 				"question_tag_pattern": "^\\[\\s*q(?:uestion)?\\s*(\\d+)\\s*\\]$",
@@ -7725,6 +7864,13 @@
 					"enabled": true,
 					"env": "RADIOBRACKET_OFF",
 					"_doc": "THE BRACKETED MARK. A writer marks the answer cell «[correct]» or «[✅]» — the mark in square brackets, typed red like a tag — where `mark_pattern` reads the bare word or tick; the brackets are stripped before the test. OFF: only the bare mark counts."
+				},
+				"thumb_heads": {
+					"_doc": "THE THUMBS-UP / THUMBS-DOWN HEADS. BLLR207 lesson 4 asks «[radio interactive + autocheck] Is it possible to replace the T and F with a thumbs up (for Yes) and a thumbs down (for No)?», gives the icon picture («[image] <stock address of thumbs-up-and-down-icons>») and heads the option columns «[thumb up] (Yes)» ║ «[thumb down] (No)». The picture made the table reader decline the whole quiz. When every option head matches head_pattern, the quiz's only media are pictures whose address matches icon_pattern (the icons the heads ask for), the heads' bracketed words are the column labels (the human page: «Yes» / «No») and the icon picture is left out, as on the human page. Env RADIOTHUMB_OFF.",
+					"enabled": true,
+					"env": "RADIOTHUMB_OFF",
+					"head_pattern": "^\\[\\s*thumbs?\\s*(?:up|down)\\s*\\]\\s*\\(\\s*([^)]+?)\\s*\\)$",
+					"icon_pattern": "thumbs?[-\\s]*up|thumbs?[-\\s]*down"
 				},
 				"mark_pattern": "^(?:\\[IMAGE:\\s*[^\\]]+\\]|✅|✓|✔|☑|☒|x|tick|correct)$",
 				"deny_cell_pattern": "https?://|www\\.|\\[\\s*(?:image|video|audio|picture|photo)\\b",
@@ -7752,6 +7898,23 @@
 				"types": ["interactive", "unclassified"],
 				"as_type": "dragAndDrop",
 				"pattern": "\\b(?:categori[sz]e|classify|sort)\\b"
+			},
+			"dice_word_grid": {
+				"_doc": "THE DICE WORD GRID. The Blended Literacy writers ask for «an interactive dice» in a red note («Can we please insert an interactive dice – the same one used in HPFUN202 Movement Activity 2», BLL245, BLL251, BLL256, BLL265, BLL270, BLL276) over a table whose top row is a picture of dice faces (or «🎲 1 – Words with –ful» headings) and whose other rows are the words, one column a dice face. Every human page builds the dice roller and a grid of those words, every square clickable (value=\"correct\"), grid = the number of columns; BLL276 lesson 2: <div class=\"bingo col-12\"> <div class=\"diceRoller\" diceType=\"dots\"> <div class=\"bingoContainer\" grid=\"6\"> koroua, ruri, whero … and the Reset button. PageForge left a placeholder that named no interactive. A general request whose red text matches request_pattern, over one table: the top row is dropped when it holds a picture, a link, a red note or numbered headings (head_row_pattern); every other cell must be a word or two (max_words); the rows must be equally wide. Env DICEGRID_OFF.",
+				"enabled": true,
+				"env": "DICEGRID_OFF",
+				"request_pattern": "\\binteractive\\s+dice\\b|\\bsides?\\s+of\\s+the\\s+(?:die|dice)\\b|\\u{1f3b2}",
+				"_request_doc": "The request is read in the red text around the table and in the table's own top row, where the writer's note travels with the dice picture («Please snip this image so 1 side of the die is at the top of each column», BLL245, BLL251, BLL256, BLL270, BLL276) or the columns are headed with dice (🎲 1 – Words with –ful, BLL265): the «interactive dice» note itself sits apart from the table.",
+				"head_row_pattern": "https?://|\\u{1f534}|\\[|\\u{1f3b2}|^\\s*\\**\\s*\\d\\s*[–-]",
+				"max_words": 3,
+				"min_cells": 6,
+				"open": "<div class=\"bingo col-12\">",
+				"dice": "<div class=\"diceRoller\" diceType=\"dots\"></div>",
+				"container_open": "<div class=\"bingoContainer\" grid=\"{grid}\">",
+				"cell": "<div class=\"number\" value=\"correct\"><p>{text}</p></div>",
+				"container_close": "</div>",
+				"buttons": "<div class=\"row\">\n<div class=\"activityButton reset-btn\">Reset</div>\n<div class=\"activityButton hidden check-btn\">Check</div>\n</div>",
+				"close": "</div>"
 			},
 			"mix_and_match": {
 				"_doc": "AN ACTIVITY THE WRITER CALLS A MIX AND MATCH IS A DRAG AND DROP. AGH1003 lesson 4 types «[Activity: Embedded][Mix and match]» over a table of methods, their descriptions and a pasted picture each; the developer built a drag-and-drop. The words name no widget PageForge knows, so the activity stayed a hand-off box. An untagged activity whose own red title words match pattern is built as as_type; when no drag-and-drop form fits, the box stays as captured. Env DDMIXMATCH_OFF.",
@@ -7878,6 +8041,13 @@
 				"enabled": true,
 				"env": "REORDERTABLE_OFF",
 				"answer_mark_pattern": "currently\\s+(?:in\\s+(?:the\\s+)?(?:correct|right)\\s+(?:order|place)|match|aligned)|(?:answers?|order)\\s+(?:are|is)\\s+(?:currently\\s+)?(?:as\\s+is|in\\s+(?:the\\s+)?correct\\s+(?:order|place))|aligned\\s+correctly|in\\s+(?:the\\s+)?correct\\s+order\\s+(?:so|now|already)|\\[\\s*correct\\s+answers?\\s*\\]|\\[\\s*static(?:\\s+column)?\\s*\\]|reorder\\s+column|(?:right|left)(?:-hand)?\\s+(?:side|column)\\s+out\\s+of\\s+order|(?:randomi[sz]e|shuffle|scramble|jumble)\\s+(?:the\\s+)?(?:right|left)(?:-hand)?\\s+(?:side|column)|reorder\\/scramble",
+				"position_labels": {
+					"_doc": "THE RIGHT PLACE TYPED AS A LABEL ON EACH ROW. ENGC204 lesson 1 types a put-in-order table «1 ║ Wipe the car with wax to give it a shine. ║ [answer number 7]», «2 ║ Rinse the car with clean water using a hose. ║ [answer number 5]» … — the steps jumbled, each with its right place in red in the last cell. The table reading wanted the typed order to be the answer, said in words, so the activity went to the hand-off page. When every row's last cell is only a red label matching label_pattern and the places are 1 to N once each, the rows are rebuilt with each step in its labelled place (the first column kept) and the label column dropped, and the table reading builds that, the typed order now the answer — the human page's numbers beside the steps in their right order. Env REORDERPOSLABEL_OFF.",
+					"enabled": true,
+					"env": "REORDERPOSLABEL_OFF",
+					"label_pattern": "^\\s*\\[\\s*(?:correct\\s+)?(?:answer|position|place|order)\\s*(?:number|no\\.?)?\\s*(\\d+)\\s*\\]\\s*$",
+					"mark_words": "[correct answers]"
+				},
 				"no_answer_pattern": "\\bno\\s+correct\\s+answers?\\b",
 				"mark_member_tags": ["answer"],
 				"_mark_member_note": "A bracketed answer remark on its own line — «[answers are currently in the correct place]» (ENGC403 7.1 / 8.1) — parses as an `answer` tag, not an instruction note: it is read for the mark and its words ride as the Writers Note after the widget.",
@@ -8119,6 +8289,25 @@
 			"table_form": {
 				"enabled": true,
 				"env": "MCQTABLE_OFF",
+				"body_lead": {
+					"_doc": "A [Body] LINE ABOVE THE QUESTION TABLE IS THE QUIZ'S LEAD. «[Multichoice [autocheck]]», then «[Body] Review your understanding of classroom expressions by doing this quiz. Choose the correct answer for each question.», then the question table (JPFUN02 0.0, 1D): the human prints the line as a paragraph above the questions. A [Body] tag whose red words are only the tag and whose words follow it, before the table, is kept as page text ahead of the quiz; any other line still declines.",
+					"enabled": true,
+					"env": "CDNESTQUIZ_OFF"
+				},
+				"bullet_options": {
+					"_doc": "OPTIONS TYPED AS BULLETS IN ONE CELL. «Your sensei says ‘Suwatte kudasai’ what do they want you to do? ║ • Please stand up / • Please listen carefully / • Please sit down / • Please be quiet» (JPFUN02 0.0, 1D; Word list items, read as bullets): each bulleted part of the answer cell is an option, as each lettered part is; the human keeps the words without the bullet and builds the question blocks (the lettered form's two-column table layout is not taken).",
+					"enabled": true,
+					"env": "CDNESTQUIZ_OFF",
+					"pattern": "^\\s*[•●▪◦‣]\\s*"
+				},
+				"green_ticks": {
+					"_doc": "A GREEN HIGHLIGHT MARKS THE ANSWER IN A QUESTION TABLE. JPFUN02's writer highlights each question's right option in green inside the table's answer cell; the human's mcqOption value=\"correct\" is on exactly those options. Read only in the table form, with every guard of the yellow ticks: exactly one marked option a question (a green run over a whole list — OSAI101 — never qualifies), never under the writer's D2L-quiz button, never where the writer says there are no right answers.",
+					"enabled": true,
+					"env": "CDNESTQUIZ_OFF",
+					"colours": ["green"],
+					"_question_note": "A green-marked row whose FIRST cell is itself a lettered option («a. Salut ║ b. Coucou ║ c. Bonjour» — FRNO901 1.0; «A / I eat ║ B / I am eating ║ C / Both» — FRFUN07 6.0) is a row of options whose question sits elsewhere: the table form declines it (question_not_option_pattern) and the box stays.",
+					"question_not_option_pattern": "^\\s*[A-Za-z](?:[.)]|\\s*$|\\s*\\n)"
+				},
 				"header_cell_pattern": "^(?:questions?|answers?|options?|correct|incorrect|[a-d]|)$",
 				"correct_header_pattern": "^correct$",
 				"deny_cell_pattern": "https?://|\\[[^\\]]*\\]|\\b(?:insert|image|picture|photo|audio|video|text\\s*box)\\b",
@@ -8163,6 +8352,18 @@
 			}
 		},
 		"typing": {
+			"self_check_table": {
+				"_doc": "THE TYPED SELF CHECK AS A TABLE. PWY1006 lesson 3 asks «[Typing selfcheck] 3C: Comma check» over a table «Bullet point from CV ║ Type your answer here ║ [Answers]», each row a sentence, an empty box and its model answers («served customers, took orders, and cleaned tables / OR / served customers, took orders and cleaned tables»). The typing builders took no table of this shape and the activity went to the hand-off page; the human page builds one self check a row — the sentence (its number left off), a box to type in, the answers behind the check, each line its own paragraph (the writer's red «OR» kept as a line). Built when the request names a self check (request_pattern), the table has three columns, its head row's third cell names the answers (answer_head_pattern), every data row has a sentence, an empty middle cell and an answer, and there are at least min_rows rows. Uses selfCheck's own open / row / close. Env TYPSCTABLE_OFF.",
+				"enabled": true,
+				"env": "TYPSCTABLE_OFF",
+				"request_pattern": "self[-\\s]?check",
+				"answer_head_pattern": "\\banswers?\\b",
+				"number_pattern": "^\\s*\\d+[.)]\\s*",
+				"answer_open": "<div class=\"sCAnswerContainer\">",
+				"answer_line": "<p>{text}</p>",
+				"answer_close": "</div>",
+				"min_rows": 2
+			},
 			"_doc": "THE TYPING QUIZ, shape 1: THE WRITER'S RED ANSWER ON THE QUESTION LINE. Built only where the writer marked the answer (never invent an answer): many typing bundles carry no answer at all and stay hand-offs, and the highlights are mostly the GREEN highlighter, unannounced, which is not trusted. The red answer on the question line — inline (BLL244 '[red]What[/red] game are Zack and Kev playing…'), at the line's end (FRFUN08 'Je vais à le cinéma. Answer: [red]au'), or alone on the next paragraph — usually equals the human's own answer= value. THE FORM is KB 03D's text-only typing quiz (level 1): div.typing layout=standardNoBorder > div.typingContainer > one div.row per question line holding its <p> with an <input class=form-control type=text answer=… placeholder='Type here' caseSensitive='false' /> at each red answer; then the reset / checkAnswer hidden / showAnswer hidden row (KEPT with autoCheck — 03D). autoCheck from the WRITER's own words (the multiChoiceQuiz list). THE BUILD, never half: members grouped by source paragraph; a red 'noise' member is an answer by Utils.AnswerKeyRedWord (a stray ']' skipped, a label rendered as text); an answer-only paragraph joins the line above; the answer-less paragraphs BEFORE the first question are the lead (rendered before the widget); an answer-less paragraph after it, a red INSTRUCTION inside a question line (MXDB302 types its question 'Rectangle 10cm by 2cm' in red), a table, a merged bundle or any other tag → decline and the honest hand-off box stays. A Word auto-number (the extractor writes '1. ' on every numbered-list paragraph) is stripped; a writer's typed number is kept. An 'answer' that is an answer-key label ('Answer: 15%', 'ANSWER: 125.68') or a question ('weekday?') declines (answer_reject_pattern). Env TYPING_OFF.",
 			"enabled": true,
 			"env": "TYPING_OFF",
@@ -8195,6 +8396,36 @@
 				"interleaved_text": true,
 				"text_row": "<p>{text}</p>"
 			},
+			"carousel_form": {
+				"_doc": "THE TYPING SLIDESHOW. «[carousel] [type the answer + autocheck]» (or «[type the answer + autocheck]» then «[slideshow]»), then «[slide 1]», a table of rows [picture ║ sentence], «[slide 2]», another table — each sentence with the writer's red «[correct]» label in front of the answer word («The boy was [correct]happy to be eating an ice cream.», BLLR203 lesson 1.0; BLLR202, BLLR204, BLLR205): the human builds one typing activity whose slideshow has a slide per table, each row the picture beside its sentence, the word after the label a box whose answer it is. Declines on any other member, a row that is not [picture ║ sentence], or a sentence without exactly one label. A picture that is not an iStock one keeps other_image (the developer swaps it). Env TYPCAROUSEL_OFF.",
+				"enabled": true,
+				"env": "TYPCAROUSEL_OFF",
+				"type_pattern": "\\btype\\s+the\\s+answer\\b|\\btyping\\b",
+				"label_pattern": "^\\s*\\[\\s*correct\\s*\\]\\s*$",
+				"slide_tag": "slide n",
+				"other_image": "slide-image.jpg",
+				"hint_form": {
+					"_doc": "THE SLIDES CARRY A HINT. «[slide 1]», «[hint] break    steak    grey    obey    convey», then the slide's table (BLLR202 lesson 1.0): the human builds the slideshow OUTSIDE, and in each slide the hint (its words one to a line) above the slide's own typing activity with its buttons. A hint tag with its words, once per slide, before the table. Env TYPCARHINT_OFF.",
+					"enabled": true,
+					"env": "TYPCARHINT_OFF",
+					"hint_tag": "hint",
+					"word_split": "\\s{2,}|\\s*[,;]\\s*",
+					"open": "<div class=\"row carousel\">\n<div class=\"col-md-12 col-12 viewer\">",
+					"item_open": "<div class=\"item\">",
+					"hint": "<p class=\"hintLink\">Hint <span class=\"hint\"></span></p>\n<div class=\"hintDropContent\">\n<p>{words}</p>\n</div>",
+					"word_join": " <br> ",
+					"typing_open": "<div class=\"typing{autocheck}\" layout=\"standardNoBorder\">\n<div class=\"typingContainer\">",
+					"typing_close": "</div>\n</div>",
+					"item_close": "</div>",
+					"close": "</div>\n</div>"
+				},
+				"open": "<div class=\"typing{autocheck}\" layout=\"standardNoBorder\">\n<div class=\"typingContainer\">\n<div class=\"row carousel\">\n<div class=\"col-md-12 col-12 viewer paddingLR\">",
+				"item_open": "<div class=\"item\">",
+				"row": "<div class=\"row\">\n<div class=\"col-md-4 col-12 paddingR\">\n{image}\n</div>\n<div class=\"col-md-8 col-12 paddingL\">\n<p>{sentence}</p>\n</div>\n</div>",
+				"item_close": "</div>",
+				"slides_close": "</div>\n</div>\n</div>",
+				"close": "</div>"
+			},
 			"table_form": {
 				"_doc": "THE TYPING QUIZ'S TABLE FORM, built only where the writer marked the answer (the red-answer reading): one captured table whose RED runs are the writer's answers ('Answers are in red') — `[Type and check]` + `| 6 + 3 x 2 | 🔴12🔴 |` or a grid `| 673 | 🔴670🔴 | 🔴700🔴 |` — builds the human's `div.typing layout=\"standard\"` > `div.table-responsive` > the writer's table, each red run an input (answer=), black text kept, a first row of bold labels a <th> row, a red 'Question | Answer' label row dropped (MXFUN01's tables). Declines to the hand-off box on media, on deny_pattern in the writer's words (another widget, images to recreate, words outside the table), on an all-red body row (letter tiles), on an answer over max_answer_words / answer_reject_pattern, below min_answers. A selfCheck-typed bundle (the alias word 'check' folds `[Type and check]` to selfCheck) is read only when its own opener says type / typing (selfcheck_opener_pattern). Env TYPTABLE_OFF.",
 				"enabled": true,
@@ -8206,6 +8437,26 @@
 				"table_close": "</table>\n</div>",
 				"close": "</div>",
 				"selfcheck_opener_pattern": "\\btyp(?:e|ing)\\b",
+				"open_box_cells": {
+					"_doc": "A TABLE WHOSE CELLS ASK FOR A BOX TO TYPE IN. «[interactive] Complete the table to show all the possible genotypes and phenotypes…» over a table whose empty cells hold only «[box to type in]» (CBI1004 lesson 6.0): the human builds a typing table, an input in each of those cells. The bundle of an unnamed interactive (from_types) whose one table has min_cells or more such cells is read as this table form, each such cell an input whose answer is left open («||» — the writer gave none; the developer adds them), every other cell kept as written. The tag words are embeds.open_box.tag_pattern. Env TYPTABLEOPEN_OFF.",
+					"enabled": true,
+					"env": "TYPTABLEOPEN_OFF",
+					"from_types": ["interactive", "unclassified"],
+					"min_cells": 2,
+					"answer": "||",
+					"plain_table": {
+						"_doc": "A TABLE OF WRITING BOXES THAT IS NO QUIZ. An unnamed activity whose only content is a table of the writer's red labels and «[insert text box]» cells («Herb 1 ║ Herb 2 …», «Guess 1», then a row of boxes — XMES202 lesson 1.1; «Height in cm ║ [insert text box] …») is built by the human as the plain table with a one-line writing area in each box cell (no answers, no Check button). Read when the typing table form declines; the labels are kept as text, the first row as the header. Declines on a red run that is still a bracketed note, or a member that is not the table. Env TYPTABLEPLAIN_OFF.",
+						"enabled": true,
+						"env": "TYPTABLEPLAIN_OFF",
+						"open": "<div class=\"table-responsive\">\n<table class=\"table table-bordered\">",
+						"box": "<textarea rows=\"1\" placeholder=\"Type here\"></textarea>",
+						"close": "</table>\n</div>"
+					},
+					"answer_table": {
+						"_doc": "The writer's answer guide: «[answer guide]» then a second table of the same shape with every cell filled (CBI1004 lesson 6.0: «tt», «Homozygous dominant», «Can roll tongue») — each box takes the answer in its own cell of that table, as the human page does; the guide is not shown. A guide of another shape is not read, and the box keeps the open answer.",
+						"tag": "answer"
+					}
+				},
 				"selfcheck_red_key": {
 					"_doc": "THE WRITER'S ANSWER KEY ADMITS A SELF-CHECK TABLE. A selfCheck bundle whose opener says the red runs ARE the answers («[self check] Correct answers are in red», «[Self Check - correct answer in red]», «[Self Check] Answers are in red») is read by this table form exactly as a «[Type and check]» one: the KB «Self Check» (03E) is the free-text widget with a model answer shown after typing, while a table of exact red answers is the KB 03D type-and-check, and the human builds div.typing on those pages. Every guard of the table form still applies (deny_pattern — a request for drag, tiles, pictures, colour or highlighting — label answers, tag answers, max_answer_words, an all-red row); the key alone admits only a table of min_columns or more columns — a one-cell poem whose red words the writer calls the answers is the human's word highlighter, not a typing quiz; and only a regular grid of one-line cells — a merged cell (a short row) or a cell of two lines (line_break_pattern, the parser's « / ») is a layout the form cannot carry, so the box stays. Env TYPTABLERED_OFF.",
 					"enabled": true,
