@@ -1799,7 +1799,9 @@ class PageAssembler {
 		PageAssembler.#pictureBesideBubble(pageProducts, run);   // SBPICPAIR_OFF
 		PageAssembler.#firstJournalDownload(pageProducts, run);   // JOURNALFIRST_OFF
 		pageProducts.forEach(({ page, content }, i) => {
-			const html = PageAssembler.#glossaryShell(page, run, MenuBuilder.PlainLabelsRun(run, MenuBuilder.ListItemCase(MenuBuilder.UnitStandardLines(MenuBuilder.ReoGoalLists(SkeletonBuilder.BuildPage({
+			// A lesson's opening Purpose / Key Ideas / Reflective prompt sections fill its empty lesson menu as tabs (MenuBuilder.SectionsToLessonMenu;
+			// menu.sections_to_lesson_menu; env MENUSECTIONS_OFF).
+			const html = MenuBuilder.SectionsToLessonMenu(run, page, PageAssembler.#glossaryShell(page, run, MenuBuilder.PlainLabelsRun(run, MenuBuilder.ListItemCase(MenuBuilder.UnitStandardLines(MenuBuilder.ReoGoalLists(SkeletonBuilder.BuildPage({
 				page, content, run,
 				// first page carries the acks block (after #footer);
 				// historical last-page placement is superseded — never copy it
@@ -1808,7 +1810,7 @@ class PageAssembler {
 				// CL-0044: hrefs empty by default; FOOTEREMPTY_OFF restores chaining
 				prevHref: footerEmpty ? "" : (i > 0 ? filenames[i - 1] : ""),
 				nextHref: footerEmpty ? "" : (i < pageProducts.length - 1 ? filenames[i + 1] : ""),
-			}))))));
+			})))))));
 			run.outputs.push({
 				filename: filenames[i],
 				// tab-indented for hand-editing/debugging, matching the human-developed
@@ -1865,8 +1867,8 @@ class PageAssembler {
 						// The picture the writer pasted under a note goes straight after that note (MediaBuilder.PlaceNotePictures;
 						// pasted_pictures.files_only.include_after_red.place_on_page; env PASTEDAFTERREDPLACE_OFF) — before the note tidy, so the picture
 						// follows its own note and the notes after it stay a separate note.
-						const tidied = NotesAndComments.FlagBlankPage(NotesAndComments.TidyDeveloperNotes(MediaBuilder.PlaceNotePictures(BilingualBuilder.LangSwapLists(BilingualBuilder.TickPairLists(
-							NotesAndComments.OmitTemplateSample(NotesAndComments.OmitPlaceholderResidue(html)))), run)), run, filenames[i]);
+						const tidied = NotesAndComments.FlagBlankPage(NotesAndComments.TidyDeveloperNotes(MediaBuilder.PlaceNotePictures(BilingualBuilder.LearntTickBox(BilingualBuilder.LangSwapLists(BilingualBuilder.TickPairLists(
+							NotesAndComments.OmitTemplateSample(NotesAndComments.OmitPlaceholderResidue(html))))), run)), run, filenames[i]);
 						// Adjacent sibling lists join into one (body_region.merge_adjacent_lists; env ULMERGE_OFF) — after TypedNumberList, before the link-text pass.
 						// A bare list-number paragraph leaves the page (body_region.lone_list_number; env LONENUM_OFF) — after TypedNumberList.
 						// An orphan punctuation block merges onto the text before it or leaves (ListsAndRuns.OrphanPunctuation;

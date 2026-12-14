@@ -1606,6 +1606,46 @@ class BilingualBuilder {
 	}
 
 	/**
+	 * THE «TICK THE THINGS YOU HAVE LEARNT» LISTS ARE A TICK BOX (a whole-page pass). After the lead pair «Tohua ngā mea kua
+	 * akona e koe …» / «Tick the things that you have learnt about …», the writer's two bulleted lists (one a language) are the
+	 * learner's tick list: six of the seven pool modules that type it publish a selection box, five with one list a language,
+	 * each item select="tick" (PMT101_3_0, TRR111_5.0, TRR109_5.0); PageForge built two plain lists. The pair of lists right after
+	 * an English lead that matches the data's pattern becomes the box: the te reo list, then the English list, as ordered lists.
+	 * Data flag: elements.dual_language.learnt_tick_box   Env toggle: TICKLEARNTBOX_OFF
+	 *
+	 * @param {string} html - the assembled page
+	 * @returns {string} the page with each such list pair built as a selection box
+	 */
+	static LearntTickBox(html) {
+		const c = DataService.Data.EmitTemplates?.elements?.dual_language?.learnt_tick_box;
+		if (!c || c.enabled === false || !c.lead_pattern || typeof html !== "string" || html.indexOf(" reo>") < 0
+			|| (typeof process !== "undefined" && process.env && process.env[c.env ?? "TICKLEARNTBOX_OFF"])) return html;
+		const lead = new RegExp(c.lead_pattern, "iu");
+		const tl = c.trailing_line;
+		const tailOn = !!tl && tl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tl.env ?? "TICKLEARNTTAIL_OFF"]);
+		return html.replace(/(<p eng>((?:(?!<\/p>)[\s\S])*)<\/p>\s*)<ul (reo|eng)>([\s\S]*?)<\/ul>\s*<ul (reo|eng)>([\s\S]*?)<\/ul>((\s*)<p reo>((?:(?!<\/p>)[\s\S])*)<\/p>\s*<p eng>((?:(?!<\/p>)[\s\S])*)<\/p>(?=\s*(?:<h[2-6]\b|<\/div>)))?/g,
+			(all, leadHtml, leadText, l1, in1, l2, in2, tailAll, tailGap, tReo, tEng) => {
+				const tailBack = tailAll ?? "";
+				if (l1 === l2 || !lead.test(leadText.replace(/<[^>]+>/g, "").trim())) return all;
+				if (/<ul\b|<ol\b/.test(in1 + in2)) return all;
+				const items = (inner) => [...inner.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1].trim());
+				const lists = { [l1]: items(in1), [l2]: items(in2) };
+				if (lists.reo.length < (c.min_items ?? 2) || lists.eng.length < (c.min_items ?? 2)) return all;
+				// THE UNBULLETED LAST LINE OF EACH COLUMN (learnt_tick_box.trailing_line; env TICKLEARNTTAIL_OFF): a sentence pair typed
+				// without a bullet straight after the lists and before a heading («Mā roto mai i Te Tiriti o Waitangi …» / «Through Te
+				// Tiriti o Waitangi we are guided …», PMT101 page 3) is each list's last item, as published; a bold label pair
+				// («Te Reo Māori» / «English») or a pair that does not end a sentence is never taken.
+				let taken = false;
+				if (tailOn && tailAll) {
+					const sentence = (x) => { const t = String(x).replace(/<[^>]+>/g, "").trim(); return /[.!?]$/.test(t) && !/^<b>[\s\S]*<\/b>$/.test(String(x).trim()) && t.split(/\s+/).length >= (tl.min_words ?? 4); };
+					if (sentence(tReo) && sentence(tEng)) { lists.reo.push(tReo.trim()); lists.eng.push(tEng.trim()); taken = true; }
+				}
+				const ol = (lang) => Utils.FillTemplate(c.list_template, { lang, items: lists[lang].map((x) => Utils.FillTemplate(c.item_template, { text: x })).join("\n") });
+				return leadHtml + Utils.FillTemplate(c.box_template, { lists: `${ol("reo")}\n${ol("eng")}` }) + (taken ? "" : tailBack);
+			});
+	}
+
+	/**
 	 * THE LIST IN THE OTHER LANGUAGE TAKES THAT LANGUAGE'S TAG (a whole-page pass). A tagged list pair — `<ul reo>…</ul>`
 	 * then `<ul eng>…</ul>`, either order — whose reo-tagged list reads as English and whose eng-tagged list reads as te reo
 	 * (the share of its words that fit the te reo orthography, data maori_word_pattern) was typed in the other columns: the

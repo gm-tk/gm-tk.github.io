@@ -348,6 +348,7 @@ class DocxExtractor {
 	// pair, like the hover sentinels U+E000/E001); PageAssembler / ManifestBuilder swap it
 	// for the markup at the very end. Process-wide (a run never reads another run's ids).
 	static #math = [];
+	static #txbxMark = false;   // mark lifted text-box lines that hold a tab (paragraph.tab_run_table.box_columns)
 	static MathRegister(html) { this.#math.push(String(html)); return this.#math.length - 1; }
 	static MathSentinel(id) { return String.fromCharCode(0xE010) + id + String.fromCharCode(0xE011); }
 	static MathReplace(text) {
@@ -2031,7 +2032,16 @@ class DocxExtractor {
 		const para = (text) => ({ kind: "para", text, links: (b.rowLinks?.[0] ?? []).filter((l) => l && l.text && text.includes(String(l.text))), wtPage: b.wtPage, list: "", listLevel: 0 });
 		const O = "\u{1f534}[RED TEXT] ", X = " [/RED TEXT]\u{1f534}";
 		const out = [para(`${O}[Activity ${m[1]}]${X}${m[2].trim()}`)];
-		for (const s of segs.slice(1)) if (String(s).trim()) out.push(para(String(s).trim()));
+		// the cell's Word-numbered lines stay numbered (the extractor marks every cell list «• »; block.cellNumbered names the numbered
+		// ones): PWY1006's «1. Think about different experiences …» / «2. Fill out the table …» are the box's numbered steps, as
+		// published. Data tables.journal_activity_table.numbered_lines; env JOURNALOL_OFF.
+		const _nl = c.numbered_lines;
+		const _nums = (_nl && _nl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_nl.env ?? "JOURNALOL_OFF"])
+			&& Array.isArray(b.cellNumbered?.[0]?.[0])) ? new Set(b.cellNumbered[0][0].map((x) => String(x).trim())) : null;
+		for (const s of segs.slice(1)) if (String(s).trim()) {
+			const t = String(s).trim();
+			out.push(para(_nums && _nums.has(t) ? t.replace(/^\u2022\s+/, "1. ") : t));
+		}
 		// the bare-tag box ends with its journal button when the cell types none (bare_tag.journal_button; env JOURNALBARECLOSE_OFF)
 		const jb = bareHit ? bt.journal_button : null;
 		if (jb && jb.enabled !== false && jb.line && !(typeof process !== "undefined" && process.env && process.env[jb.env ?? "JOURNALBARECLOSE_OFF"])
@@ -3198,6 +3208,11 @@ class DocxExtractor {
 		// Data: Input_Doc_Rules.paragraph.textbox_lift   Env toggle: TXBXLIFT_OFF
 		const _tbl = rules.paragraph?.textbox_lift;
 		const _bodyXml = xml.slice(xml.indexOf("<w:body>") + 8, xml.lastIndexOf("</w:body>"));
+		{
+			const _tr = rules.paragraph?.tab_run_table, _bc = _tr?.box_columns;
+			const _on = (c, e) => !!c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env ?? e]);
+			DocxExtractor.#txbxMark = !!_tr && _tr.enabled !== false && _on(_bc, "TABBOXCOLS_OFF");   // each form has its own switch
+		}
 		const _liftedBody = _tbl && _tbl.enabled !== false
 			&& !(typeof process !== "undefined" && process.env && process.env[_tbl.env ?? "TXBXLIFT_OFF"])
 			? this.#liftTextBoxes(_bodyXml, _tbl) : _bodyXml;
@@ -3264,6 +3279,55 @@ class DocxExtractor {
 				}
 				const readXml = body.slice(at, readTo);
 				const tblBlock = this.#parseTable(readXml, rels, page, rules, numFormats);
+				// THE PICTURE'S CAPTION REQUEST IN A TABLE CELL GOES. GEFUN01's «du / ihr / Sie» table types under each cell's pasted picture
+				// a red «[Caption image of 1 pretzel man AV#8]» (the designer's request for the picture's caption); the published page
+				// (GEFUN01_0_0 lines 500–510) builds the table with the pictures and the cells' words, the requests dropped. Kept in the
+				// cell, the request is a tag the page cannot show, so the whole table went to the hand-off page (the leak guard). A cell's
+				// red piece that is only such a request is removed. Only GEFUN01 types «[Caption image of …]» (GENO901's numbered
+				// «[Caption image 54]» lines are another form and are left). Data tables.caption_request_in_cell {pattern}; env CELLCAPREQ_OFF.
+				{
+					const _cr = rules.tables?.caption_request_in_cell;
+					if (_cr && _cr.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_cr.env ?? "CELLCAPREQ_OFF"])
+						&& Array.isArray(tblBlock?.rows)) {
+						const re = new RegExp("\\s*\u{1f534}\\[RED TEXT\\]\\s*(?:" + _cr.pattern + ")\\s*\\[\\/RED TEXT\\]\u{1f534}\\s*", "giu");
+						// a red Media List request in a cell that also types as many stock-photo addresses: the address is the picture, the request goes
+						const ml = _cr.media_list_with_address && _cr.media_list_with_address.enabled !== false
+							? new RegExp("\\s*\u{1f534}\\[RED TEXT\\]\\s*(?:" + _cr.media_list_with_address.pattern + ")\\s*\\[\\/RED TEXT\\]\u{1f534}\\s*", "giu") : null;
+						const addrRe = new RegExp(_cr.media_list_with_address?.address_pattern ?? "istockphoto\\.com\\/", "gi");
+						// the Media List decision is the whole cell's (its requests against its addresses); a cell's writer paragraphs are
+						// stripped one by one, the emptied ones dropped, and the cell's text re-joined from them so it still reads as paragraphs
+						const dropMl = (cell) => {
+							if (!ml || typeof cell !== "string") return false;
+							const asks = (cell.match(ml) ?? []).length;
+							const addrs = new Set((cell.match(new RegExp(addrRe.source + "[^\\s\\]]*", "gi")) ?? []).map((x) => x.match(/gm\d+/)?.[0] ?? x)).size;
+							// only in a cell that also types a caption request (GEFUN01's form); elsewhere (GENO901's flag table) the request
+							// beside its address is what the existing picture rule reads
+							re.lastIndex = 0;
+							const cap = re.test(cell);
+							re.lastIndex = 0;
+							return cap && asks > 0 && addrs >= asks;
+						};
+						const strip = (cell, ml2) => {
+							if (typeof cell !== "string" || !cell.includes("\u{1f534}")) return cell;
+							let out = cell.replace(re, (m) => (/\n/.test(m) ? "\n" : " "));
+							if (ml2) out = out.replace(ml, (m) => (/\n/.test(m) ? "\n" : " "));
+							return out.replace(/^ +| +$/g, "");
+						};
+						const marker = rules.table_markers?.in_cell_line_break ?? " / ";
+						const paras = Array.isArray(tblBlock.cellParas) && tblBlock.cellParas.length === tblBlock.rows.length ? tblBlock.cellParas : null;
+						tblBlock.rows = tblBlock.rows.map((row, ri) => (Array.isArray(row) ? row.map((cell, ci) => {
+							if (typeof cell !== "string" || !cell.includes("\u{1f534}")) return cell;
+							const m2 = dropMl(cell);
+							const pa = paras && Array.isArray(paras[ri]) ? paras[ri][ci] : null;
+							if (Array.isArray(pa) && pa.join(marker) === cell) {
+								const kept = pa.map((x) => strip(x, m2)).filter((x) => String(x ?? "").trim());
+								paras[ri][ci] = kept;
+								return kept.join(marker);
+							}
+							return strip(cell, m2).replace(/ \/(?: +\/)+ /g, marker).replace(/^\s*\/ +| +\/\s*$/g, "");
+						}) : row));
+					}
+				}
 				const found = findComments(readXml, true);
 				const all = pendingComments.length ? [...pendingComments, ...found] : found;
 				pendingComments = [];
@@ -3273,6 +3337,16 @@ class DocxExtractor {
 				pos = readTo;
 				continue;
 			} else {
+				// THE TAB-ALIGNED LINES ARE A TABLE (Input_Doc_Rules.paragraph.tab_run_table; env TABRUNTABLE_OFF).
+				{
+					const tr = this.#tabRunTable(body, at, rels, page, rules, numFormats);
+					if (tr) {
+						this.#admitPastedFiles(rels?.pictures, tr.block, blocks, _pstate, true);
+						blocks.push(tr.block);
+						pos = tr.end;
+						continue;
+					}
+				}
 				const end = this.#findClose(body, at, "w:p");
 				const paraXml = body.slice(at, end);
 				const block = this.#parseParagraph(paraXml, rels, numFormats, page, rules);
@@ -3395,6 +3469,10 @@ class DocxExtractor {
 						}
 					}
 				}
+				// a lifted line holding a tab is marked as a text-box line, for the tab-column reading (paragraph.tab_run_table.box_columns)
+				if (DocxExtractor.#txbxMark && /<w:tab\/>|<w:t(?:\s[^>]*)?>[^<]*\t/.test(liftedInner)) {
+					liftedInner = liftedInner.replace(/<w:p(\s|>)(?:(?!<\/w:p>)[\s\S])*?(?:<w:tab\/>|<w:t(?:\s[^>]*)?>[^<]*\t)/g, (m, sp) => "<w:p w:pfTxbx=\"1\"" + (sp === ">" ? ">" : " ") + m.slice(4 + sp.length));
+				}
 				ops.push({ at: c < 0 ? body.length : c + 6, end: null, text: liftedInner });
 			}
 			// apply in position order (a cut always starts inside its anchor, before the anchor's close)
@@ -3511,6 +3589,138 @@ class DocxExtractor {
 		const r = rules ?? ((typeof DataService !== "undefined") ? DataService.Data?.InputDocRules : null);
 		return (r?.paragraph?.self_closed_skip?.enabled ?? true) !== false;
 	};
+
+	/**
+	 * THE TAB-ALIGNED LINES ARE A TABLE. GER1002 lesson 3 types three lines «der Berg ⇥ Die Burg Plesse liegt auf einem Berg. ⇥ ⇥ ⇥»:
+	 * a label, a tab, a sentence, then the tab stops Word keeps for the columns; the published page builds them as one two-column
+	 * table, the red German word in each sentence («auf», «In», «Hinter») printed red and bold. Read as paragraphs, the red word was
+	 * taken for a writer's note — dropped, and each line split in two. A run of top-level paragraphs (at least min_rows) that each
+	 * hold a tab between a label and a sentence, the first ending in start_trailing_tabs tabs or more and the rest in
+	 * continue_trailing_tabs or more, is built as a Word table (one row a line: the words before the first tab, the words after it)
+	 * and read by the table reader; a red run in those lines is lesson text, carried as the red_word_template markup through the
+	 * equation registry's placeholder. Measured on the pool's Word files: GER1002 is the only module that types the form.
+	 * Data Input_Doc_Rules.paragraph.tab_run_table {min_rows, start_trailing_tabs, continue_trailing_tabs, red_word_template};
+	 * env TABRUNTABLE_OFF. Returns { block, end } or null.
+	 */
+	static #tabRunTable(body, at, rels, page, rules, numFormats) {
+		const c = rules?.paragraph?.tab_run_table;
+		if (!c || c.enabled === false) return null;
+		const firstOn = !(typeof process !== "undefined" && process.env && process.env[c.env ?? "TABRUNTABLE_OFF"]);   // the trailing-tab form; the box form has its own switch
+		const redHex = (rules.red_runs?.red_hex_values ?? []).map((h) => String(h).toLowerCase());
+		const runsOf = (px) => [...px.matchAll(/<w:r(?:\s[^>]*)?>[\s\S]*?<\/w:r>/g)].map((m) => m[0]);
+		// a tab is a Word tab mark or a tab character inside the text (a text box's lines carry them as characters)
+		const toks = (run) => [...run.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:tab\/>/g)].flatMap((m) => (m[1] !== undefined
+			? m[1].split("\t").flatMap((t, i) => (i ? [{ tab: true }, { t }] : [{ t }])) : [{ tab: true }]));
+		// the line's shape: its trailing tab count, and whether a tab stands between words before and after it
+		const shape = (px) => {
+			const T = runsOf(px).flatMap(toks);
+			let i = T.length - 1;
+			let trail = 0;
+			while (i >= 0 && (T[i].tab || !String(T[i].t ?? "").trim())) { if (T[i].tab) trail++; i--; }
+			const k = T.slice(0, i + 1).findIndex((x) => x.tab);
+			if (k < 0) return null;
+			const before = T.slice(0, k).map((x) => x.t ?? "").join("").trim();
+			const after = T.slice(k + 1, i + 1).map((x) => x.t ?? "").join("").trim();
+			return before && after ? { trail } : null;
+		};
+		// THE SECOND FORM — COLUMNS TYPED IN A TEXT BOX. GER1002 lesson 7 types, in a text box, «1st idea ⇥⇥⇥ 2nd idea ⇥ 3rd idea ⇥⇥ 4th
+		// idea …» then three sentences cut into the same four columns by runs of tabs («Ich ⇥⇥⇥⇥ habe ⇥⇥⇥ zwei Betten ⇥⇥ in meinem
+		// Zimmer.»); the published page builds a four-column table, the first line its heading row. Lines typed outside a text box in
+		// that shape are word grids, drag activities and lists on their published pages (AGH1004, CHFUN05, ENGJ302, GEFUN01, HES1006,
+		// JPN1004, OSAI301), so the form is read only on the lift's marked text-box lines: at least box_columns.min_rows lines in a row,
+		// each cut by tab runs into the same number (at least min_columns) of non-empty columns. A red run there is plain lesson text
+		// (box_columns.red_word_template; the published heading prints «2nd idea» plain). Data paragraph.tab_run_table.box_columns;
+		// env TABBOXCOLS_OFF.
+		if (DocxExtractor.#txbxMark && body.startsWith("<w:p w:pfTxbx=\"1\"", at)) {
+			const bc = c.box_columns;
+			const colsOf = (px) => {
+				const out = [[]];
+				let pendingTab = false;
+				for (const run of runsOf(px)) {
+					const rPr = run.match(/<w:rPr>[\s\S]*?<\/w:rPr>/)?.[0] ?? "";
+					const red = redHex.includes(rPr.match(/<w:color w:val="([0-9A-Fa-f]{6})"/)?.[1]?.toLowerCase());
+					for (const tk of toks(run)) {
+						if (tk.tab) { pendingTab = true; continue; }
+						if (!tk.t.trim()) { continue; }
+						if (pendingTab && out[out.length - 1].length) out.push([]);
+						pendingTab = false;
+						out[out.length - 1].push({ t: tk.t, rPr, red });
+					}
+				}
+				return out.filter((cell) => cell.length);
+			};
+			const rowsC = [];
+			let curB = at, n = 0;
+			while (curB < body.length && body.startsWith("<w:p w:pfTxbx=\"1\"", curB)) {
+				const end = this.#findClose(body, curB, "w:p");
+				const cl = colsOf(body.slice(curB, end));
+				if (cl.length < (bc.min_columns ?? 3) || (n && cl.length !== n)) break;
+				n = cl.length;
+				rowsC.push({ cl, pPr: body.slice(curB, end).match(/<w:pPr>[\s\S]*?<\/w:pPr>/)?.[0] ?? "" });
+				curB = end;
+				while (curB < body.length && /\s/.test(body[curB])) curB++;
+			}
+			if (rowsC.length >= (bc.min_rows ?? 3)) {
+				const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+				const tplB = bc.red_word_template ?? "{text}";
+				const xml = "<w:tbl>" + rowsC.map(({ cl, pPr }) => "<w:tr>" + cl.map((cell) => {
+					const rs = cell.map((x, i) => {
+						const t = i === 0 ? x.t.replace(/^\s+/, "") : x.t;
+						if (x.red && tplB !== "{text}") {
+							const id = DocxExtractor.MathRegister(Utils.FillTemplate(tplB, { text: esc(t.trim()) }));
+							return `<w:r><w:t xml:space="preserve">${DocxExtractor.MathSentinel(id)}</w:t></w:r>`;
+						}
+						return `<w:r>${x.rPr.replace(/<w:color [^>]*\/>/g, "")}<w:t xml:space="preserve">${t}</w:t></w:r>`;
+					}).join("");
+					return `<w:tc><w:p>${pPr}${rs}</w:p></w:tc>`;
+				}).join("") + "</w:tr>").join("") + "</w:tbl>";
+				return { block: this.#parseTable(xml, rels, page, rules, numFormats), end: curB };
+			}
+		}
+		if (!firstOn) return null;
+		const lines = [];
+		let cur = at;
+		while (cur < body.length && (body.startsWith("<w:p ", cur) || body.startsWith("<w:p>", cur))) {
+			const gt = body.indexOf(">", cur);
+			if (gt > 0 && body[gt - 1] === "/") break;   // a self-closed empty paragraph ends the run
+			const end = this.#findClose(body, cur, "w:p");
+			const px = body.slice(cur, end);
+			const sh = shape(px);
+			if (!sh || sh.trail < (lines.length ? (c.continue_trailing_tabs ?? 1) : (c.start_trailing_tabs ?? 2))) break;
+			lines.push(px);
+			cur = end;
+			while (cur < body.length && /\s/.test(body[cur])) cur++;
+		}
+		if (lines.length < (c.min_rows ?? 2)) return null;
+		const esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+		const tpl = c.red_word_template ?? "<span style=\"color:red;\"><b>{text}</b></span>";
+		const rowsXml = lines.map((px) => {
+			const pPr = px.match(/<w:pPr>[\s\S]*?<\/w:pPr>/)?.[0] ?? "";
+			const cells = [[], []];
+			let side = 0;
+			for (const run of runsOf(px)) {
+				const rPr = run.match(/<w:rPr>[\s\S]*?<\/w:rPr>/)?.[0] ?? "";
+				const red = redHex.includes(rPr.match(/<w:color w:val="([0-9A-Fa-f]{6})"/)?.[1]?.toLowerCase());
+				for (const tk of toks(run)) {
+					if (tk.tab) { if (side === 0) side = 1; continue; }
+					let t = tk.t;
+					if (red && t.trim()) {
+						const raw = t.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&apos;/g, "'");
+						const lead = raw.match(/^\s*/)[0], tail = raw.match(/\s*$/)[0];
+						const id = DocxExtractor.MathRegister(Utils.FillTemplate(tpl, { text: esc(raw.trim()) }));
+						cells[side].push(`<w:r><w:t xml:space="preserve">${esc(lead)}${DocxExtractor.MathSentinel(id)}${esc(tail)}</w:t></w:r>`);
+					} else {
+						const rPrBlack = rPr.replace(/<w:color [^>]*\/>/g, "");
+						cells[side].push(`<w:r>${rPrBlack}<w:t xml:space="preserve">${t}</w:t></w:r>`);
+					}
+				}
+			}
+			return "<w:tr>" + cells.map((rs) => `<w:tc><w:p>${pPr}${rs.join("")}</w:p></w:tc>`).join("") + "</w:tr>";
+		}).join("");
+		const block = this.#parseTable("<w:tbl>" + rowsXml + "</w:tbl>", rels, page, rules, numFormats);
+		if (c.first_row_data !== false) block.firstRowData = true;   // its first line is a row of words, not column labels (as published)
+		return { block, end: cur };
+	}
 
 	/** Is the nested-table reading on? (Input_Doc_Rules.nested_tables; env NESTEDTBL_OFF) */
 	static #ntOff = false;
@@ -3945,6 +4155,144 @@ class DocxExtractor {
 			}
 		}
 
+		// THE WRITER'S «[math]» REQUEST IS A TYPESET NUMBER SENTENCE. MXDI210 types a red «[math]» before each number sentence
+		// («🔴[math]🔴 89 – 69 = 2 x 10», «[math] 320 − ___ = 150», «the equals ([math] =) sign»); the published pages set every one as
+		// MathML (141 of them: numbers as <mn>, the signs + − × ÷ < > = and the «___» blank as <mo>). The tag was printed as a
+		// Writers Note, or leaked into a table cell as «[math]». The number sentence typed straight after the tag (numbers, signs,
+		// blanks; it stops at the first other character) is built as that MathML through the equation registry, and the tag is
+		// taken out of the red piece (any other tag in it, «[Front]», stays). Data red_runs.math_request {marker_pattern,
+		// number_pattern, operators, wrapper}; env MATHREQ_OFF.
+		{
+			const _mr = rules.red_runs?.math_request;
+			if (_mr && _mr.enabled !== false && pieces.length > 1 && pieces.some((x) => x.red && /\[\s*math\s*\]/i.test(x.text))
+				&& !(typeof process !== "undefined" && process.env && process.env[_mr.env ?? "MATHREQ_OFF"])) {
+				const mk = new RegExp(_mr.marker_pattern ?? "\\[\\s*math\\s*\\]", "i");
+				const ops = _mr.operators ?? {};
+				const opChars = Object.keys(ops).filter((o) => !/^_+$/.test(o) && o !== "x").map((o) => o.replace(/[\\\]^-]/g, "\\$&")).join("");
+				const tokRe = new RegExp(`^(\\s*)(${_mr.number_pattern ?? "\\d+"}|[${opChars}]|x(?=\\s*[\\d_])|_{2,})`, "u");
+				for (let k = 0; k < pieces.length; k++) {
+					if (!pieces[k].red || !mk.test(pieces[k].text)) continue;
+					// the black text after the tag (past any blank red spacing), up to the next red piece
+					let st = k + 1;
+					while (st < pieces.length && pieces[st].red && !pieces[st].text.trim()) st++;
+					let j = st, black = "";
+					while (j < pieces.length && !pieces[j].red) { black += pieces[j].text; j++; }
+					let rest = black, used = 0, toks = [];
+					for (;;) {
+						const m = tokRe.exec(rest);
+						if (!m) break;
+						toks.push(m[2]); used += m[0].length; rest = rest.slice(m[0].length);
+					}
+					if (!toks.length) continue;
+					const build = (ts) => Utils.FillTemplate(_mr.wrapper ?? "<math>{inner}</math>", {
+						inner: ts.map((t) => /^\d/.test(t) ? `<mn>${t}</mn>` : `<mo>${ops[/^_+$/.test(t) ? "___" : t] ?? t}</mo>`).join("") });
+					// A LIST OF SIGNS («using >, <, and =»): each sign after the first, behind a comma or «and» / «or», is its own
+					// maths, as published (MXDI210_3_0); only when the tag's own sentence is one sign
+					const out = [DocxExtractor.MathSentinel(DocxExtractor.MathRegister(build(toks)))];
+					if (toks.length === 1 && !/^\d/.test(toks[0]) && _mr.sign_list_separator) {
+						const sepRe = new RegExp(`^(${_mr.sign_list_separator})([${opChars}])(?![\\d${opChars}])`, "u");
+						for (;;) {
+							const m = sepRe.exec(rest);
+							if (!m) break;
+							out.push(m[1], DocxExtractor.MathSentinel(DocxExtractor.MathRegister(build([m[2]]))));
+							used += m[0].length; rest = rest.slice(m[0].length);
+						}
+					}
+					// take the used characters (and the spaces before the first token) out of the black pieces
+					let left = used;
+					for (let q = st; q < j && left > 0; q++) {
+						const n = Math.min(left, pieces[q].text.length);
+						pieces[q] = { ...pieces[q], text: pieces[q].text.slice(n) };
+						left -= n;
+					}
+					const tag = pieces[k].text.replace(mk, "");
+					pieces[k] = { ...pieces[k], text: tag.trim() ? tag : "" };
+					pieces.splice(st, 0, ...out.map((t) => ({ text: t, red: false })));
+					k = st + out.length - 1;
+				}
+				for (let q = pieces.length - 1; q >= 0; q--) if (pieces[q].text === "" && !pieces[q].link) pieces.splice(q, 1);
+			}
+		}
+
+		// THE DROPBOX TAG BEFORE AN ACTIVITY NUMBER OPENS THAT ACTIVITY. CHNO901 opens six tasks as red «[dropbox]» then black
+		// «1GHanzi Practice» (the activity number run into its title); the published page opens a dropbox activity box numbered 1G
+		// headed «Hanzi Practice». A bare «[dropbox]» reads as the dropdown widget (no widget is there), so no box was opened. The
+		// paragraph whose first red piece is only the dropbox tag and whose black text opens with an activity number (digits and
+		// one capital letter) becomes the activity opener «[activity_tag] 1G Hanzi Practice»; a «[dropbox]» before an upload note
+		// or a button (CEDR101, ENGC401, HPRE203, TEDC402) has no number after it and is left as it is. A BOLD number («**1F****Lesson one
+		// task**», FRNO901, FRNO902) is the form the dropbox opener already builds, so it is left to it (plain_number_only).
+		// Data red_runs.dropbox_numbered_activity {bracket_pattern, number_pattern, activity_tag}; env DBXNUMACT_OFF.
+		{
+			const _dn = rules.red_runs?.dropbox_numbered_activity;
+			if (_dn && _dn.enabled !== false && pieces.length > 1 && pieces[0].red
+				&& !(typeof process !== "undefined" && process.env && process.env[_dn.env ?? "DBXNUMACT_OFF"])
+				&& new RegExp(_dn.bracket_pattern, "iu").test(pieces[0].text.trim())) {
+				let st = 1;
+				while (st < pieces.length && pieces[st].red && !pieces[st].text.trim()) st++;
+				const blackAll = pieces.slice(st).map((x) => (x.red && x.text.trim() ? "\u0000" : x.text)).join("");
+				const m = new RegExp(_dn.number_pattern, "u").exec(blackAll);
+				if (st < pieces.length && !pieces[st].red && m && blackAll.indexOf("\u0000") < 0
+					&& !(_dn.plain_number_only !== false && pieces[st].bold)) {
+					const title = blackAll.slice(m[0].length).trim();
+					pieces[0] = { ...pieces[0], text: Utils.FillTemplate(_dn.opener ?? "[{tag}] ", { tag: _dn.activity_tag ?? "Activity" }) };
+					pieces.splice(st, pieces.length - st, { ...pieces[st], text: m[1] + (title ? " " + title : "") });
+				}
+			}
+		}
+
+		// A WRITER'S LABEL TYPED IN RED WITHOUT ITS BRACKETS IS ITS TAG. «🔴Hoa ako Note (Supervisor note in other contexts):🔴 Content
+		// has been chosen …» (XFUN01) opens the paragraph with the label of a supervisor note but no «[…]», so it was printed as the
+		// writer's red note and the text as lesson text; the published page builds it as a supervisor box («Supervisor note»). A
+		// paragraph whose FIRST piece is red, holds no bracket and matches one of the data's labels becomes that label's tag.
+		// Data red_runs.bare_label_tags {labels: [{pattern, tag}]}; env BARELABELTAG_OFF.
+		{
+			const _bl = rules.red_runs?.bare_label_tags;
+			if (_bl && _bl.enabled !== false && pieces.length > 1 && pieces[0].red
+				&& !(typeof process !== "undefined" && process.env && process.env[_bl.env ?? "BARELABELTAG_OFF"])) {
+				const t0 = String(pieces[0].text ?? "").trim();
+				const hit = !/[\[\]]/.test(t0) && (_bl.labels ?? []).find((x) => new RegExp(x.pattern, "iu").test(t0));
+				if (hit && pieces.slice(1).some((x) => !x.red && String(x.text).trim())) pieces[0] = { ...pieces[0], text: `[${hit.tag}] ` };
+			}
+		}
+
+		// THE HOVER WORD TYPED BEFORE ITS MARKER. The writer types the word in red, then a bare red «[hover trigger]», then the
+		// definition in black to the end of the paragraph («… police or the» + red «District Court.» + red «[hover trigger]» + «The
+		// local authority where judges help solve problems when a law is broken.», OSAH301). Red is the writer's note, so the word
+		// was dropped and the definition printed as its own paragraph; the published page hovers the word with the definition.
+		// Rebuilt to the usual form: the word black, then red «[hover trigger: definition]». Data
+		// red_runs.bracket_donation.postfix_hover {marker_pattern, max_term_chars}; env HOVERPOSTFIX_OFF.
+		{
+			const _ph = rules.red_runs?.bracket_donation?.postfix_hover;
+			if (_ph && _ph.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_ph.env ?? "HOVERPOSTFIX_OFF"])) {
+				const mk = new RegExp(_ph.marker_pattern ?? "^\\s*\\[\\s*hover\\s*-?\\s*trigger\\s*\\]\\s*$", "i");
+				const maxT = _ph.max_term_chars ?? 60;
+				for (let k = 0; k + 2 < pieces.length; k++) {
+					if (!pieces[k].red) continue;
+					const term = pieces[k].text;
+					if (!term.trim() || /[\[\]]/.test(term) || term.trim().length > maxT) continue;
+					// the marker may span red pieces (spaces between); gather red pieces after the term
+					// (a blank black piece between them is spacing, not lesson text)
+					let j = k + 1, mtxt = "";
+					while (j < pieces.length && (pieces[j].red || !pieces[j].text.trim())) { mtxt += pieces[j].text; j++; }
+					if (!pieces.slice(k + 1, j).some((x) => x.red)) continue;
+					if (!mk.test(mtxt) || j >= pieces.length) continue;
+					const rest = pieces.slice(j);
+					if (rest.some((x) => x.red) || /[\[\]\n]/.test(rest.map((x) => x.text).join(""))) continue;
+					const def = rest.map((x) => x.text).join("").trim();
+					if (!def) continue;
+					const before = pieces[k - 1] && !pieces[k - 1].red && !/\s$/.test(pieces[k - 1].text) ? " " : "";
+					// the word's closing stop goes after the marker, so the hover covers the word and the stop stays outside it
+					const tw = term.trim(), stop = (/[.,;:!?]+$/.exec(tw) || [""])[0], word = tw.slice(0, tw.length - stop.length);
+					if (!word.trim()) continue;
+					pieces.splice(k, pieces.length - k,
+						{ ...pieces[k], text: before + word, red: false },
+						{ ...pieces[k], text: " [hover trigger: " + def + "]", red: true },
+						...(stop ? [{ ...pieces[k], text: stop, red: false }] : []));
+					break;
+				}
+			}
+		}
+
 		// THE UNDERLINE GUARD: only an underlined piece INSIDE a sentence keeps its mark — when no black piece without an
 		// underline holds a letter or digit (a whole underlined line, usually a heading), every mark goes; a marked piece with
 		// no letter or digit (an underlined blank of spaces) stays plain too. A piece the bracket donation above turned red
@@ -4186,7 +4534,14 @@ class DocxExtractor {
 						// (a space at the edge between them keeps the markers apart: formatting_markers.bold_italic.spaced_next; env BOLDITALICSPACE_OFF)
 						const _bisn = bi?.spaced_next;
 						const _spacedNext = !!_bisn && _bisn.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_bisn.env ?? "BOLDITALICSPACE_OFF"])
-							&& !!pieces[i] && (bTail === " " || /^s/.test(String(pieces[i].text ?? "")));
+							&& !!pieces[i] && (bTail === " " || /^s/.test(String(pieces[i].text ?? ""))
+								// THE SPACE MAY OPEN THE NEXT RUN: «***Two Cars, One Night***» then « **by Taika Waititi**» (ENGS302 lesson 2's
+								// heading) — Word keeps the space at the head of the bold run, and the test above reads the letter «s», not a
+								// space, so the name lost its italics. Data formatting_markers.bold_italic.spaced_next.next_leads_space;
+								// env BOLDITALICLEAD_OFF.
+								|| (!!_bisn.next_leads_space && _bisn.next_leads_space.enabled !== false
+									&& !(typeof process !== "undefined" && process.env && process.env[_bisn.next_leads_space.env ?? "BOLDITALICLEAD_OFF"])
+									&& /^\s/.test(String(pieces[i].text ?? ""))));
 						const _styledNext = !_spacedNext && !!pieces[i] && !pieces[i].red && (pieces[i].bold || pieces[i].italic) && !!String(pieces[i].text ?? "").trim();
 						if (bold && italic && bi && bi.enabled !== false && /[\p{L}\p{N}]/u.test(blackText) && !blackText.includes("*") && !_styledNext && !/\*\s*$/.test(out)
 							&& !(typeof process !== "undefined" && process.env && process.env[bi.env ?? "BOLDITALIC_OFF"])) {

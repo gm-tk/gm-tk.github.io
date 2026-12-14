@@ -712,6 +712,14 @@ class NotesAndComments {
 		// env TAGNOTEDROP_OFF): «Writers Note: [hoverbubble]» typed in a table cell (MXFU402)
 		const _dt = cfg.drop_tag_notes;
 		if (_dt && _dt.enabled !== false && !env[_dt.env || "TAGNOTEDROP_OFF"] && _dt.pattern) {
+			// THE TAGGED CELL IS A SPEECH BUBBLE (note_tidy.drop_tag_notes.bubble_cell; env BUBBLECELL_OFF): a table cell of plain words
+			// whose only other content is that note is built as the published page builds it, the words in a no-hover speech bubble
+			// (MXFU402's three team members' quotes, published as «bubble-top no-hover» speech bubbles in the table's cells)
+			const _bc = _dt.bubble_cell;
+			if (_bc && _bc.enabled !== false && !env[_bc.env || "BUBBLECELL_OFF"] && _bc.template) {
+				html = html.replace(new RegExp("<(td|th)>((?:(?!<\\/?(?:td|th|p|div|ul|ol|table)\\b)[\\s\\S])+?)<p class=\"cv2-note\"[^>]*>\\s*" + _dt.pattern + "\\s*<\\/p><\\/\\1>", "gi"),
+					(m, cell, words) => (words.trim() ? `<${cell}>` + Utils.FillTemplate(_bc.template, { content: words.trim() }) + `</${cell}>` : m));
+			}
 			html = html.replace(new RegExp("[ \\t]*<p class=\"cv2-note\"[^>]*>\\s*" + _dt.pattern + "\\s*<\\/p>\\n?", "gi"), "");
 		}
 		// a note whose only words are the journal mark goes (note_tidy.drop_journal_mark_notes; env JOURNALNOTEDROP_OFF)

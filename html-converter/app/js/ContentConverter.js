@@ -4684,6 +4684,8 @@ class ContentConverter {
 					continue;
 				}
 			}
+			// a line the writer's sized table request took into its table renders nothing on its own turn (elements.table.size_request)
+			if (it.type === "black" && it._tableReqConsumed) continue;
 			if (it.type === "black") {
 				rowFor("textRun");
 				// a sentence followed at once by an empty open-box tag («… one of your actions. [insert text box]») is a typing
@@ -6499,6 +6501,16 @@ class ContentConverter {
 			if (Array.isArray(menu[k])) for (const c of menu[k]) if (c && typeof c.html === "string" && c.html) c.html = this.#menuLabelForm(c.html, !!page.isOverview);
 		}
 		MenuBuilder.goalLeadBold(menu, run);   // a goal's bold lead-in words are plain (GOALLEADBOLD_OFF)
+		// THE MENU'S PICTURE-LIBRARY LINKS (stock_source_link.menu_links; env STOCKMENULINK_OFF): the overview menu is built apart
+		// from the lesson text, so a writer's «[Insert photo “Shape”] __here__ [LINK: <iStock page>]» in it (DAN1003's overview)
+		// stayed a learner link; the same rule as the lesson text turns it into the developer's red note.
+		{
+			const _ml = DataService.Data.EmitTemplates.elements?.stock_source_link?.menu_links;
+			if (_ml && _ml.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_ml.env ?? "STOCKMENULINK_OFF"])) {
+				for (const k of Object.keys(menu)) if (typeof menu[k] === "string" && menu[k].includes("<a ")) menu[k] = this.#stockSourceLinks(menu[k], run);
+				for (const k of ["tab1Cols", "tab2Cols", "extraTabs"]) for (const c of (Array.isArray(menu[k]) ? menu[k] : [])) if (c && typeof c.html === "string") c.html = this.#stockSourceLinks(c.html, run);
+			}
+		}
 
 		// THE 6-LEVEL PRECEDENCE CASCADE — live engine application. This lets a module's
 		// overview menu inherit structural width decisions from the nearest previously-developed
@@ -6563,7 +6575,7 @@ class ContentConverter {
 		// "div.crumbs" + "div.inquiryPanel" elements at each "[Tab N]" sentinel position.
 		// inquiryActive then tells SkeletonBuilder whether to emit the inquiry page's body
 		// class and footer.
-		const finalBody0 = PanelsBuilder.inquiryPanels(this.#stockSourceLinks(bodyHtml, run),
+		const finalBody0 = PanelsBuilder.inquiryPanels(this.#labelBox(this.#stockSourceLinks(bodyHtml, run), run),
 			{ on: inquiryMode, sentinel: INQ_SENTINEL, labels: inquiryLabels,
 				cedMode: cedInquiryMode, cedLabels: cedInq.labels, headingLabel: _headingLabelOn,
 				sectionMode: secInquiryMode, sectionLabels: secInq.labels,
@@ -7341,6 +7353,30 @@ class ContentConverter {
 		return !!letters && c.prefixes.some((p) => String(p).toUpperCase() === letters);
 	}
 
+	/** THE WRITER'S BOLD QUESTION LABEL AND ITS QUESTIONS ARE A BOX. A bold line that is only one of the data's labels
+	 *  («**Thinking questions**», ENGI405, ten times) followed by its questions — a bulleted list, or plain lines that each hold
+	 *  a «?» — is built as the published pages build it: an alert box, the label its <h5>, the questions its list (ENGI405_1.0
+	 *  lines 53–62). Runs on the whole body, so a label inside a built panel is read too. Data elements.label_box; env QLABELBOX_OFF. */
+	static #labelBox(html, run) {
+		const c = DataService.Data.EmitTemplates.elements?.label_box;
+		if (!c || c.enabled === false || !html || !Array.isArray(c.labels) || !c.labels.length
+			|| (typeof process !== "undefined" && process.env && process.env[c.env ?? "QLABELBOX_OFF"])) return html;
+		const esc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, "\\	/** A picture library's address the writer typed to say where a picture comes from");
+		const lab = c.labels.map(esc).join("|");
+		const P = "<p>((?:(?!<\\/p>)[\\s\\S])*)<\\/p>";
+		const re = new RegExp(`<p>\\s*<b>\\s*(${lab})\\s*:?\\s*<\\/b>\\s*<\\/p>\\s*(?:<ul>((?:(?!<\\/?ul>)[\\s\\S])*)<\\/ul>|((?:<p>(?:(?!<\\/p>)[\\s\\S])*\\?(?:(?!<\\/p>)[\\s\\S])*<\\/p>\\s*)+))`, "gi");
+		let n = 0;
+		const out = String(html).replace(re, (w, label, ul, ps) => {
+			const items = ul != null ? ul.trim()
+				: [...ps.matchAll(new RegExp(P, "g"))].map((m) => `<li>${m[1].trim()}</li>`).join("\n");
+			if (!items) return w;
+			n++;
+			return Utils.FillTemplate(c.box, { label: label.trim(), items });
+		});
+		if (n) run?.AddNote?.("info", "ContentConverter", `${n} bold question label(s) with their questions built as a box (label_box).`);
+		return out;
+	};
+
 	/** A picture library's address the writer typed to say where a picture comes from is not the learner's link: a link
 	 *  whose own words are that address leaves the lesson text and stays as a red note for the developer. The
 	 *  acknowledgements are built elsewhere and keep theirs. Data elements.stock_source_link; env STOCKSRCLINK_OFF. */
@@ -7364,8 +7400,21 @@ class ContentConverter {
 				return Utils.FillTemplate(cfg.note, { url: href });
 			})
 			: out;
+		// A BUTTON THAT LINKS TO A PICTURE LIBRARY (stock_source_link.button_links; env STOCKBTNLINK_OFF): the writer's «[insert
+		// interactive image …] __season cycle__ [LINK: <iStock page>]» (XMES202 lesson 2) or «[button] Yes [Modal] Congratulations! … [image]
+		// <iStock page>» (ENGI401) is built as a button whose address is the stock page, which the pattern above never reads (its
+		// words are a <div>); the published pages show the picture, never such a button. The button's words stay, the address
+		// becomes the same red note.
+		const bl = cfg.button_links;
+		const out3 = bl && bl.enabled !== false && aw && aw.host_pattern && !(typeof process !== "undefined" && process.env && process.env[bl.env ?? "STOCKBTNLINK_OFF"])
+			? out2.replace(/<a href="([^"]+)"[^>]*>\s*<div class="(?:button|externalButton)">((?:[^<]|<\/?(?:b|i|u|strong|em)>)*)<\/div>\s*<\/a>/g, (w, href, words) => {
+				if (!new RegExp(aw.host_pattern, "i").test(href)) return w;
+				n++;
+				return Utils.FillTemplate(bl.template ?? "<p>{words}</p>", { words: String(words).trim() }) + Utils.FillTemplate(cfg.note, { url: href });
+			})
+			: out2;
 		if (n) run?.AddNote?.("info", "ContentConverter", `${n} picture library address(es) moved out of the lesson text into a developer note (stock_source_link).`);
-		return out2;
+		return out3;
 	};
 
 	/**
@@ -7447,6 +7496,11 @@ class ContentConverter {
 		const base = cfg.base_level ?? 3;
 		const maxL = cfg.max_level ?? 5;
 		const skip = new Set(cfg.skip_classes ?? []);
+		// THE CLICK-DROP PANEL KEEPS THE WRITER'S LEVELS (heading_relevel.skip_extra; env CDPANELLEVEL_OFF): «clickDrop» skipped only the button,
+		// so the panel's headings were re-levelled with the page — BLLR206 lesson 3's «[H5] Title» inside its panel became <h4>, where the
+		// published panel holds <h5>Title</h5>
+		if (cfg.skip_extra && cfg.skip_extra.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[cfg.skip_extra.env ?? "CDPANELLEVEL_OFF"]))
+			for (const c of (cfg.skip_extra.classes ?? [])) skip.add(c);
 		// ACTIVITY-ANCHOR EXCLUSION. An activity's own title heading is always emitted at a
 		// FIXED level (h3 — the top content-section level), whereas an ordinary free-body
 		// "[H#]" heading gets its level from the writer's digit plus a body-wide shift. This
@@ -13736,6 +13790,14 @@ class ContentConverter {
 		for (let j = i + 1; j < bodyItems.length && j <= i + 120; j++) {
 			const c = bodyItems[j];
 			if (!c) break;
+			// THE NEXT ACTIVITY'S OPENER ENDS THE WALK EVEN WHEN IT IS CONSUMED (buttons.go_journal.stop_at_activity_opener;
+			// env GJSTOPACT_OFF). SCES401 lesson 8: activity 8E's «[activity 8E]» opener is consumed by its box, so the 8D
+			// drag-and-drop's walk stepped over it and took 8E's own «[button] Go to journal» into 8D; the published page ends
+			// 8E with it (line 377) and 8D with none.
+			if (gjCfg.stop_at_activity_opener && gjCfg.stop_at_activity_opener.enabled !== false
+				&& !(typeof process !== "undefined" && process.env && process.env[gjCfg.stop_at_activity_opener.env ?? "GJSTOPACT_OFF"])
+				&& c.type === "tag" && c.parse?.primary && c.parse.primary.directive !== "CONTAINER_CLOSE"
+				&& new RegExp(gjCfg.stop_at_activity_opener.tag_pattern ?? "^activity\\b", "i").test(String(c.parse.primary.tag ?? ""))) break;
 			if (c._consumed || c.consumedBy !== undefined && c.consumedBy !== null) continue;
 			if (c.type === "black" && !String(c.text ?? "").trim()) continue;
 			const p = c.type === "tag" ? c.parse?.primary : null;
@@ -15524,9 +15586,13 @@ class ContentConverter {
 			{
 				const _kal = _kwd?.in_alert;
 				// (the writer's [H4] holds in an alert box too: keep_writer_digit.in_alert.h4; env ALERTH4KEEP_OFF)
-				const _k4 = _kal?.h4;
-				const _kalDigits = (_kal?.digits ?? []).concat(_k4 && _k4.enabled !== false
-					&& !(typeof process !== "undefined" && process.env && process.env[_k4.env || "ALERTH4KEEP_OFF"]) ? (_k4.digits ?? []) : []);
+				// (and the writer's [H3]: keep_writer_digit.in_alert.h3; env ALERTH3KEEP_OFF — r1525, ALRT-TAG-8: where both pages put
+				// a writer's [H3] inside a box, the published page keeps level 3 in every place, WJLP01, MXDI104, ENWJ108)
+				const _kalDigits = (_kal?.digits ?? []).concat(...["h4", "h3"].map((k) => {
+					const sub = _kal?.[k];
+					return sub && sub.enabled !== false
+						&& !(typeof process !== "undefined" && process.env && process.env[sub.env || `ALERT${k.toUpperCase()}KEEP_OFF`]) ? (sub.digits ?? []) : [];
+				}));
 				if (reOn && _kal && _kal.enabled !== false && _kalDigits.includes(digit) && /^h\d$/.test(tag)
 					&& !(typeof process !== "undefined" && process.env && process.env[_kal.env || "ALERTH5KEEP_OFF"]))
 					_hHtml = _hHtml.replace(/^<h(\d)/, `<h$1 data-wda="${digit}"`);
@@ -15660,6 +15726,36 @@ class ContentConverter {
 		// ---- standalone content table marker --------------------------------
 		if (tag === "table") {
 			// the actual table block follows; it renders when reached
+			// THE WRITER'S SIZED TABLE REQUEST OVER PLAIN LINES (elements.table.size_request; env TABLESIZEREQ_OFF): «[Table 2x9]»
+			// followed by exactly columns × rows plain lines (DTC1004 lesson 2, the nine end-user requirements, each a label line
+			// and its sentence) is that table, filled row by row, as published (DTC1004_2_0 lines 117–155). Any other count, or a
+			// tag among the lines, leaves the lines as they are.
+			{
+				const _sr = DataService.Data.EmitTemplates.elements?.table?.size_request;
+				const _m = _sr && _sr.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_sr.env ?? "TABLESIZEREQ_OFF"])
+					? String(it.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").match(new RegExp(_sr.pattern, "i")) : null;
+				if (_m && !String(it.blackAfter ?? "").trim()) {
+					const cols = +_m[1], nrows = +_m[2], want = cols * nrows;
+					const got = [], used = [];
+					let j = i + 1;
+					for (; j < bodyItems.length && got.length < want; j++) {
+						const c = bodyItems[j];
+						if (!c || c.type !== "black" || c._consumed || c.consumedBy !== undefined) break;
+						used.push(c);
+						for (const ln of String(c.text ?? "").split(/\n/)) if (ln.trim()) got.push(ln.trim());
+					}
+					const nxt = bodyItems[j];
+					const endsClean = !nxt || nxt.type !== "black" || !String(nxt.text ?? "").trim();
+					if (cols >= 1 && nrows >= 1 && got.length === want && endsClean) {
+						for (const c of used) c._tableReqConsumed = true;
+						const rows = [];
+						for (let r = 0; r < nrows; r++) rows.push(got.slice(r * cols, r * cols + cols));
+						run.AddNote("info", "ContentConverter", `The writer's «[Table ${cols}x${nrows}]» request over ${want} plain lines → that table (elements.table.size_request).`);
+						out.push(TablesAndGrids.contentTable({ rows, links: it.block?.links ?? null }, run, false, this.#norm));
+						return out;
+					}
+				}
+			}
 			if (it.blackAfter.trim()) out.push(...ListsAndRuns.renderBlackText(it.blackAfter, run, it.block?.links));
 			return out;
 		}

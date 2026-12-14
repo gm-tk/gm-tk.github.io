@@ -411,7 +411,10 @@ class ListsAndRuns {
 		const _dg = _tbg?.dot_glyphs;
 		const _dgOn = _tbg && _tbg.enabled !== false && _dg && _dg.enabled !== false && (_dg.glyphs ?? []).length
 			&& !(typeof process !== "undefined" && process.env && process.env[_dg.env ?? "DOTBULLET_OFF"]);
-		const _tbgGlyphs = [...((_tbg && _tbg.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_tbg.env ?? "TYPEDBULLET_OFF"])) ? (_tbg.glyphs ?? []) : []), ...(_dgOn ? _dg.glyphs : [])];
+		const _tbgGlyphs = [...((_tbg && _tbg.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_tbg.env ?? "TYPEDBULLET_OFF"])) ? (_tbg.glyphs ?? []) : []), ...(_dgOn ? _dg.glyphs : []),
+			// the middle dot a writer pastes from a Word symbol bullet («·        Start your paragraph …», TRR203, CEDK401): typed_bullet_glyphs.middot
+			// (env MIDDOTBULLET_OFF)
+			...((_tbg?.middot && _tbg.middot.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_tbg.middot.env ?? "MIDDOTBULLET_OFF"])) ? (_tbg.middot.glyphs ?? []) : [])];
 		// the same line typed whole in italics («*● text*»): the italics wrap the whole bullet line and go with the glyph
 		const italicDotRe = _dgOn
 			? new RegExp(`^\\*{1,3}[${_dg.glyphs.map((g) => String(g).replace(/[\]\\^-]/g, "\\$&")).join("")}]\\s+(.*?)\\*{1,3}\\s*$`, "u") : null;
@@ -1907,6 +1910,18 @@ class ListsAndRuns {
 		if (modLang === "ch" && cfg.heading_bar_after !== false && !(typeof process !== "undefined" && process.env && process.env.LANGPREFIXMORE_OFF)) {
 			out = out.replace(/(<h[2-5]>\s*<span class="ch-text">[^<]*<\/span>)\s*\|[ \t]*/g, (m, h) => h + " ");
 		}
+		// A TABLE CELL OF A WORD, ITS PINYIN AND ITS MEANING IS THREE LINES (language_fonts.cell_stack; env CJKCELLSTACK_OFF):
+		// the writer types «他**Tā** *He*» in one cell; the published cell is the word, <br> its bold pinyin (class pinyin),
+		// <br> its italic meaning (CHFUN07_0_0 lines 242–273; CHFUN05 sets its flip-card words the same way).
+		const _cs = cfg.cell_stack;
+		if (modLang === "ch" && _cs && _cs.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_cs.env ?? "CJKCELLSTACK_OFF"])) {
+			const cc = classes.ch, pc = classes.pinyin;
+			out = out.replace(new RegExp(`<td>(<b>)?<span class="${cc}">([^<]+)<\\/span>\\s*(?:<b>)?([^<]+?)\\s*<\\/b>\\s*<i>([^<]+)<\\/i>\\s*<\\/td>`, "g"),
+				(m, ob, word, py, mean) => {
+					if (/[\u3400-\u9fff]/.test(py) || !/[a-zA-Z\u00c0-\u024f]/.test(py)) return m;
+					return Utils.FillTemplate(_cs.template, { ch: cc, pinyin: pc, word: word.trim(), py: py.trim(), meaning: mean.trim() });
+				});
+		}
 		return out;
 	};
 
@@ -2006,7 +2021,13 @@ class ListsAndRuns {
 		const mfrac = (a, b) => `<math xmlns="${NS}"><mfrac><mn>${a}</mn><mn>${b}</mn></mfrac></math>`;
 		// the replacer reads the vulgar group only when the pattern HAS one (an empty `vulgar` map leaves two
 		// groups, and the third argument would then be the match offset)
+		// «50/50» (even odds: «a 50/50 chance») is the writer's words, never a fraction: the published pages keep it as typed
+		// (MXFU201, MXFU301, MXFU402). Data typed_fractions.keep_as_typed; env TYPEDFRACKEEP_OFF.
+		const kat = cfg.keep_as_typed;
+		const keep = kat && kat.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[kat.env ?? "TYPEDFRACKEEP_OFF"])
+			? new Set(kat.values ?? []) : null;
 		const conv = (seg) => seg.replace(fracRe, (m, a, b, ...rest) => {
+			if (keep && keep.has(m)) return m;
 			const v = vKeys.length ? rest[0] : undefined;
 			if (typeof v === "string" && v) { const p = vulgar[v]; return Array.isArray(p) && p.length === 2 ? mfrac(p[0], p[1]) : m; }
 			return a !== undefined && b !== undefined ? mfrac(a, b) : m;

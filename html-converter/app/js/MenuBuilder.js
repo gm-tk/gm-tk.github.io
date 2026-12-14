@@ -3498,7 +3498,13 @@ class MenuBuilder {
 		const lineS = _sc && _sc.enabled !== false && _sc.line_pattern
 			&& !(typeof process !== "undefined" && process.env && process.env[_sc.env || "STDCODESHORT_OFF"])
 			? new RegExp(_sc.line_pattern, "u") : null;
-		const line = { test: (s) => line0.test(s) || (!!lineS && lineS.test(s)) };
+		// a line opening with a module code and a dash («ENFUN07 – Paragraphs (English)») is a connection line too: the published
+		// menus list them (ENGC403, ENGC404, ENGS404) (standard_code_list.module_codes; env MENUMODCODELIST_OFF)
+		const _mc = cfg.module_codes;
+		const lineM = _mc && _mc.enabled !== false && _mc.line_pattern
+			&& !(typeof process !== "undefined" && process.env && process.env[_mc.env || "MENUMODCODELIST_OFF"])
+			? new RegExp(_mc.line_pattern, "u") : null;
+		const line = { test: (s) => line0.test(s) || (!!lineS && lineS.test(s)) || (!!lineM && lineM.test(s)) };
 		const head = html.slice(0, end).replace(/(?:<p>(?:(?!<\/p>|<br)[\s\S])*<\/p>\s*){2,}/g, (all) => {
 			const ps = [...all.matchAll(/<p>((?:(?!<\/p>)[\s\S])*)<\/p>/g)].map((m) => ({ text: m[0], inner: m[1], hit: line.test(m[1].replace(/<[^>]+>/g, "").trim()) }));
 			const out = []; let i = 0, changed = false;
@@ -3510,6 +3516,115 @@ class MenuBuilder {
 			return changed ? out.join("\n") + "\n" : all;
 		});
 		return head + html.slice(end);
+	}
+
+	/** THE LESSON'S OPENING SECTIONS ARE ITS MENU'S TABS. XGF9002 opens each lesson with sections headed «Purpose», «Key Ideas»
+	 *  and «Reflective prompt» and types no learning intentions for the lesson, so PageForge built an empty «Overview» lesson menu
+	 *  and left the sections in the page. All eight published lessons move the three sections into the lesson menu as tabs (each
+	 *  heading an <h5>) and add an «Information» tab holding the module's «We are learning» / «I can» lists from the overview.
+	 *  On a lesson page whose menu is that empty shell and whose body opens (after notes and a picture) with sections headed by the
+	 *  data's list, at least the required ones present, the sections leave the body and become the menu's tabs, in the writer's
+	 *  order; the overview page's own learning lists (kept from the overview page, which is built first) fill the Information tab,
+	 *  and the red note saying the lesson has no learning intentions goes. Measured: XGF9002 is the only pool module whose lessons
+	 *  open with the «Purpose» / «Key Ideas» pair (CEDO502 and PWY1008 type one of the two, never the pair).
+	 *  Data menu.sections_to_lesson_menu; env MENUSECTIONS_OFF. */
+	static SectionsToLessonMenu(run, page, html) {
+		const c = DataService.Data.EmitTemplates.menu?.sections_to_lesson_menu;
+		if (!c || c.enabled === false || typeof html !== "string" || !html) return html;
+		if (typeof process !== "undefined" && process.env && process.env[c.env ?? "MENUSECTIONS_OFF"]) return html;
+		const menuAt = html.indexOf('<div id="module-menu-content"');
+		const bodyAt = html.indexOf('<div id="body"');
+		if (menuAt < 0 || bodyAt < 0 || bodyAt < menuAt) return html;
+		// the balanced end of the <div> that opens at i
+		const close = (h, i) => {
+			const re = /<div\b[^>]*>|<\/div>/g;
+			re.lastIndex = i;
+			let d = 0, m;
+			while ((m = re.exec(h))) { d += m[0] === "</div>" ? -1 : 1; if (d === 0) return m.index + 6; }
+			return -1;
+		};
+		const textOf = (x) => String(x).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+		const menuEnd = close(html, menuAt);
+		if (menuEnd < 0) return html;
+		const menuHtml = html.slice(menuAt, menuEnd);
+		// the overview page: keep its learning lists for the lessons' Information tab
+		if (page?.isOverview) {
+			const lists = [...menuHtml.matchAll(new RegExp(c.info_tab?.list_pattern ?? "<h5>(?:We are learning[^<]*|I can[^<]*)<\\/h5>\\s*<ul>[\\s\\S]*?<\\/ul>", "gi"))].map((m) => m[0]);
+			if (lists.length && run) run.lessonMenuInfoLists = lists;
+			return html;
+		}
+		// the empty lesson menu: a single tab named by the data, its panes holding no words
+		const names = [...menuHtml.matchAll(/<li>\s*<a[^>]*>([\s\S]*?)<\/a>\s*<\/li>/g)].map((m) => textOf(m[1]));
+		// the designer's notes are still in the menu at this stage (the note tidy moves them to the body later): not menu words
+		const noteRx = /<p class="cv2-note"[^>]*>[\s\S]*?<\/p>/g;
+		const menuNotes = menuHtml.match(noteRx) ?? [];
+		const paneWords = textOf(menuHtml.replace(/<ul class="nav nav-tabs">[\s\S]*?<\/ul>/, "").replace(noteRx, ""));
+		if (names.length !== 1 || names[0].toLowerCase() !== String(c.empty_tab ?? "Overview").toLowerCase() || paneWords) return html;
+		// the body's top-level blocks, in order
+		const bodyOpenEnd = html.indexOf(">", bodyAt) + 1;
+		const bodyEnd = close(html, bodyAt);
+		if (bodyEnd < 0) return html;
+		const blocks = [];
+		let at = bodyOpenEnd;
+		while (at < bodyEnd - 6) {
+			const rest = html.slice(at, bodyEnd - 6);
+			const lead = rest.match(/^\s*/)[0].length;
+			const i = at + lead;
+			if (i >= bodyEnd - 6) break;
+			let j;
+			if (html.startsWith("<div", i)) j = close(html, i);
+			else { const m = /^<(\w+)\b[^>]*>[\s\S]*?<\/\1>|^<[^>]+>/.exec(html.slice(i, bodyEnd)); j = m ? i + m[0].length : -1; }
+			if (j < 0) break;
+			blocks.push({ s: i, e: j, h: html.slice(i, j) });
+			at = j;
+		}
+		const wanted = (c.headings ?? ["Purpose", "Key Ideas", "Reflective prompt"]).map((x) => String(x).toLowerCase());
+		const headOf = (b) => { const m = /<h[2-6]\b[^>]*>([\s\S]*?)<\/h[2-6]>/.exec(b.h); return m ? textOf(m[1]) : ""; };
+		const skipRe = new RegExp(c.lead_skip_pattern ?? "^<p class=\"cv2-note\"|^<!--", "i");
+		const isPicture = (b) => /<img\b/.test(b.h) && !textOf(b.h.replace(/<!--[\s\S]*?-->/g, ""));   // the commented copy of a picture is not words
+		const sections = [];
+		const dropped = [];
+		for (const b of blocks) {
+			const hd = headOf(b);
+			if (hd && wanted.includes(hd.replace(/[:.]$/, "").toLowerCase()) && !sections.some((x) => x.title.toLowerCase() === hd.toLowerCase())) { sections.push({ b, title: hd.replace(/[:.]$/, "") }); continue; }
+			if (sections.length) break;
+			if (skipRe.test(b.h.trim()) || isPicture(b)) { if (skipRe.test(b.h.trim())) dropped.push(b); continue; }
+			break;
+		}
+		const have = sections.map((x) => x.title.toLowerCase());
+		if (sections.length < (c.min_sections ?? 2) || !(c.required ?? ["Purpose", "Key Ideas"]).every((r) => have.includes(String(r).toLowerCase()))) return html;
+		// each section's content: its heading out, every box wrapper off
+		const paneOf = (title, inner) => Utils.FillTemplate(c.pane_template ?? "<div class=\"tab-pane\">\n<div class=\"row\">\n<div class=\"col-md-8 col-12\">\n{content}\n</div>\n</div>\n</div>", { content: `<h5>${title}</h5>\n` + inner.trim() });
+		const tabs = sections.map(({ b, title }) => {
+			const inner = b.h.replace(/<h[2-6]\b[^>]*>[\s\S]*?<\/h[2-6]>/, "").replace(/<\/?div\b[^>]*>/g, "").replace(/\n{2,}/g, "\n");
+			return { title, pane: paneOf(title, inner) };
+		});
+		const info = c.info_tab;
+		const infoOn = !!info && info.enabled !== false && Array.isArray(run?.lessonMenuInfoLists) && run.lessonMenuInfoLists.length;
+		if (infoOn) tabs.push({ title: info.title ?? "Information", pane: Utils.FillTemplate(c.pane_template ?? "<div class=\"tab-pane\">\n<div class=\"row\">\n<div class=\"col-md-8 col-12\">\n{content}\n</div>\n</div>\n</div>", { content: run.lessonMenuInfoLists.join("\n") }) });
+		// the new menu: PageForge's own shell, its tab list and panes replaced
+		const tabListAt = menuHtml.indexOf('<ul class="nav nav-tabs">');
+		const contentAt = menuHtml.indexOf('<div class="tab-content">');
+		if (tabListAt < 0 || contentAt < 0) return html;
+		const tabListEnd = menuHtml.indexOf("</ul>", tabListAt) + 5;
+		const contentEnd = close(menuHtml, contentAt);
+		if (contentEnd < 0 || tabListEnd < 5) return html;
+		// the menu's notes stay unless the Information tab fills the lesson's learning intentions (the note says they are missing)
+		const noteRe = new RegExp(c.drop_note_pattern ?? "no learning intentions", "i");
+		const keptNotes = menuNotes.filter((x) => !(infoOn && noteRe.test(textOf(x))));
+		if (keptNotes.length) tabs[0].pane = tabs[0].pane.replace("<h5>", keptNotes.join("\n") + "\n<h5>");
+		const newMenu = menuHtml.slice(0, tabListAt)
+			+ '<ul class="nav nav-tabs">\n' + tabs.map((t) => `<li><a>${t.title}</a></li>`).join("\n") + "\n</ul>"
+			+ menuHtml.slice(tabListEnd, contentAt)
+			+ '<div class="tab-content">\n' + tabs.map((t) => t.pane).join("\n") + "\n</div>"
+			+ menuHtml.slice(contentEnd);
+		// the body without the sections (and, when the Information tab is filled, without the no-intentions note)
+		const cut = sections.map((x) => x.b).concat(infoOn ? dropped.filter((b) => noteRe.test(textOf(b.h))) : []).sort((x, y) => y.s - x.s);
+		let out = html;
+		for (const b of cut) out = out.slice(0, b.s) + out.slice(b.e);
+		out = out.slice(0, menuAt) + newMenu + out.slice(menuEnd);
+		if (run?.AddNote) run.AddNote("info", "MenuBuilder", `Page ${page?.lessonLabel ?? ""}: the opening sections (${sections.map((x) => x.title).join(", ")}) fill the empty lesson menu as tabs${infoOn ? ", with the overview's learning lists as the Information tab" : ""} (menu.sections_to_lesson_menu)`);
+		return out;
 	}
 
 	/** THE LESSON MENU'S «WE ARE LEARNING:» / «I CAN:» LABELS ARE PLAIN LINES IN THE LANGUAGE SERIES THAT PUBLISH THEM SO.

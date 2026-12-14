@@ -118,9 +118,56 @@
 			"env": "REDSLIP_OFF",
 			"min_words": 2
 		},
+		"math_request": {
+			"_doc": "r1525 (TBL-STRUCT-F-2): THE WRITER’S «[math]» REQUEST IS A TYPESET NUMBER SENTENCE. MXDI210 types a red «[math]» before each number sentence; the published pages set all 141 as MathML (numbers <mn>, signs and the ___ blank <mo>). The number sentence typed straight after the tag is built as that MathML; the tag leaves the red piece. Env MATHREQ_OFF.",
+			"enabled": true,
+			"env": "MATHREQ_OFF",
+			"marker_pattern": "\\[\\s*math\\s*\\]",
+			"number_pattern": "\\d{1,3}(?:[, ]\\d{3})+(?!\\d)|\\d+(?:\\.\\d+)?",
+			"operators": {
+				"+": "+",
+				"=": "=",
+				"-": "&#x2212;",
+				"–": "&#x2212;",
+				"−": "&#x2212;",
+				"x": "&#xD7;",
+				"×": "&#xD7;",
+				"÷": "&#xF7;",
+				"<": "&lt;",
+				">": "&gt;",
+				"___": "___"
+			},
+			"wrapper": "<math xmlns=\"http://www.w3.org/1998/Math/MathML\">{inner}</math>",
+			"sign_list_separator": ",\\s*(?:and\\s+|or\\s+)?|\\s+(?:and|or)\\s+"
+		},
+		"dropbox_numbered_activity": {
+			"_doc": "r1525 (ALRT-STRUCT-E-2): THE DROPBOX TAG BEFORE AN ACTIVITY NUMBER OPENS THAT ACTIVITY. CHNO901 types red «[dropbox]» then black «1GHanzi Practice» for each of its six tasks; the published page opens a dropbox activity box numbered 1G headed «Hanzi Practice». The bare tag reads as the dropdown widget, so no box opened. The black text must open with an activity number (digits, one capital letter); the four other pool modules typing «[dropbox]» (CEDR101, ENGC401, HPRE203, TEDC402) have none and are left as they are. Env DBXNUMACT_OFF.",
+			"enabled": true,
+			"plain_number_only": true,
+			"env": "DBXNUMACT_OFF",
+			"bracket_pattern": "^\\[\\s*drop\\s*box\\s*\\]$",
+			"number_pattern": "^\\s*(\\d{1,2}[A-Z])(?=[A-Z][a-z]|\\s|$)",
+			"activity_tag": "Activity",
+			"opener": "[{tag}] "
+		},
+		"bare_label_tags": {
+			"_doc": "r1525 (HDG-MISS-F-1): A WRITER'S LABEL TYPED IN RED WITHOUT ITS BRACKETS IS ITS TAG. XFUN01 opens a paragraph with red «Hoa ako Note (Supervisor note in other contexts):» and no «[…]», so PageForge printed it as the writer's red note and the text after it as lesson text; the published page builds a supervisor box headed «Supervisor note» (XFUN01.00 lines 97–110). A paragraph whose first piece is red, holds no bracket, matches a label below and is followed by black text becomes that label's tag. Env BARELABELTAG_OFF.",
+			"enabled": true,
+			"env": "BARELABELTAG_OFF",
+			"labels": [
+				{ "pattern": "^(?:hoa\\s*ako\\s+note\\b[^\\[\\]]*\\bsupervisor\\s+note\\b[^\\[\\]]*|supervisor\\s+note)\\s*:?\\s*$", "tag": "Supervisor note" }
+			]
+		},
 		"bracket_donation": {
 			"enabled": true,
 			"env": "BRACKETDONATE_OFF",
+			"postfix_hover": {
+				"_doc": "r1525 (ALRT-PFREWORD-7): THE HOVER WORD TYPED BEFORE ITS MARKER. The writer types the word in red, then a bare red «[hover trigger]», then the definition in black to the end of the paragraph (OSAH301 lesson 2: red «District Court.», red «[hover trigger]», «The local authority where judges help solve problems when a law is broken.»). Red is the writer's note, so the word was dropped and the definition printed as a paragraph of its own; the published page hovers «District Court» with the definition. Rebuilt as the usual form: the word in black, then red «[hover trigger: definition]». The word is at most max_term_chars and holds no bracket; the definition is black, holds no bracket and runs to the paragraph's end. Env HOVERPOSTFIX_OFF.",
+				"enabled": true,
+				"env": "HOVERPOSTFIX_OFF",
+				"marker_pattern": "^\\s*\\[\\s*hover\\s*-?\\s*trigger\\s*\\]\\s*$",
+				"max_term_chars": 60
+			},
 			"bridge": {
 				"enabled": true,
 				"env": "BRACKETBRIDGE_OFF",
@@ -562,6 +609,18 @@
 		"in_cell_line_break": " / "
 	},
 	"tables": {
+		"caption_request_in_cell": {
+			"_doc": "THE PICTURE'S CAPTION REQUEST IN A TABLE CELL GOES. A cell's red piece that is only «[Caption image of …]» (GEFUN01's du / ihr / Sie table, under each cell's picture) is the designer's request for the picture's caption; the published page drops it and builds the table. Kept, it is a tag the page cannot show and sends the whole table to the hand-off page. A bare «[Caption image]» is the same request; GENO901's numbered «[Caption image 54]» lines are another form and are not matched. Env CELLCAPREQ_OFF.",
+			"enabled": true,
+			"env": "CELLCAPREQ_OFF",
+			"pattern": "\\[\\s*caption\\s+image(?:\\s+of\\b[^\\]]*)?\\s*\\]",
+			"media_list_with_address": {
+				"_doc": "A red «[media list image 6 a boss in circle shape]» request in a cell that also types a caption request and as many stock-photo addresses (GEFUN01's «Sie» cell): the address is the picture the request names, so the request goes and the picture is built, as published. A cell with no caption request keeps it (GENO901's flag table: its picture rule reads the request beside the address).",
+				"enabled": true,
+				"pattern": "\\[\\s*media\\s+list\\s+image\\b[^\\]]*\\]",
+				"address_pattern": "istockphoto\\.com\\/"
+			}
+		},
 		"bubble_layout_dissolve": {
 			"enabled": true,
 			"interactive_tags": ["speech bubble"],
@@ -579,6 +638,11 @@
 			"_note": "Free the speech bubble from the page-layout table. A table whose red spans resolve to BOTH an ACTIVITY-family CONTAINER_OPEN marker AND a speech-bubble INTERACTIVE invocation is a PAGE-LAYOUT table, not widget data: the writer laid the activity out in one cell and the character+balloon in the other, and the HUMAN'S OWN ANSWER is to dissolve the table — the finished page renders the two cells as ordinary stacked blocks in reading order (TEDC402-1.0). DocxExtractor.DissolveBubbleLayoutTables turns each cell into one paragraph block (in-cell ' / ' line breaks restored to plain newlines — the soft-break form), BEFORE the missing-bracket repair so a cell's 'Activity]' typo heals too; the [Activity] opener then opens its box and the [Image]+[speech bubble] cell rides the no-table avatar dialect this module's free-body bubbles already build through. THE FENCE: an activity marker alone is not enough — many tables with one must STAY tables (bilingual TRR embedded-activity tables, fundamentals accordion/slide tables, CEDO501's quiz tables); only tables with BOTH markers dissolve. A table carrying any PAGE_BOUNDARY/SECTION_MARKER span never dissolves (an in-cell [End page] reaching the page splitter would churn pagination — ENGS202's page-opener table stays exactly as it is, by design). Env SBLAYOUT_OFF turns this off."
 		},
 		"journal_activity_table": {
+			"numbered_lines": {
+				"_doc": "r1525 (ACT-09A-2): THE BOX'S NUMBERED STEPS STAY NUMBERED. The extractor marks every list line of a table cell «• » (a cell's paragraph carries its numbering apart); block.cellNumbered names the lines Word numbered. A one-cell journal box now keeps them numbered: PWY1006 lesson 2.1's «1. Think about different experiences you can include …» / «2. Fill out the table as shown …» are the box's <ol>, as published (line 452), where PageForge built a bulleted list. Env JOURNALOL_OFF.",
+				"enabled": true,
+				"env": "JOURNALOL_OFF"
+			},
 			"_doc": "A series dialect (Pathways): a one-cell table opening «[Learning journal] 3E: Showing manaakitanga» followed by its lines and journal button is its own numbered activity box, as the published pages build it. Env JOURNALACTTABLE_OFF.",
 			"enabled": true,
 			"env": "JOURNALACTTABLE_OFF",
@@ -669,7 +733,12 @@
 			"spaced_next": {
 				"_doc": "A BOLD-ITALIC WORD BEFORE AN ITALIC ONE, A SPACE BETWEEN THEM, KEEPS BOTH. «Subitise » (bold and italic) followed by «might be a new word …» (italic) was marked bold only, because a styled run beside it could run its markers together; a space at the edge between the two runs keeps the markers apart («***Subitise*** *might …*»), so the word keeps its italics. Env BOLDITALICSPACE_OFF.",
 				"enabled": true,
-				"env": "BOLDITALICSPACE_OFF"
+				"env": "BOLDITALICSPACE_OFF",
+				"next_leads_space": {
+					"_doc": "r1524 (HDG-EMPH-C-1): THE SPACE MAY OPEN THE NEXT RUN. «***Two Cars, One Night***» followed by « **by Taika Waititi**» (ENGS302 lesson 2's heading): Word keeps the space at the head of the bold run, so the edge test, which read the letter «s» there instead of a space, never saw it and the name was marked bold only; the published heading keeps the name in italics (16 of the pool's 23 matched headings with part of their words in italics keep them).",
+					"enabled": true,
+					"env": "BOLDITALICLEAD_OFF"
+				}
 			}
 		},
 		"bold": "**",
@@ -824,6 +893,24 @@
 			"enabled": true,
 			"env": "LINKRUNJOIN_OFF"
 		},
+		"tab_run_table": {
+			"_doc": "THE TAB-ALIGNED LINES ARE A TABLE. Two or more lines in a row, each a label, a tab and a sentence, the first ending in two or more tab stops (GER1002 lesson 3: «der Berg ⇥ Die Burg Plesse liegt auf einem Berg. ⇥ ⇥ ⇥»), are the two-column table the published page builds; a red word in those lines is lesson text, printed red and bold. Only GER1002 types the form. Env TABRUNTABLE_OFF.",
+			"enabled": true,
+			"env": "TABRUNTABLE_OFF",
+			"min_rows": 2,
+			"start_trailing_tabs": 2,
+			"continue_trailing_tabs": 1,
+			"first_row_data": true,
+			"red_word_template": "<span style=\"color:red;\"><b>{text}</b></span>",
+			"box_columns": {
+				"_doc": "COLUMNS TYPED IN A TEXT BOX ARE A TABLE. Three or more lines in a text box, each cut by runs of tabs into the same number (three or more) of columns (GER1002 lesson 7: «1st idea ⇥ 2nd idea ⇥ 3rd idea ⇥ 4th idea …», «Ich ⇥ habe ⇥ zwei Betten ⇥ in meinem Zimmer.»), are the table the published page builds, the first line its heading row; a red word there is plain text. The same shape outside a text box is a word grid, a drag activity or a list on its published page, so only text-box lines are read. Env TABBOXCOLS_OFF.",
+				"enabled": true,
+				"env": "TABBOXCOLS_OFF",
+				"min_rows": 3,
+				"min_columns": 3,
+				"red_word_template": "{text}"
+			}
+		},
 		"textbox_lift": {
 			"enabled": true,
 			"env": "TXBXLIFT_OFF",
@@ -857,6 +944,12 @@
 			],
 			"slash_pattern": "(?<![\\d/:.\\w\\u00a3$%-])(\\d{1,3}(?:,\\d{3})+|\\d{1,4})/(\\d{1,3}(?:,\\d{3})+|\\d{1,4})(?![\\d/\\w]|,\\d)",
 			"_doc_slash_pattern": "No whitespace around the slash: a table cell's lines reach the page joined by ' / ' (MXEO301's order-of-operations cells `– 32 / 3² = …`), so a spaced slash is a line separator, never a fraction. A number may carry thousands separators (`1/1,000` is one fraction, never `1/1` + `,000`).",
+			"keep_as_typed": {
+				"_doc": "«50/50» (even odds, «a 50/50 chance») is the writer's words, not a fraction: the published pages keep it as typed in all three modules that use it (MXFU201, MXFU301, MXFU402). Env TYPEDFRACKEEP_OFF.",
+				"enabled": true,
+				"env": "TYPEDFRACKEEP_OFF",
+				"values": ["50/50"]
+			},
 			"vulgar": {},
 			"_doc_vulgar": "EMPTY ON PURPOSE: a fraction CHARACTER the writer typed (½ ¼ ¾ …) is mostly kept as the character by the level-3 gold (MXDB302, MXFL301, MXFU301, MXEO301 …; MXFL302 alone converts its fractions) — it already renders as a fraction. A map entry here (`\"½\": [1, 2]`) would convert that character too; the code supports it, the data leaves it off.",
 			"skip_zones": [

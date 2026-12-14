@@ -156,8 +156,16 @@ class TablesAndGrids {
 		// with the data-cell form (KB 05D: a header cell is a column label). FREE-BODY only.
 		// Data elements.table.first_row_header.image_row; env TBLHEADIMG_OFF.
 		const imgRowOn = !insidePlaceholder && frhOn && envOn(frh.image_row, "TBLHEADIMG_OFF");
+		// THE BOLD ROW UNDER A TABLE'S TITLE ROW IS ITS HEADING ROW: a first row holding one cell (the writer's merged title,
+		// «Factors that affect net pay»), then a row whose every cell is wholly bold («Weekly time frame» · «Amount»): the published
+		// pages build that second row as heading cells in each of the four places it can be compared (PWY1011_2_3, BLL263_2_0,
+		// BLL264_2_0, ENGI405_6_0). FREE-BODY only. Data elements.table.first_row_header.title_then_bold_row; env TBLTITLEBOLDROW_OFF.
+		const tbr = frh?.title_then_bold_row;
+		const secondIsHeader = !insidePlaceholder && firstIsHeader && envOn(tbr, "TBLTITLEBOLDROW_OFF") && rows.length >= 3
+			&& rows[0].filter((c) => plainOf(c)).length === 1
+			&& rows[1].filter((c) => plainOf(c)).length >= 2 && rows[1].filter((c) => plainOf(c)).every((c) => wholeBold(c));
 		shown.forEach((cells, r) => {
-			const isHdr = r === 0 && firstIsHeader;
+			const isHdr = (r === 0 && firstIsHeader) || (r === 1 && secondIsHeader);
 			const baseTpl = isHdr ? t.header_cell : t.cell;
 			const rowHtml = cells.map((c, ci) => {
 					const p = plan ? plan[r][ci] : null;
@@ -269,7 +277,27 @@ class TablesAndGrids {
 				+ t.row_close);
 		});
 		html.push(t.close);
-		return html.join("\n");
+		// THE WRITER'S STEPS TABLE IS A BOX OF HEADED STEPS (elements.table.step_rows; env STEPROWS_OFF).
+		const _joined = html.join("\n");
+		return (insidePlaceholder ? null : this.#stepRows(_joined, rows)) ?? _joined;
+	};
+
+	/** A two-column table whose every row's first cell is only a step label («**Step 1:**» | «In “all these words”, type …»,
+	 *  CEDO501 lesson 5.1) is the writer's list of steps: the published page builds a box (alert) holding one row a step,
+	 *  the label a heading in a narrow column and the instruction beside it. Null when the table is not that shape.
+	 *  Data elements.table.step_rows; env STEPROWS_OFF. */
+	static #stepRows(tableHtml, rows) {
+		const c = DataService.Data.EmitTemplates.elements.table.step_rows;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "STEPROWS_OFF"])) return null;
+		const lab = new RegExp(c.label_pattern, "i");
+		const clean = (x) => String(x ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").replace(/\*\*|__/g, "").trim();
+		if (!Array.isArray(rows) || rows.length < (c.min_rows ?? 2) || !rows.every((r) => Array.isArray(r) && r.length === 2 && lab.test(clean(r[0])) && clean(r[1]))) return null;
+		const trs = [...String(tableHtml).matchAll(/<tr>\s*<t([hd])\b[^>]*>([\s\S]*?)<\/t\1>\s*<t([hd])\b[^>]*>([\s\S]*?)<\/t\3>\s*<\/tr>/g)];
+		if (trs.length !== rows.length) return null;
+		const plain = (x) => x.replace(/<\/?(?:b|strong)>/g, "").trim();
+		const body = (x) => (/^\s*<(?:p|ul|ol|div|h\d)\b/.test(x) ? x.trim() : `<p>${x.trim()}</p>`);
+		const steps = trs.map((m, i) => Utils.FillTemplate(i === trs.length - 1 ? (c.last_step ?? c.step) : c.step, { label: plain(m[2]), content: body(m[4]) }));
+		return Utils.FillTemplate(c.box, { steps: steps.join("\n") });
 	};
 
 	/**

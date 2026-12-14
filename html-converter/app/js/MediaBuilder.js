@@ -1720,6 +1720,12 @@ class MediaBuilder {
 		const bal = DataService.Data.EmitTemplates.elements?.media_url_paren_strip?.balanced;
 		const bare = bal && bal.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[bal.env ?? "MEDIAURLBAL_OFF"])
 			? /https?:\/\/(?:\([^\s()\]"<>]*\)|[^\s\]\)"<>])+/g : /https?:\/\/[^\s\]\)"<>]+/g;
+		// a bracketed NOTE that holds the address — «Augmentative and Alternative Communication (an example of an image https://… )»,
+		// XDLS908 — is the writer's note on where the picture comes from: the whole bracket goes, not just its address (the address
+		// cut alone left «(an example of an image»). Data media_url_paren_strip.note_with_url; env MEDIAURLNOTE_OFF.
+		const nwu = DataService.Data.EmitTemplates.elements?.media_url_paren_strip?.note_with_url;
+		if (nwu && nwu.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[nwu.env ?? "MEDIAURLNOTE_OFF"]))
+			s = s.replace(/\s*\([^()]*?\S\s+https?:\/\/[^\s()]+(?:\([^\s()]*\)[^\s()]*)*[^()]*\)/g, "");
 		s = s.replace(/\(\s*https?:\/\/[^\s)]+\s*\)/g, " ")
 			.replace(bare, "");
 		if (parenOn) {

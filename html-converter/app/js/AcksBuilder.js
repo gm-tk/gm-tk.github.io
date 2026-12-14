@@ -300,6 +300,12 @@ class AcksBuilder {
 		if (el && el.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[el.env ?? "EMPTYACKLEAD_OFF"])
 			&& entry?.html && new RegExp(el.pattern).test(entry.html))
 			entry = { ...entry, html: entry.html.replace(new RegExp(el.pattern), () => el.form) };
+		// A ROW WITH A KIND BUT NO TITLE («Image ║ (no title) ║ … », HPFUN301, WJFUN109) printed «Image: , created with Copilot …»:
+		// it is the same to-do, the kind kept and the missing title named (empty_lead.kind_no_title; env ACKKINDNOTITLE_OFF)
+		const kn = el?.kind_no_title;
+		if (kn && kn.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[kn.env ?? "ACKKINDNOTITLE_OFF"])
+			&& entry?.html && new RegExp(kn.pattern, "u").test(entry.html))
+			entry = { ...entry, html: entry.html.replace(new RegExp(kn.pattern, "u"), (m0, kind) => Utils.FillTemplate(kn.form, { kind: kind.trim() })) };
 
 		// UNKNOWN ITEM TYPE → visible ❗ flag.
 		// A writer's item type that isn't in

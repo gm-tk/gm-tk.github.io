@@ -206,6 +206,41 @@ class InteractiveBuilder {
 					// renderTable — the rich panel walk renders a captured data
 					// table INSIDE its panel, exactly as the rich tabs pane already does.
 					html = this.#accordion({ bundle, tpl, renderInline, run, renderBlock, renderNested, renderTable });
+					// THE WRITER'S LAYOUT WORD IS NOT PART OF THE PANEL TITLE (accordion.head_layout_word; env ACCHEADWORD_OFF): OSSC301 types its
+					// panel table's first column as red «front» then «Netsafe»; the title read «front  Netsafe», the published one «Netsafe»
+					if (html) {
+						const hw = tpl?.head_layout_word;
+						if (hw && hw.enabled !== false && hw.pattern && !(typeof process !== "undefined" && process.env && process.env[hw.env ?? "ACCHEADWORD_OFF"])) {
+							const re = new RegExp(hw.pattern, "u");
+							html = html.replace(/(<div class="accHead\b[^"]*">\s*<h[1-6][^>]*>)([^<]*)/g, (m, o, t) => o + t.replace(re, ""));
+						}
+					}
+					// A SHORT FIRST LINE IN A PANEL IS ITS SUB-HEADING (accordion.lead_subheading; env ACCLEADSUB_OFF): «Guess and check strategy»,
+					// the first line of the «Handy hint» panel (BLL261 lesson 1), is published as <h5>; PageForge printed <p>. Only the panel's
+					// first block, a plain line of at most max_words words with no closing punctuation, with more of the panel after it
+					if (html) {
+						const ls = tpl?.lead_subheading;
+						if (ls && ls.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ls.env ?? "ACCLEADSUB_OFF"])) {
+							const lv = ls.level ?? "h5";
+							html = html.replace(/(<div class="accContent\b[^"]*">\s*)<p>((?:(?!<\/?p\b|<[a-z])[\s\S])*)<\/p>(?=\s*<(?:p|ul|ol)\b)/g, (m, o, txt) => {
+								const t = txt.trim();
+								const n = t.split(/\s+/).filter(Boolean).length;
+								return n >= 1 && n <= (ls.max_words ?? 6) && !/[.?!:;,…]["'’”)]*$/u.test(t) ? `${o}<${lv}>${t}</${lv}>` : m;
+							});
+						}
+					}
+					// A LARGE HEADING INSIDE A PANEL FITS THE PANEL (accordion.panel_heading; env ACCPANELHEAD_OFF): the writer's «[H2] Moving
+					// regularly to keep whānau safe and healthy» inside a panel (XDLS904 lesson 1) is published as <h4>, under the panel's own
+					// <h4> title; PageForge kept <h2>. The levels named in from_levels become to_level inside every accContent
+					if (html) {
+						const ph = tpl?.panel_heading;
+						if (ph && ph.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ph.env ?? "ACCPANELHEAD_OFF"])) {
+							const from = new Set((ph.from_levels ?? []).map((x) => String(x).toLowerCase()));
+							const to = ph.to_level ?? "h4";
+							html = html.replace(/(<div class="accContent\b[^"]*">)([\s\S]*?)(?=<div class="accHead\b|$)/g, (m, o, inner) =>
+								o + inner.replace(/<(h[1-6])(\b[^>]*)>([\s\S]*?)<\/\1>/g, (hm, lv, attrs, txt) => from.has(lv.toLowerCase()) ? `<${to}${attrs}>${txt}</${to}>` : hm));
+						}
+					}
 					break;
 					// speechBubble needs `run` (for the image Mode P/D), so it is
 					// the first builder we hand the run context to.
@@ -216,9 +251,72 @@ class InteractiveBuilder {
 				case "flipCard":
 					html = this.#flipCard({ bundle, tpl, renderInline, run });
 					if (html) html = this.#flipCardSlides(bundle, html, tpl) ?? html;   // the cards a few at a time in a slideshow, when asked
+					// A WHOLLY BOLD FIRST LINE ON A CARD FACE IS ITS HEADING (flipCard.bold_first_line; env FLIPBOLDHEAD_OFF): the published card
+					// builds the writer's all-bold opening line as a heading (CEDW501, HPFUN101, CEDR101, SMFUN01, TEFUN08); PageForge printed a bold
+					// paragraph. Only the face's first block, bold from end to end, short (max_words)
+					if (html) {
+						const bf = tpl?.bold_first_line;
+						if (bf && bf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[bf.env ?? "FLIPBOLDHEAD_OFF"])) {
+							const lv = bf.level ?? "h4";
+							html = html.replace(/(<div class="(?:front|back)\b[^"]*">(?:<img\b[^>]*>|<!--[\s\S]*?-->|\s)*)<p><(b|strong)>((?:(?!<\/?(?:b|strong|p)\b)[\s\S])*)<\/\2><\/p>/g, (m, o, _t, txt) => {
+								const words = txt.replace(/<[^>]+>/g, " ").trim().split(/\s+/).filter(Boolean).length;
+								return words && words <= (bf.max_words ?? 12) ? `${o}<${lv}>${txt.trim()}</${lv}>` : m;
+							});
+						}
+					}
+					// TYPED NUMBERS ON A CARD FACE ARE A NUMBERED LIST (flipCard.typed_numbers; env FLIPTYPEDNUM_OFF): «1. Work together to lift a
+					// beach ball … / 2. The ball cannot touch …» (HPFUN202) came out as paragraphs with the numbers typed in; the published back is an
+					// <ol>. Every paragraph of the face must carry the next number, from 1, and there must be two or more
+					if (html) {
+						const tn = tpl?.typed_numbers;
+						if (tn && tn.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tn.env ?? "FLIPTYPEDNUM_OFF"])) {
+							const numRe = new RegExp(tn.number_pattern ?? "^\\s*(\\d{1,2})[.)]\\s+");
+							html = html.replace(/(<div class="(?:front|back)\b[^"]*">)((?:\s*<p>(?:(?!<\/?p\b)[\s\S])*<\/p>){2,})\s*(<\/div>)/g, (m, o, inner, c) => {
+								const ps = [...inner.matchAll(/<p>((?:(?!<\/?p\b)[\s\S])*)<\/p>/g)].map((x) => x[1]);
+								const ok = ps.every((t, k) => { const mm = numRe.exec(t); return mm && Number(mm[1]) === k + 1; });
+								return ok ? `${o}<ol>${ps.map((t) => `<li>${t.replace(numRe, "").trim()}</li>`).join("")}</ol>${c}` : m;
+							});
+						}
+					}
+					// A CARD FACE THAT IS A ONE-ITEM LIST IS ONE PARAGRAPH (flipCard.one_item_list; env FLIPONEITEM_OFF): Word's own numbering
+					// on each card's row («1. How was the treaty transported?», ANZH205 lesson 3) built every face as a one-item list; the
+					// published faces are <p> with the number dropped. A face holding a list of two or more items keeps it
+					if (html) {
+						const oi = tpl?.one_item_list;
+						if (oi && oi.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[oi.env ?? "FLIPONEITEM_OFF"])) {
+							html = html.replace(/(<div class="(?:front|back)\b[^"]*">)\s*<(ul|ol)\b[^>]*>\s*<li>((?:(?!<\/?li\b|<\/?[uo]l\b)[\s\S])*)<\/li>\s*<\/\2>\s*(<\/div>)/g,
+								(m, o, _l, txt, c) => `${o}<p>${txt.trim()}</p>${c}`);
+						}
+					}
+					// A CARD FRONT THAT IS A SENTENCE IS TEXT, NOT A HEADING (flipCard.sentence_front; env FLIPFRONTSENT_OFF): «Is there only
+					// one person in on the joke?» under its picture (OSBY401 lesson 3) is published as <p>, as are the sentence and question
+					// fronts of ENGC201, ENGI302, CEDK501, OSOH101, WJFUN210, SMFUN02; a short label keeps its heading, and so does a front
+					// heading with a paragraph under it (OSGM401 lesson 2 «Gaming is big business.» + its sentence, published <h4>)
+					if (html) {
+						const sf = tpl?.sentence_front;
+						if (sf && sf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sf.env ?? "FLIPFRONTSENT_OFF"])) {
+							const endRe = new RegExp(sf.end_pattern ?? "[.?!]['’\"”)]*$", "u");
+							html = html.replace(/(<div class="front\b[^"]*">)([\s\S]*?)(<\/div>)/g, (m, o, inner, c) => /<p\b/.test(inner) || (inner.match(/<h[3-6]>/g) ?? []).length !== 1 ? m : o + inner.replace(/<h([3-6])>((?:(?!<\/h\1>)[\s\S])*)<\/h\1>/g, (hm, lv, txt) => {
+								const t = txt.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+								return t.split(" ").length >= (sf.min_words ?? 4) && endRe.test(t) ? `<p>${txt}</p>` : hm;
+							}) + c);
+						}
+					}
 					break;
 				case "tabs":
 					html = this.#tabs({ bundle, tpl, renderInline, run, renderBlock, renderTable, renderImage });
+					// THE WRITER'S TYPED BULLETS IN A TAB ARE A LIST (tabs.typed_bullets; env TABBULLET_OFF): SSEA203 lesson 5 types
+					// «• It makes it easier to understand how much we have.» in a tab; the published tab holds <li>It makes it easier …</li>,
+					// where the tab built <p>• It makes it easier …</p>. One or more such lines in a row become one list, the mark dropped
+					if (html) {
+						const tb = tpl?.typed_bullets;
+						if (tb && tb.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tb.env ?? "TABBULLET_OFF"])) {
+							const mk = tb.marks ?? "•●▪◦";
+							const one = "<p>[" + mk + "]\\s*((?:(?!<\\/p>)[\\s\\S])*)<\\/p>";
+							const seq = new RegExp("(?:" + one + "\\s*){" + (tb.min_lines ?? 2) + ",}", "g"), item = new RegExp(one, "g");
+							html = html.replace(seq, (m) => "<ul>" + [...m.matchAll(item)].map((x) => "<li>" + x[1].trim() + "</li>").join("") + "</ul>");
+						}
+					}
 					break;
 				case "carousel":
 					// renderBlock — the rich slide fallback renders slide prose
@@ -226,6 +324,47 @@ class InteractiveBuilder {
 					// a slideshow of sentences to type the answer into is the typing slideshow (typing.carousel_form)
 					html = this.#typingCarousel({ bundle, tpl: templates?.typing, imgTpl: tpl, renderInline, run })
 						?? this.#carousel({ bundle, tpl, renderInline, run, renderBlock });
+					// THE WRITER'S SLIDE NUMBERS ARE NOT A SLIDE (carousel.slide_label_row; env CARSLIDELABEL_OFF): OSOH401 heads its carousel
+					// table's columns with a red «Slide 1 ║ Slide 2» row, built as a slide of its own reading «Slide 1 / Slide 2»; the
+					// developer's carousel starts with the first real slide. A slide holding nothing but «Slide N» lines is dropped
+					if (html) {
+						const sl = tpl?.slide_label_row;
+						if (sl && sl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sl.env ?? "CARSLIDELABEL_OFF"]))
+							html = html.replace(/\s*<div class="item">\s*<div class="carousel-caption">((?:\s*<p>(?:<b>)?Slide\s+\d{1,2}(?:<\/b>)?<\/p>)+)\s*<\/div>\s*<\/div>/g, "");
+					}
+					// A SENTENCE IS NOT A SLIDE HEADING (carousel.sentence_heading_plain; env CARSENTP_OFF): FRNO902 lesson 6's slide caption
+					// «Emma has **very** long hair.» was built <h4>Emma has <b>very</b> long hair.</h4>; the published slide keeps it a
+					// paragraph. A heading of min_words or more words that ends in a full stop or «!» becomes a paragraph
+					if (html) {
+						const sp = tpl?.sentence_heading_plain;
+						if (sp && sp.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sp.env ?? "CARSENTP_OFF"]))
+							html = html.replace(/<h([3-5])>((?:(?!<\/?h\d)[\s\S])*?)<\/h\1>/g, (m, lv, t) => {
+								const plain = t.replace(/<[^>]+>/g, "").trim();
+								return (/[.!]["'”’)]*$/.test(plain) && plain.split(/\s+/).length >= (sp.min_words ?? 4)) ? "<p>" + t + "</p>" : m;
+							});
+					}
+					// THE WRITER'S HEADING TAG ON A SLIDE (carousel.slide_heading_tag; env CARHEADTAG_OFF): HPRE203 types «[h4] Hari – age 5»
+					// in a slide's cell and HPFUN903 «[h4] Safe road crossing»; the published slides open with <h4>Hari – age 5</h4>, where the
+					// slide built <p>Hari – age 5</p> or <p><b>Safe road crossing</b></p>. Only a line whose words the writer tagged [hN]
+					if (html) {
+						const sh = tpl?.slide_heading_tag;
+						if (sh && sh.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sh.env ?? "CARHEADTAG_OFF"])) {
+							const raw = JSON.stringify(bundle?.tables ?? []) + " " + JSON.stringify((bundle?.memberItems ?? []).map((m) => this.#peekMember(m)?.text ?? ""));
+							const tagRe = /\[\s*h([3-6])\s*\]\s*(?:\[\/RED TEXT\]🔴)?\s*((?:(?!🔴|\s\/\s|\\n|["\\])[^\]\[])+)/gi;
+							for (const m of raw.matchAll(tagRe)) {
+								const lv = m[1], words = m[2].replace(/\*\*/g, "").trim();
+								if (!words || words.split(/\s+/).length > (sh.max_words ?? 12)) continue;
+								// [h4] only, and never a sentence: ENGI401 / SCBI101 tag their picture captions [h5] and FRNO902 tags «He has black hair.»
+								// [h4]; their published slides keep those as plain captions
+								if (!(sh.levels ?? ["4"]).includes(lv) || /[.!?:;]$/.test(words)) continue;
+								const e = Utils.EscapeHtml(words);
+								for (const form of ["<p>" + e + "</p>", "<p><b>" + e + "</b></p>", "<p><strong>" + e + "</strong></p>"]) {
+									const at = html.indexOf(form);
+									if (at >= 0) { html = html.slice(0, at) + "<h" + lv + ">" + e + "</h" + lv + ">" + html.slice(at + form.length); break; }
+								}
+							}
+						}
+					}
 					break;
 				case "shapeHover":   // [shape hover] opener + repeating [shape n]/[body]/[image] groups (verified against OSAI501-02)
 					html = this.#shapeHover({ bundle, tpl, renderInline, run });
@@ -246,6 +385,20 @@ class InteractiveBuilder {
 					this.#mcqRedLetterJoin(bundle, tpl);
 					html = this.#mcqQuestionBlocks({ bundle, templates, renderInline, run })
 						?? this.#multiChoiceQuiz({ bundle, tpl, renderInline });
+					// THE WRITER'S QUESTION LABEL IS NOT PART OF THE QUESTION (multiChoiceQuiz.question_label; env MCQQLABEL_OFF): ENWJ303
+					// types «Question 1» over each question, WJFUN206 «1 – Adding detail», HPRE301 «Question 8: What does …»; the published
+					// questions read «Which sentence is most informative?», «Adding detail». Dropped only when every question of the quiz
+					// opens with a label, and never where nothing would be left
+					if (html) {
+						const ql = tpl?.question_label;
+						if (ql && ql.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ql.env ?? "MCQQLABEL_OFF"])) {
+							const lab = new RegExp(ql.pattern ?? "^\\s*(?:Question\\s+\\d{1,2}\\s*(?:[:.–-]\\s*|<br\\s*/?>\\s*)|Q\\.?\\s*\\d{1,2}\\s*[:.–-]\\s*|\\d{1,2}\\s+[–-]\\s+)", "i");
+							const qRe = /(<p class="mcqQuestionText">)((?:(?!<\/p>)[\s\S])*)(<\/p>)/g;
+							const qs = [...html.matchAll(qRe)].map((x) => x[2]);
+							if (qs.length >= 1 && qs.every((t) => lab.test(t) && t.replace(lab, "").replace(/<[^>]+>/g, "").trim()))
+								html = html.replace(qRe, (m, o, t, c) => o + t.replace(lab, "") + c);
+						}
+					}
 					if (html !== null) html = this.#dropQuizButtons(html, tpl, "multiChoiceQuiz");   // the quiz's Reset / Check answers row (multiChoiceQuiz.button_row; env MCQBUTTONS_OFF)
 					break;
 				case "memoryGame":     // the writer's table of pairs → the KB 03E memory game (text and picture cards)
@@ -253,6 +406,19 @@ class InteractiveBuilder {
 					break;
 				case "slider":         // the writer's poles (+ a question or a statement list) → the KB COMP_06 slider
 					html = this.#sliderTable({ bundle, tpl, renderInline }) ?? this.#slider({ bundle, tpl, renderInline });
+					// THE QUESTION ON THE LINE BEFORE IS THE SLIDER'S QUESTION TOO (slider.question_from_lead; env SLDLEADQ_OFF): SSCI205 lesson 5 types
+					// «How hard do you think life in Sparta was?» and then «[slider] easy ---- very hard»; the published slider repeats the
+					// question as its own slideQuestion. Only a one-slider build with no question of its own, and only a line ending «?»
+					if (html) {
+						const ql = tpl?.question_from_lead;
+						if (ql && ql.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ql.env ?? "SLDLEADQ_OFF"])
+							&& !/class="slideQuestion"/.test(html) && (html.match(/class="slideContainer"/g) ?? []).length === 1) {
+							// the line's own tag («[Body]») is not part of the question
+							const lead = this.#cellText(String(bundle?.prevItemText ?? "")).replace(/^\s*(?:\[[^\]]*\]\s*)+/, "").replace(/[[\]]/g, "").trim();
+							if (lead && /\?\s*$/.test(lead) && lead.split(/\s+/).length <= (tpl.max_question_words ?? 40))
+								html = html.replace(/(<div class="slideContainer">\s*)/, (m) => m + Utils.FillTemplate(tpl.question, { text: renderInline(lead) }));
+						}
+					}
 					break;
 				case "selectionBox":   // «[checkbox – Auto Check]» typed as question blocks, one marked answer each (KB 01D)
 					html = this.#mcqQuestionBlocks({ bundle, templates, renderInline, run })
@@ -262,7 +428,10 @@ class InteractiveBuilder {
 				case "typing":
 					// shape 1, the writer's red answer on the question line → the KB 03D text-only form.
 					// a «[Typing self-check]» table of sentence ║ box ║ answers → one self check a row (typing.self_check_table; env TYPSCTABLE_OFF)
-					html = this.#typingSelfCheckTable({ bundle, tpl, scTpl: templates?.selfCheck, renderInline })
+					// a run of «[selfCheck] question  Answer: …» lines in a series that publishes them as a hint slider (typing.answer_slider;
+					// env TYPANSWERSLIDER_OFF)
+					html = this.#typingAnswerSlider({ bundle, tpl, hsTpl: templates?.hintSlider, renderInline, run })
+						?? this.#typingSelfCheckTable({ bundle, tpl, scTpl: templates?.selfCheck, renderInline })
 						// a «[typing self check]» prompt + «[possible answers to include]» + the answers → one self check (typing.self_check_answers; env TYPSCANSWERS_OFF)
 						?? this.#typingSelfCheckAnswers({ bundle, tpl, scTpl: templates?.selfCheck, renderInline })
 						?? this.#typing({ bundle, tpl, renderInline })
@@ -293,12 +462,60 @@ class InteractiveBuilder {
 				case "radioQuiz":   // the radio-quiz table whose answers the writer marked (the KB 03D COMP_02 form)
 					html = this.#radioQuizTable({ bundle, tpl, renderInline })
 						?? this.#radioQuizLines({ bundle, tpl, renderInline });   // the same quiz typed as statement + red answer lines
+					// NUMBERED STATEMENTS ARE A NUMBERED LIST (radioQuiz.numbered_statements; env RADQNUM_OFF): the writer's numbered statements
+					// («1. Chemical digestion is the main type of digestion in ruminants», AGH1007 lesson 4; «1. New Zealand’s kiwifruit regions …»,
+					// AGH1004) came out with «1.» typed in front; the published quizzes set each statement as <ol start="N"><li>…</li></ol>.
+					// Only when every statement of the quiz opens with a typed number (a bullet stays: SMFUN01 publishes bulleted statements plain)
+					if (html) {
+						const ns = tpl?.numbered_statements;
+						if (ns && ns.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ns.env ?? "RADQNUM_OFF"])) {
+							const stRe = /(<div class="col-sm-9 offset-sm-1 col-8">\s*)<p>((?:(?!<\/?p\b)[\s\S])*)<\/p>/g;
+							const sts = [...html.matchAll(stRe)].map((x) => x[2]);
+							const markRe = /^\s*(\d{1,2})[.)]\s+/;   // typed numbers only: SMFUN01 publishes its bulleted statements plain
+							if (sts.length >= 2 && sts.every((t) => markRe.test(t))) {
+								// Word restarts its numbering in every table cell («1.» on each row): a typed number counts only when the numbers run on
+								const typed = sts.map((t) => markRe.exec(t)[1]);
+								const runs = typed.every((x, i) => x && Number(x) === Number(typed[0]) + i);
+								let k = 0;
+								html = html.replace(stRe, (m, o, t) => {
+									k++;
+									const n = runs ? Number(typed[k - 1]) : k;
+									return `${o}<ol${n === 1 ? "" : ` start="${n}"`}><li>${t.replace(markRe, "").trim()}</li></ol>`;
+								});
+							}
+						}
+					}
 					break;
 				case "unclassified":   // an [Activity] whose red request asks for timed flip cards over a table of words → the word grid
 					html = this.#flipWordGridRequested({ bundle, templates, renderInline });
 					break;
 				case "wordDrag":    // the words the learner hears and builds from letter tiles (the KB 03E wordDrag)
 					html = this.#wordDragList({ bundle, tpl });
+					// EACH TILE ONCE (wordDrag.unique_tiles; env WDRGUNIQUE_OFF): a word that uses a letter twice («science», «scientist», «caught»,
+					// BLL250; both BLL241 word drags) gave that tile twice; the published word drags give each tile once
+					if (html) {
+						const ut = tpl?.unique_tiles;
+						if (ut && ut.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ut.env ?? "WDRGUNIQUE_OFF"]))
+							html = html.replace(/(<div class="row wordDrag"[^>]*letters=")([^"]*)(")/g, (m, o, letters, c) => o + [...new Set(letters.split("|"))].join("|") + c);
+					}
+					// THE TILE AND FONT MARKS (wordDrag.marks; env WDRGMARKS_OFF): a word drag with a tile of four letters or more is marked
+					// wide (BLL250 «augh», «eigh», «ough»: «row wordDrag widerLetters», 5 of the 6 published word drags with such a tile), and the
+					// writer's request for the reading font («Please note any repeats of letters and please use the reading font.», BLL250) adds
+					// the font mark the published word drags carry («elk»)
+					if (html) {
+						const wm = tpl?.marks;
+						if (wm && wm.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[wm.env ?? "WDRGMARKS_OFF"])) {
+							const fontRe = wm.font_request_pattern ? new RegExp(wm.font_request_pattern, "i") : null;
+							const said = [bundle?.prevItemText ?? "", ...[...(bundle?.openerItems ?? []), ...(bundle?.memberItems ?? []), ...(bundle?.activityLeadItems ?? [])]
+								.map((x) => `${x?.text ?? ""} ${x?.blackAfter ?? ""}`)].join(" ");
+							const font = !!(fontRe && fontRe.test(said));
+							html = html.replace(/<div class="row wordDrag"([^>]*letters="([^"]*)"[^>]*)>/g, (m, rest, letters) => {
+								const long = letters.split("|").some((x) => x.length >= (wm.wide_min_letters ?? 4));
+								const cls = ["row wordDrag", long ? (wm.wide_class ?? "widerLetters") : "", font ? (wm.font_class ?? "elk") : ""].filter(Boolean).join(" ");
+								return `<div class="${cls}"${rest}>`;
+							});
+						}
+					}
 					break;
 				case "pathwaysPersona":   // the Pathways persona table → the KB 14A pathwaysPersona component
 					html = this.#pathwaysPersona({ bundle, tpl, renderInline, run });
@@ -322,6 +539,26 @@ class InteractiveBuilder {
 						?? this.#dotPositionChoice({ bundle, tpl, renderInline, run })
 						// a question with its choices typed after it («… completed? 1 2 3 4 5») and the writer's «[Answer: Line 4]»
 						?? this.#inlineOptionChoice({ bundle, tpl, renderInline });
+					// THE WRITER'S NUMBER AND BLANK LINE ARE NOT PART OF THE QUESTION (selfCheck.question_marks; env SCQMARKS_OFF): HPFUN203 types
+					// «1.  My eyes are   _______», «2. My hair is ____»; the published self-check asks «My eyes are», «My hair is» (numbered by
+					// its list). The number is dropped only when every question opens with one and ends with a blank line (HPFUN401's numbered
+					// questions with no blank keep their numbers, as published)
+					if (html) {
+						const qm = tpl?.question_marks;
+						if (qm && qm.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[qm.env ?? "SCQMARKS_OFF"])) {
+							const qRe = /(<p class="sCQuestion">)((?:(?!<\/?p\b)[\s\S])*)(<\/p>)/g;
+							const qs = [...html.matchAll(qRe)].map((x) => x[2]);
+							const numRe = /^\s*\d{1,2}[.)]\s+/;
+							const blankRe = new RegExp(qm.blank_pattern ?? "\\s*_{3,}\\s*$");
+							// fill-in sentences only: HPFUN401's numbered questions with no blank line keep their numbers, as published
+							const allNum = qs.length >= 2 && qs.every((t) => numRe.test(t) && blankRe.test(t));
+							html = html.replace(qRe, (m, o, t, c) => {
+								let u = allNum ? t.replace(numRe, "") : t;
+								u = u.replace(blankRe, "").replace(/\s{2,}/g, " ").trim();
+								return u ? o + u + c : m;
+							});
+						}
+					}
 					break;
 				case "dragAndDrop": // the narrow N:N text-matching case only (layout=standard)
 					// the image-pair form runs ONLY where the text form declined;
@@ -363,6 +600,38 @@ class InteractiveBuilder {
 						for (const n of notes) if (!kept.some((x) => sp(x) === n)) kept.push(n);
 						bundle.instructions = kept;
 					}
+					// THE WRITER'S «AUTOCHECK» ON EVERY FORM (dragAndDrop.auto_check_any; env DDAUTOCHECK_OFF): the picture form follows
+					// «[Drag and drop autocheck]» (BLLR204), the text form did not — FRNO901 «[Drag and drop autocheck] 4B Match the ages»,
+					// CHNO901 «[drag and drop] [auto check]» and «[autocheck]» typed as its own red tag. The published drag and drops are
+					// «dragAndDrop autoCheck» with Reset alone (the widget checks itself)
+					if (html && /<div class="dragAndDrop" layout="standard"/.test(html)) {   // the text form only: OSAI301's column sort, «[drag and drop column autocheck]», is published without it
+						const ac = tpl?.auto_check_any;
+						if (ac && ac.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ac.env ?? "DDAUTOCHECK_OFF"])) {
+							const said = [...(bundle?.memberItems ?? []).map((m) => this.#peekMember(m)).filter((m) => m?.type === "tag").map((m) => m.text ?? ""),
+								String(bundle?.tagText ?? ""), String(bundle?.openerText ?? ""), ...(bundle?.instructions ?? [])].join(" ");
+							if (new RegExp(ac.pattern ?? "auto\\s*-?\\s*check", "i").test(said)) {
+								html = html.replace('<div class="dragAndDrop" layout="standard"', '<div class="dragAndDrop autoCheck" layout="standard"');
+								for (const b of (ac.drop_buttons ?? ["undo hidden", "checkAnswer hidden"]))
+									html = html.replace(new RegExp(`[ \\t]*<div class="activityButton ${b}">[^<]*</div>\\n?`), "");
+							}
+						}
+					}
+					// THE WRITER'S LIST MARKS ARE NOT PART OF A PROMPT OR TILE (dragAndDrop.list_marks; env DDLISTMARK_OFF): TWHK902 types its
+					// seven prompts «1. Polar bear on melting ice cap.», «2.Forest fire …»; PWY1011 bullets them («• Your payslip shows 15 hours …»);
+					// the published drag and drops read «Polar bear on melting ice cap.», «Your payslip shows 15 hours …». A mark is dropped only
+					// when every prompt (or every tile) of the drag and drop carries one
+					if (html) {
+						const lm = tpl?.list_marks;
+						if (lm && lm.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[lm.env ?? "DDLISTMARK_OFF"])) {
+							const markRe = new RegExp(lm.mark_pattern ?? "^(?:[•·▪●◦]\\s*|\\d{1,2}[.)]\\s*)(?=\\S)", "u");
+							for (const cls of (lm.classes ?? ["question", "drag"])) {
+								const re = new RegExp(`(<div class="${cls}">(?:\\s*<span>)?\\s*(?:<p>)?)([^<]*)`, "g");
+								const texts = [...html.matchAll(re)].map((x) => x[2].trim());
+								if (texts.length >= 2 && texts.every((t) => markRe.test(t)))
+									html = html.replace(re, (m, o, t) => o + t.trim().replace(markRe, ""));
+							}
+						}
+					}
 					break;
 				case "modal":       // image-pair form → TKmodal set; single document/PDF URL → a button;
 					// else the general trigger+TKmodal set fallback. renderNested/
@@ -370,6 +639,31 @@ class InteractiveBuilder {
 					// content (a kept table, a nested widget, an image) and must render through the
 					// converter's own emitters, exactly as the accordion's panels do.
 					html = this.#modal({ bundle, tpl, renderInline, renderBlock, renderNested, renderTable, renderImage, run });
+					// THE WRITER'S HEADING TAG ON A POP-UP'S TITLE LINE (modal.title_heading_tag; env MODTITLEHEAD_OFF): ENGI202 types
+					// «[Modal] [H4] Success Criteria:»; the published pop-up's button reads «Success Criteria» and the pop-up opens with
+					// <h4>Success Criteria</h4>, where PageForge built the button «Success Criteria:» and no heading. Only a title the
+					// writer tagged [Hn] on the opener's own line, and only the first trigger, whose words are that title
+					if (html) {
+						const th = tpl?.title_heading_tag;
+						const op = (bundle?.memberItems ?? []).find((m) => m.type === "tag" && m.parse?.primary?.directive === "INTERACTIVE");
+						const hm = /\[\s*h([2-6])\s*\]/i.exec(String(op?.text ?? ""));
+						if (th && th.enabled !== false && hm && !(typeof process !== "undefined" && process.env && process.env[th.env ?? "MODTITLEHEAD_OFF"])) {
+							const title = this.#cellText(String(op.blackAfter ?? "")).replace(/\*+/g, "").trim();
+							const bare = title.replace(/\s*:\s*$/, "");
+							const btn = "<div class=\"button TKmodalButton\">" + Utils.EscapeHtml(title) + "</div>";
+							const at = bare && html.indexOf(btn);
+							if (at >= 0) {
+								const openRe = /<div class="TKmodal"[^>]*>(?:\s*<!--[^>]*-->)*/y;
+								const after = at + btn.length, ws = /^\s*/.exec(html.slice(after))[0];
+								openRe.lastIndex = after + ws.length;
+								const om = openRe.exec(html);
+								if (om) {
+									const lv = hm[1], e = Utils.EscapeHtml(bare);
+									html = html.slice(0, at) + "<div class=\"button TKmodalButton\">" + e + "</div>" + ws + om[0] + (th.add_heading ? "\n<h" + lv + ">" + e + "</h" + lv + ">" : "") + html.slice(openRe.lastIndex);
+								}
+							}
+						}
+					}
 					break;
 				// (infoTrigger has no builder: it falls to the default below.)
 				default:
@@ -1501,7 +1795,11 @@ class InteractiveBuilder {
 			if (!m) continue;
 			const text = m.type === "tag" ? (m.blackAfter ?? "") : (m.text ?? "");
 			for (const line of String(text).split(/\n+/)) {
-				const t = line.trim();
+				// the writer's bullet before each term is the list it was typed in, not part of the term (glossary.bullet_strip; env
+				// GLOSBULLET_OFF): SCBI202 types its 37 terms as a bulleted list and every row read «• Amphibian»
+				const _gb = tpl.bullet_strip;
+				const _gbOn = !!_gb && _gb.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_gb.env ?? "GLOSBULLET_OFF"]);
+				const t = _gbOn ? line.trim().replace(/^[•●▪◦‣·]\s*/u, "") : line.trim();
 				if (!t) continue;
 				const mm = t.match(re);
 				if (!mm) continue;                       // not a Term–Meaning line → skip
@@ -3424,8 +3722,12 @@ class InteractiveBuilder {
 		if ((bundle?.tables ?? []).length) return null;       // a table is branch 2's business
 
 		const inline = renderInline ?? ((s) => s);
-		const backWords = (cfg.back_label_words ?? []).map((w) => String(w).toLowerCase());
-		const frontWords = (cfg.front_label_words ?? []).map((w) => String(w).toLowerCase());
+		// «top» / «bottom» are the same half labels (ENGR202 lesson 2: «[hintSlider] top What do you think is missing? bottom
+		// Pictures!» — the back read «bottom Pictures!»). Data labelled_pairs.side_words; env HSLTOPBOTTOM_OFF.
+		const _sw = cfg.side_words;
+		const _swOn = !!_sw && _sw.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_sw.env ?? "HSLTOPBOTTOM_OFF"]);
+		const backWords = [...(cfg.back_label_words ?? []), ...(_swOn ? (_sw.back ?? []) : [])].map((w) => String(w).toLowerCase());
+		const frontWords = [...(cfg.front_label_words ?? []), ...(_swOn ? (_sw.front ?? []) : [])].map((w) => String(w).toLowerCase());
 		// "Back", "Back:", "reveals 🡪" — a label word, optionally followed by punctuation
 		// or an arrow glyph, and nothing else. The REMAINDER (if any) is the back's text.
 		// A label word the writer put in brackets — «(Back)», «[Front]» — is the same label (labelled_pairs.bracketed_labels;
@@ -3701,6 +4003,12 @@ class InteractiveBuilder {
 		const members = bundle?.memberItems ?? [];
 		const hasFrontBack = members.some((m) => m && m.type === "tag"
 			&& ["front", "back"].includes(m.parse?.primary?.tag));
+		// one numbered slider tag a line, the line its hidden words, the label named in the instruction (hintSlider.numbered_lines;
+		// env HSLNUMLINE_OFF)
+		if (!hasFrontBack && !(bundle?.tables ?? []).length) {
+			const nl = this.#hintSliderNumberedLines({ bundle, tpl, renderInline });
+			if (nl) return nl;
+		}
 		// one bullet a row, front and back joined by a red «reveals» (hintSlider.reveal_bullets; env HSLREVEAL_OFF)
 		if (!hasFrontBack && !(bundle?.tables ?? []).length) {
 			const rb = this.#hintSliderReveal({ bundle, tpl, renderInline });
@@ -3709,6 +4017,101 @@ class InteractiveBuilder {
 		return hasFrontBack
 			? this.#hintSliderMembers({ bundle, tpl, renderInline, run })
 			: this.#hintSliderTable({ bundle, tpl, renderInline });
+	}
+
+	/**
+	 * hintSlider, ONE NUMBERED TAG A LINE. BLL246 lesson 1 types «[hint slider 1] The whistle blew, and the game began.» …
+	 * «[hint slider 6] She sat on the chair, but it did not feel sturdy.», and its instruction says «Click on ‘Sentence 1’ and
+	 * read the sentence three times … click on the ? button to hide the sentence». The published slider has six rows, the front
+	 * «Sentence 1» … «Sentence 6», the back each line. Built only when the label is named in the activity's instruction (a quoted
+	 * «‘Sentence 1’»); every member is a numbered slider tag with its own words in order, and a body line after the last one
+	 * follows the slider as a paragraph. Data hintSlider.numbered_lines; env HSLNUMLINE_OFF.
+	 */
+	static #hintSliderNumberedLines({ bundle, tpl, renderInline }) {
+		const cfg = tpl?.numbered_lines;
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "HSLNUMLINE_OFF"])) return null;
+		const inline = renderInline ?? ((x) => x);
+		const RED = /\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/u;
+		const rows = [], after = [];
+		for (const m of bundle?.memberItems ?? []) {
+			if (!m) continue;
+			const tag = m.type === "tag" ? m.parse?.primary?.tag : null;
+			const words = String(m.blackAfter ?? (m.type === "black" ? m.text : "") ?? "");
+			if (tag === "hint slider") {
+				if (after.length) return null;
+				const n = Number((m.parse?.numbers ?? [])[0]);
+				if (!Number.isFinite(n) || n !== rows.length + 1) return null;
+				if (RED.test(words)) return null;
+				const t = this.#cellText(words).trim();
+				if (!t) return null;
+				rows.push(t);
+				continue;
+			}
+			if (!rows.length) return null;
+			if ((tag && (cfg.after_tags ?? ["body"]).includes(tag)) || (m.type === "black" && !tag)) {
+				if (RED.test(words)) return null;
+				const t = this.#cellText(words).trim();
+				if (t) after.push(t);
+				continue;
+			}
+			return null;
+		}
+		if (rows.length < (cfg.min_rows ?? 2)) return null;
+		// the label the instruction names: «‘Sentence 1’»
+		const lead = [...(bundle?.activityLeadItems ?? []).map((x) => `${x?.text ?? ""} ${x?.blackAfter ?? ""}`), bundle?.prevItemText ?? "",
+			...(bundle?.instructions ?? []).map((x) => (typeof x === "string" ? x : `${x?.text ?? ""}`))].join(" ");
+		const lm = lead.match(new RegExp(cfg.label_pattern ?? "[‘'\"“]\\s*([A-Za-zĀ-ž][A-Za-zĀ-ž ]{0,24}?)\\s+1\\s*[’'\"”]", "u"));
+		if (!lm) return null;
+		const label = lm[1].trim();
+		return [tpl.open, ...rows.map((t, i) => Utils.FillTemplate(tpl.row, { front: inline(`${label} ${i + 1}`), back: inline(t) })), tpl.close,
+			...after.map((t) => `<p>${inline(t)}</p>`)].join("\n");
+	}
+
+	/**
+	 * THE SELF-CHECK LINES A MATHS PAGE PUBLISHES AS A HINT SLIDER. MXEX401 lesson 5 types «[.selfCheck] What is the scale factor of
+	 * this enlargement? [Answer: 2]» four times in a row (the answer red); the published page builds one hint slider, a row a
+	 * line, the question on the front and «Answer: 2» on the back (MXEX401_05.0 lines 265–350; MXEO401 the same). The tag reads as
+	 * a typing quiz, which declines, so the lines went to the hand-off page. Built only in the series the data lists, when every
+	 * member is such a line with its red «Answer: …». Data typing.answer_slider; env TYPANSWERSLIDER_OFF.
+	 */
+	static #typingAnswerSlider({ bundle, tpl, hsTpl, renderInline, run }) {
+		const cfg = tpl?.answer_slider;
+		if (!cfg || cfg.enabled === false || !hsTpl || (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "TYPANSWERSLIDER_OFF"])) return null;
+		const code = String(run?.moduleCode ?? "").toUpperCase();
+		if (!(cfg.series ?? []).some((x) => code.startsWith(String(x).toUpperCase()))) return null;
+		if ((bundle?.tables ?? []).length) return null;
+		const inline = renderInline ?? ((x) => x);
+		const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
+		const ansRe = new RegExp(cfg.answer_pattern ?? "^\\s*answer\\s*:\\s*\\S", "i");
+		const tags = new Set(cfg.tags ?? ["typing quiz", "hint slider"]);
+		// the answer comes either inside the question's own words or as the red piece straight after them (a tag item with no tag)
+		const rows = [];
+		let open = null;
+		for (const m of bundle?.memberItems ?? []) {
+			if (!m) continue;
+			const tag = m.type === "tag" ? m.parse?.primary?.tag : null;
+			const raw = String(m.blackAfter ?? "");
+			if (tag && tags.has(tag)) {
+				if (open) return null;
+				const reds = [...raw.matchAll(RED)].map((x) => x[1].trim()).filter(Boolean);
+				const q = this.#cellText(raw.replace(RED, " ")).trim();
+				if (!q) return null;
+				if (reds.length === 1 && ansRe.test(reds[0])) rows.push({ q, a: reds[0].replace(/\s+/g, " ") });
+				else if (!reds.length) open = { q };
+				else return null;
+				continue;
+			}
+			const own = this.#cellText(String(m.text ?? "")).trim();
+			if (m.type === "tag" && !tag && open && ansRe.test(own) && !raw.trim()) {
+				rows.push({ q: open.q, a: own.replace(/\s+/g, " ") });
+				open = null;
+				continue;
+			}
+			return null;
+		}
+		if (open) return null;
+		if (rows.length < (cfg.min_rows ?? 2)) return null;
+		return [hsTpl.open, ...rows.map((r) => Utils.FillTemplate(hsTpl.row, { front: inline(r.q), back: inline(r.a) })), hsTpl.close].join("\n");
 	}
 
 	/** hintSlider, one bullet a row: «• front [reveals] 🡪 back»; a row with an empty back takes the sub-bullets under it. */
@@ -3795,10 +4198,25 @@ class InteractiveBuilder {
 			&& !(typeof process !== "undefined" && process.env && process.env[fms.env ?? "HINTFACEMARK_OFF"]))
 			? new RegExp(fms.pattern, "i") : null;
 		const face = (c) => { const t = this.#cellText(c); return fmsRe ? t.replace(fmsRe, "").trim() : t; };
-		const body = rows.map((r) => Utils.FillTemplate(tpl.row, {
-			front: inline(face(r[0])),
-			back:  inline(face(r[1])),
-		}));
+		// A CELL OF TWO PARAGRAPHS (hintSlider.cell_paragraphs; env HSLCELLBR_OFF): the writer's second paragraph in a face cell
+		// read as the in-cell « / » mark («Danke. Tschüss. / Vielen Dank. Auf Wiedersehen.», GENO901 lesson 7); the published back
+		// breaks the line (<br>), the published front joins the two questions with a space
+		const cpc = tpl.cell_paragraphs;
+		const cpOn = !!cpc && cpc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[cpc.env ?? "HSLCELLBR_OFF"]);
+		const paras = tables[0].cellParas;
+		const marker = DataService.Data.InputDocRules?.table_markers?.in_cell_line_break ?? " / ";
+		const faceHtml = (cell, ri, ci) => {
+			const pa = cpOn && Array.isArray(paras) && paras.length === allRows.length && Array.isArray(paras[ri]) ? paras[ri][ci] : null;
+			if (Array.isArray(pa) && pa.length >= 2 && pa.join(marker) === String(cell ?? "")) {
+				const parts = pa.map((x) => face(x)).filter((x) => String(x).trim());
+				return parts.map((x) => inline(x)).join(ci === 0 ? (cpc.front_joiner ?? " ") : (cpc.back_joiner ?? "<br>"));
+			}
+			return inline(face(cell));
+		};
+		const body = rows.map((r) => {
+			const ri = allRows.indexOf(r);
+			return Utils.FillTemplate(tpl.row, { front: faceHtml(r[0], ri, 0), back: faceHtml(r[1], ri, 1) });
+		});
 
 		// open + every row + close → the finished widget.
 		return [tpl.open, ...body, tpl.close].join("\n");
@@ -5832,6 +6250,14 @@ class InteractiveBuilder {
 		const on = !!cfg && cfg.enabled !== false
 			&& !(typeof process !== "undefined" && process.env && process.env[cfg.env ?? "ACCBULLETLIST_OFF"]);
 		const bullet = (t) => String(t ?? "").match(/^\s*•\s*([\s\S]*\S)\s*$/);
+		// THE WRITER'S LINE BREAKS SPLIT A PANEL PARAGRAPH (panel_bullet_list.line_breaks; env ACCPANELBR_OFF): four «• …» questions typed
+		// on one paragraph with Shift+Enter between them (HPRE301 lesson 4, «Borrowing within whānau») ran together in one bullet with the
+		// later bullet marks printed; each line is read as its own line, as the published panel shows four bullets
+		const lb = cfg?.line_breaks;
+		if (on && lb && lb.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[lb.env ?? "ACCPANELBR_OFF"])
+			&& parts.some((t) => /\n\s*•/.test(String(t ?? "")))) {
+			parts = parts.flatMap((t) => /\n\s*•/.test(String(t ?? "")) ? String(t).split(/\n+/).filter((x) => x.trim()) : [t]);
+		}
 		if (!on || !parts.some((t) => bullet(t))) return parts.map((t) => `<p>${inline(t)}</p>`).join("");
 		let html = "", li = [];
 		const flush = () => { if (li.length) { html += `<ul>${li.map((t) => `<li>${inline(t)}</li>`).join("")}</ul>`; li = []; } };
@@ -6928,7 +7354,15 @@ class InteractiveBuilder {
 			.replace(/^\s*[\]}]\s*/, "")                              // a split bracket's orphan closer (the STRAYLEAD class)
 			.replace(/^\s*(?:\*{1,2}|_{1,2})?\s*(?:[/|]\s*)+/, "")   // the orphaned emphasis + " / "
 			.replace(/^[\s(),:;\-–—]+/, "")
-			.replace(/[\s/|(),\-–—]+$/, "")
+			// a closing bracket that closes the writer's own open one stays: «Ō or o means ‘of’ (so does a, ā)» (ENGS101 lesson 3)
+			// lost its «)» (rich.rest_closing_paren; env SBRESTPAREN_OFF)
+			.replace(/[\s/|(),\-–—]+$/, (tail, at, all) => {
+				const rc = DataService.Data.EmitTemplates?.interactive_builders?.speechBubble?.rich?.rest_closing_paren;
+				if (!rc || rc.enabled === false || (typeof process !== "undefined" && process.env && process.env[rc.env ?? "SBRESTPAREN_OFF"])) return "";
+				const kept = all.slice(0, at);
+				const open = (kept.match(/\(/g) ?? []).length - (kept.match(/\)/g) ?? []).length;
+				return open > 0 && tail.includes(")") ? ")" : "";
+			})
 			.replace(/\s+/g, " ")
 			.trim();
 	}
@@ -7679,7 +8113,12 @@ class InteractiveBuilder {
 		}
 		if (shapes.length < (tpl.min_shapes ?? 2)) return null;
 
-		const colour = tpl.colour_var_by_phase?.[run?.ownYearBand ?? run?.resolvedRules?.template_phase]
+		// a years 9-10 page takes the years 9-10 colour (shapeHover.colour_var_by_band; env SHPBANDCOLOUR_OFF): OSAI401, template 9-10, is
+		// published with var(--primary-9-10) where the table above gave every page the NCEA colour
+		const _band = run?.ownYearBand ?? run?.resolvedRules?.template_phase;
+		const _cb = tpl.colour_var_by_band;
+		const _cbOn = !!_cb && _cb.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_cb.env ?? "SHPBANDCOLOUR_OFF"]);
+		const colour = (_cbOn ? _cb.map?.[_band] : undefined) ?? tpl.colour_var_by_phase?.[_band]
 			?? tpl.colour_var_by_phase?._default ?? "NCEA";
 		const layout = tpl.layout_default ?? "clockwise";
 		const outer = [], hover = [];
@@ -12846,6 +13285,17 @@ class InteractiveBuilder {
 		const inline = renderInline ?? ((s) => s);
 		const slideTags = new Set(cfg.slide_tags ?? []);
 		const headTags = new Set(cfg.heading_tags ?? []);
+		// THE WRITER'S [Title] AND [Web link] LINES ON A SLIDE. Inside a slideshow the writer types «[Title] Citizen
+		// Science» and «[Web link] https://…» on each slide (CEDR203 lesson 0, activity 5B). The [Title] tag reads as the
+		// page's «title bar», which is no member the walk knows, so the whole slideshow fell back to the hand-off box;
+		// within a slide it is that slide's heading, exactly as an [H4] is. A [Web link] line that is nothing but its
+		// address then fell into the image branch (a line that is only a url) and became an invented picture named
+		// after the website; a bare one is the slide's link, rendered as the link note the body path gives a bare address.
+		// Data rich_slides.slide_title_and_link; env CARTITLELINK_OFF.
+		const tlCfg = (cfg.slide_title_and_link && cfg.slide_title_and_link.enabled !== false && !env.CARTITLELINK_OFF)
+			? cfg.slide_title_and_link : null;
+		if (tlCfg) for (const t of tlCfg.heading_tags ?? []) headTags.add(t);
+		const linkTags = new Set(tlCfg ? (tlCfg.link_tags ?? []) : []);
 		const textTags = new Set(cfg.text_tags ?? []);
 		const idRe = new RegExp(cfg.video_id_re ?? "(?:youtu\\.be/|youtube\\.com/(?:watch\\?v=|embed/))([\\w-]{11})");
 		const videoTpl = DataService.Data.EmitTemplates.video?.youtube;
@@ -13101,6 +13551,15 @@ class InteractiveBuilder {
 				continue;
 			}
 			// an IMAGE — the standard Mode P/D asset, named from the iStock id
+			// THE SLIDE'S BARE [Web link] (rich_slides.slide_title_and_link): a link line that is nothing but its address is
+			// the slide's link, never a picture; a link with a label of its own (XDLS502: «San Diego Zoo(» + the address in
+			// red) is a button this walk cannot build, so it still keeps the hand-off box.
+			if (linkTags.has(tag)) {
+				if (this.#hasRedText(raw)) return null;
+				if (!url || this.#cellText(String(raw).replace(/https?:\/\/[^\s\]"<>]+/g, " ")).trim()) return null;
+				pending.push(url);
+				continue;
+			}
 			if (tag === "image" || (url && !this.#cellText(String(raw).replace(/https?:\/\/[^\s\]"<>]+/g, "")).trim())) {
 				if (this.#hasRedText(raw)) return null;
 				// the same two-step the speech bubble and the accordion use. A NON-iStock url
@@ -18876,6 +19335,13 @@ class InteractiveBuilder {
 			return [...leadC, ...columns.flatMap((c) => [Utils.FillTemplate(cfg.table_column_lists.heading, { text: inline(c.head) }), cfg.open,
 				...c.items.map((s) => Utils.FillTemplate(cfg.item, { text: inline(s) })), cfg.close])].join("\n");
 		}
+		// THE CHECKLIST TYPED AS SHORT PLAIN LINES (list.plain_lines; env SELBOXPLAIN_OFF): «[Checklist]» over two or more short lines
+		// with no bullet, each opening in lower case («shared an opinion» / «gave two reasons» / «reminded the reader of their
+		// opinion at the end.», ENWJ111)  the statements to tick, as published. Whole sentences (a capital first letter) stay lead.
+		const _pl = cfg.plain_lines;
+		if (opened && !items.length && !columns && _pl && _pl.enabled !== false && lead.length >= (cfg.min_items ?? 2)
+			&& !(typeof process !== "undefined" && process.env && process.env[_pl.env ?? "SELBOXPLAIN_OFF"])
+			&& lead.every((l) => /^\p{Ll}/u.test(l) && l.split(/\s+/).length <= (_pl.max_words ?? 8))) items.push(...lead.splice(0));
 		if (!opened || items.length < (cfg.min_items ?? 2) || items.length > (cfg.max_items ?? 25)) return null;
 		if (items.some((s) => !s || s.split(/\s+/).length > (cfg.max_item_words ?? 60))) return null;
 		const leadHtml = lead.map((s) => Utils.FillTemplate(cfg.lead, { text: inline(s) }));
@@ -19415,24 +19881,37 @@ class InteractiveBuilder {
 			if (s.k === "key" && tickMode) continue;   // the writer's answer-key line is set aside (guard (a) then decides)
 			const txt = optText(s.t);
 			if (!txt) continue;
+			// THE WRITER'S BOLD ON A WORD OF THE QUESTION STAYS (multiChoiceQuiz.question_bold; env MCQQBOLD_OFF): BLLR205 types
+			// «1. The teacher asked us to **report** what we found. What does **report** mean here?» and the published question
+			// bolds «report» twice; the question was read through the options' plain text. Kept only when the marks pair up and
+			// do not wrap the whole line (a wholly bold question line stays plain, as before)
+			const qb = tpl.question_bold;
+			const qbOn = !!qb && qb.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[qb.env ?? "MCQQBOLD_OFF"]);
+			const qTxt = (() => {
+				if (!qbOn) return txt;
+				const k = String(s.t ?? "").replace(this.#redMarkerRe(), " ").replace(reList, "").replace(/\s+/g, " ").trim();
+				const n = (k.match(/\*\*/g) ?? []).length;
+				if (!n || n % 2 || /^\*\*(?:(?!\*\*).)*\*\*$/.test(k) || k.replace(/\*\*/g, "").trim() !== txt) return txt;
+				return k;
+			})();
 			// a «Hint:» line after the question's options is its hint, never an option (non_options.hint_line)
 			const hl = reHintLine && cur && cur.opts.length ? stripped(s.t).match(reHintLine) : null;
 			if (hl) { cur.hint = cur.hint ? `${cur.hint}\n${hl[1].trim()}` : hl[1].trim(); continue; }
-			if (leadOn && cur && !cur.opts.length && reQEnd.test(stripped(s.t))) { cur.text = `${cur.text}\n${txt}`; continue; }
+			if (leadOn && cur && !cur.opts.length && reQEnd.test(stripped(s.t))) { cur.text = `${cur.text}\n${qTxt}`; continue; }
 			// a short heading line (no closing punctuation) after list-marked options, the question line («…?») right after it
 			if (leadOn && cur && cur.opts.length && cur.listed && !reList.test(String(s.t))
 				&& words(txt) <= headWords && !/:/.test(txt) && !/[.!?:;]["'”’)\]]*\s*(?:\*\*)?\s*$/.test(stripped(s.t))) {
 				const nx = nextText(si);
-				if (nx && reQEnd.test(stripped(nx.t)) && !reList.test(String(nx.t))) { startQ(txt); continue; }
+				if (nx && reQEnd.test(stripped(nx.t)) && !reList.test(String(nx.t))) { startQ(qTxt); continue; }
 			}
 			// with no [Question N] tags the writer's question line is the one ending in "?"
-			if (!tagged && reQEnd.test(stripped(s.t)) && (!cur || cur.opts.length)) { startQ(txt); continue; }
-			if (!cur) { if (tagged) return null; startQ(txt); continue; }
+			if (!tagged && reQEnd.test(stripped(s.t)) && (!cur || cur.opts.length)) { startQ(qTxt); continue; }
+			if (!cur) { if (tagged) return null; startQ(qTxt); continue; }
 			// CEDO202 Q4: "[Question 4] If the hemisphere is in direct sunlight" +
 			// "[bold …] it will experience …". With no option collected yet and no list
 			// marker on the line, the writer is still writing the QUESTION.
 			if (tagged && !cur.opts.length && !reList.test(String(s.t))) {
-				cur.text = (cur.text ? cur.text + " " : "") + txt;
+				cur.text = (cur.text ? cur.text + " " : "") + qTxt;
 				continue;
 			}
 			if (leadOn) { const li = reList.test(String(s.t)); cur.listed = cur.opts.length ? (cur.listed && li) : li; }
@@ -21188,6 +21667,17 @@ class InteractiveBuilder {
 			for (const L of lead) fh.push(Utils.FillTemplate(tpl.lead, { text: lineHtml(L) }));
 			// the writer's own "self marking" / "autocheck" → KB 03B "With autoCheck": the class, and the Reset button only
 			fh.push(Utils.FillTemplate(fib.open, { autocheck: fibAuto }));
+			// SENTENCES THE WRITER NUMBERED ARE A NUMBERED LIST (fib.numbered_list; env DDFIBOL_OFF): TWHK907 types «1. Volunteering has three
+			// main principles.», «2. Firstly, …»; the published gap sentences are «<ol><li>Volunteering has <span class="drop" …></span> main
+			// principles.</li>» (9 published fill-the-gap drag and drops hold an <ol>)
+			const _fo = fib.numbered_list;
+			const _foOn = !!_fo && _fo.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_fo.env ?? "DDFIBOL_OFF"])
+				&& rows.length >= 2 && rows.every((L) => L.list === "number");
+			if (_foOn) {
+				fh.push(_fo.open ?? "<ol>");
+				for (const L of rows) fh.push(Utils.FillTemplate(_fo.item ?? "<li>{text}</li>", { text: fibLine(L) }));
+				fh.push(_fo.close ?? "</ol>");
+			} else
 			for (const L of rows) fh.push(Utils.FillTemplate(fib.sentence, { text: fibLine(L) }));
 			fh.push(fib.mid, ...drags, fib.drags_close, (fibAuto && fib.buttons_autocheck) ? fib.buttons_autocheck : fib.buttons, fib.close);
 			for (const L of trail) fh.push(Utils.FillTemplate(tpl.lead, { text: lineHtml(L) }));    // the prose after

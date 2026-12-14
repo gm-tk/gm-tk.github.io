@@ -93,7 +93,14 @@
   "enabled": true,
   "env": "EMPTYACKLEAD_OFF",
   "pattern": "^<p>: , (?:, )?",
-  "form": "<p class=\"ackTodo\">❗ Image: [TITLE REQUIRED], "
+  "form": "<p class=\"ackTodo\">❗ Image: [TITLE REQUIRED], ",
+  "kind_no_title": {
+   "_doc": "A Media List row with a kind but no title would print «Image: , created with Copilot …»; it is the same visible to-do as a row with neither, the kind kept and the missing title named. Env ACKKINDNOTITLE_OFF.",
+   "enabled": true,
+   "env": "ACKKINDNOTITLE_OFF",
+   "pattern": "^<p(?: class=\"ackTodo\")?>(?:❗ )?([^<:,]{1,80}): , ",
+   "form": "<p class=\"ackTodo\">❗ {kind}: [TITLE REQUIRED], "
+  }
  },
 
  "type_prefix_map": {

@@ -849,6 +849,41 @@ class InteractiveScanner {
 						// to the developer, not an actual definition: skip the weave here so it falls
 						// through to the ordinary CS-note handling instead (the finished page strips
 						// notes like this). Data elements.hover_weave_hygiene; env HOVERHYG_OFF.
+						// THE MARKER THAT NAMES AN EARLIER WORD. A paragraph that opens with «[Hover trigger: Sovereignty]» and goes on
+						// «**Sovereignty** meant that …» names the word to hover (it sits in an earlier paragraph: «… all the rights and powers
+						// of Sovereignty which …», ANZH205 lesson 5) and gives its definition; the published page hovers that word with the
+						// definition and has no such paragraph. Woven onto the named word's nearest earlier place (within max_items_back
+						// items); no place found → the ordinary path below. Data info_trigger_inline.name_back; env TRIGNAMEBACK_OFF.
+						const _nb = _itCfg?.name_back;
+						if (selfClosed && infoInside && _nb && _nb.enabled !== false
+							&& !(typeof process !== "undefined" && process.env && process.env[_nb.env ?? "TRIGNAMEBACK_OFF"])) {
+							const name = infoInside.replace(/[.,;:]+$/, "").trim();
+							const cont = String(it.blackAfter ?? "").trim();
+							const plainCont = cont.replace(/\*\*|__|(?<![*\w])\*(?!\*)/g, "").trim();
+							let hp = i - 1;
+							while (hp >= 0 && !String((items[hp].type === "black" ? items[hp].text : items[hp].blackAfter) ?? "").trim()) hp--;
+							const opensBlock = hp < 0 || items[hp].block !== it.block;
+							const esc = name.replace(/[.*+?^$\{}()|[\]\\]/g, (c) => "\\" + c);
+							if (opensBlock && name && name.split(/\s+/).length <= (_nb.max_name_words ?? 4)
+								&& plainCont.toLowerCase().startsWith(name.toLowerCase() + " ")
+								&& plainCont.split(/\s+/).length >= (_nb.min_def_words ?? 4)) {
+								const wre = new RegExp("(?<![\\p{L}\\p{N}])" + esc + "(?![\\p{L}\\p{N}])", "giu");
+								let done = false;
+								for (let b = i - 1; b >= 0 && b >= i - (_nb.max_items_back ?? 40) && !done; b--) {
+									const cand = items[b];
+									if (cand.block === it.block) continue;
+									const key = cand.type === "black" ? "text" : "blackAfter";
+									const tx = String(cand[key] ?? "");
+									if (!tx.trim() || tx.includes(String.fromCharCode(0xE000))) continue;
+									const ms = [...tx.matchAll(wre)];
+									if (!ms.length) continue;
+									const m = ms[ms.length - 1], at = m.index + m[0].length;
+									cand[key] = tx.slice(0, at) + String.fromCharCode(0xE000) + plainCont + String.fromCharCode(0xE001) + tx.slice(at);
+									done = true;
+								}
+								if (done) { it.type = "black"; it.text = ""; it.blackAfter = ""; continue; }
+							}
+						}
 						if (selfClosed && infoInside && !InteractiveScanner.#hoverDefIsInstruction(infoInside)) {
 							const IT0 = String.fromCharCode(0xE000), IT1 = String.fromCharCode(0xE001);
 							const sentinel = IT0 + infoInside + IT1;

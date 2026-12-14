@@ -192,7 +192,13 @@
 				"_doc": "A NOTE THAT ONLY NAMES A TAG THE PUBLISHED PAGE PRINTS AS PLAIN WORDS GOES. MXFU402 types «[hoverbubble]» in table cells; the published page prints the words plainly and PageForge printed them with the red note «Writers Note: [hoverbubble]» under each. Env TAGNOTEDROP_OFF.",
 				"enabled": true,
 				"env": "TAGNOTEDROP_OFF",
-				"pattern": "Writers Note:\\s*\\[hoverbubble\\]"
+				"pattern": "Writers Note:\\s*\\[hoverbubble\\]",
+				"bubble_cell": {
+					"_doc": "THE TAGGED CELL IS A SPEECH BUBBLE. A table cell of plain words whose only other content is the tag's note (MXFU402's three quotes, «[hoverbubble]» in each cell) is published with the words in a no-hover speech bubble; the cell is built so, the note gone. Env BUBBLECELL_OFF.",
+					"enabled": true,
+					"env": "BUBBLECELL_OFF",
+					"template": "\n<div class=\"row speechBubble\" layout=\"speech\">\n<div class=\"col-12\">\n<div class=\"bubble-top no-hover\">\n<p>{content}</p>\n</div>\n</div>\n</div>\n"
+				}
 			},
 			"drop_journal_mark_notes": {
 				"_doc": "A NOTE WHOSE ONLY WORDS ARE THE JOURNAL MARK GOES. Writers type a bare «[journal]» after an activity's number, beside its heading or before its first line to say the task is done in the learner's journal (TEDC402, PWY1006, MXEX105); no published page prints it, and PageForge printed it as the red note «Writers Note: [journal]». Only a note that holds nothing but the mark is dropped; a note with other words after it stays. Env JOURNALNOTEDROP_OFF.",
@@ -597,6 +603,22 @@
 					"inline_form": "<span class=\"audioTrigger\" audioName=\"{name}\">{word}</span>",
 					"_doc_inline_form": "The gold's two forms, told apart by the prose: when the heading word RECURS in the prose part after the marker (TRR116 1.2: «[H2] **Haere rā**», then «[Body] We say **‘haere rā’** when we are saying goodbye …») the word is the activity's title — the section heading already shows it — and its audio goes on the word in that prose, inline (the KB 04B audioTrigger, the gold's «<span class=\"audioTrigger\" audioName=\"haere rā\"><b>'Haere rā'</b></span>»); when the prose does not repeat it (1.1's «haere mai» between «You might have heard» and «when you have been on the marae …») the big-word line stands. Empty = always the big-word line.",
 					"_doc": "THE HEADING WORD THAT PLAYS ITS AUDIO (KB 01E: audio in a table cell is the audioButton). The TRR writer opens a unit as «[AudioHover]», then types the word as a HEADING part («[H2] **Haere rā**») and the audio as the next part — the bare «[Item 8] [Audio] haere rā [LINK: …]» marker with the word nowhere before it, so audio_word's lead test finds no word: the heading rendered as a doubled h3 pair and the audio parked as an empty player at the activity's end, 0 audio buttons on nine modules against the gold's 323. Measured over the nine TRR templates' 171 [AudioHover] units: 75 take this form (TRR116 45, TRR111 8, TRR113 7, TRR112 6, TRR110 5, TRR109 4); 31 type the word in the marker's part (audio_word builds them), 12 are picture units (audio_image_tag). A heading part of at most max_words words whose NEXT part is a bare marker (marker_pattern, and audio_word finds no word in it) becomes this line — the speaker button beside the word at heading size, the gold's own form in TRR116 and TRR111 («<p class='sassoonI-text center-text'><span class='audioButton' audioName='haere mai'></span> <span style='font-size: 3em;'>haere mai</span></p>»; TRR113 puts the button under an h5, TRR112 inside a drop grid — named differences) — and the marker part renders nothing; the name as audio_word names it (the word, spaces as underscores). Env REOAUDIOHEAD_OFF."
+				}
+			},
+			"learnt_tick_box": {
+				"_doc": "r1525 (SEL-ORDER-1): THE «TICK THE THINGS YOU HAVE LEARNT» LISTS ARE A TICK BOX. After the lead pair «Tohua ngā mea kua akona e koe …» / «Tick the things that you have learnt about …», the writer's bulleted list in each language is the learner's tick list. Seven pool modules type it: six publish a selection box (PMT101 ×2, TRR103, TRR109, TRR110, TRR111, TRR113), five of them with one list a language, every item select=\"tick\" (PMT101_3_0, TRR111_5.0); TRR112 alone keeps a plain list; TRR103 alone interleaves the two languages. PageForge built two plain lists. The list pair right after an English lead matching lead_pattern becomes the box: the te reo list, then the English list. Env TICKLEARNTBOX_OFF.",
+				"enabled": true,
+				"env": "TICKLEARNTBOX_OFF",
+				"lead_pattern": "^tick\\s+the\\s+things\\s+(?:that\\s+)?you\\s+have\\s+learn(?:t|ed)\\b",
+				"min_items": 2,
+				"box_template": "<div class=\"row selectionBox\">\n<div class=\"col-md-12 col-12\">\n{lists}\n</div>\n</div>",
+				"list_template": "<ol {lang}>\n{items}\n</ol>",
+				"item_template": "<li select=\"tick\">{text}</li>",
+				"trailing_line": {
+					"_doc": "r1525 (SEL-ORDER-2): THE UNBULLETED LAST LINE OF EACH COLUMN. PMT101 page 3 types three bulleted lines and then a fourth sentence with no bullet in each language column («Mā roto mai i Te Tiriti o Waitangi …» / «Through Te Tiriti o Waitangi we are guided so that …»); the published box holds it as the fourth tick item of each list. A sentence pair straight after the lists, ending a sentence, not a bold label, with at least min_words words and followed by a heading or the end of the column, joins each list as its last item. PMT101 page 2's «Te Reo Māori» / «English» label pair after its box is never taken. Env TICKLEARNTTAIL_OFF.",
+					"enabled": true,
+					"env": "TICKLEARNTTAIL_OFF",
+					"min_words": 4
 				}
 			},
 			"tick_pair_lists": {
@@ -1243,10 +1265,31 @@
 				"enabled": true,
 				"env": "THPLAIN_OFF"
 			},
+			"size_request": {
+				"_doc": "r1524 (TBL-STRUCT-4): THE WRITER'S SIZED TABLE REQUEST OVER PLAIN LINES. A red «[Table 2x9]» (columns × rows) followed by exactly that many plain lines, up to the next tag or the end of the run, is that table filled row by row (DTC1004 lesson 2: nine end-user requirements, each a label line and its sentence; the published page builds the 2 × 9 table, lines 117–155). The only sized request in the collection. Any other count, or another tag among the lines, leaves them as lines. Env TABLESIZEREQ_OFF.",
+				"enabled": true,
+				"env": "TABLESIZEREQ_OFF",
+				"pattern": "^\\s*\\[\\s*(?:insert\\s+)?table\\s*(\\d+)\\s*[x×]\\s*(\\d+)\\s*\\]\\s*$"
+			},
+			"step_rows": {
+				"_doc": "r1524 (ALRT-TAG-F): THE WRITER'S STEPS TABLE IS A BOX OF HEADED STEPS. A two-column table whose every row's first cell is only a step label («**Step 1:**» | «In “all these words”, type **Student Allowance**.», CEDO501 lesson 5.1, two tables) is built as the published page builds it: an alert box holding one row a step, the label an <h3> in a col-md-2 column and the instruction beside it in col-md-10 (CEDO501_5.1 lines 370–404). Counted over the pool's writers' tables whose left column holds «Step N»: 29 of 39 published step labels are headings, 2 stay table cells (OSAI101, a three-column table with speech-bubble triggers), 8 sit in interactives (OSSC501's reorder, AGH1006's header row); only CEDO501 types this two-column shape. Free-body tables only. Env STEPROWS_OFF.",
+				"enabled": true,
+				"env": "STEPROWS_OFF",
+				"label_pattern": "^step\\s*\\d+\\s*:?$",
+				"min_rows": 2,
+				"box": "<div class=\"alert\">\n<div class=\"row\">\n<div class=\"col-12\">\n{steps}\n</div>\n</div>\n</div>",
+				"step": "<div class=\"row align-items-start mb-3\">\n<div class=\"col-md-2 col-12\"><h3>{label}</h3></div>\n<div class=\"col-md-10 col-12\">\n{content}\n</div>\n</div>",
+				"last_step": "<div class=\"row align-items-start\">\n<div class=\"col-md-2 col-12\"><h3>{label}</h3></div>\n<div class=\"col-md-10 col-12\">\n{content}\n</div>\n</div>"
+			},
 			"first_row_header": {
 				"enabled": true,
 				"env": "TBLHEADLONG_OFF",
 				"data_row_min_words": 9,
+				"title_then_bold_row": {
+					"_doc": "r1525 (TBL-EMPH-G-2): THE BOLD ROW UNDER A TABLE'S TITLE ROW IS ITS HEADING ROW. A first row holding one cell (the merged title) then a row whose every cell is wholly bold: the published pages build that row as heading cells in each of the 4 places it can be compared (PWY1011_2_3, BLL263_2_0, BLL264_2_0, ENGI405_6_0); PageForge built bold ordinary cells. Env TBLTITLEBOLDROW_OFF.",
+					"enabled": true,
+					"env": "TBLTITLEBOLDROW_OFF"
+				},
 				"image_row": {
 					"enabled": true,
 					"env": "TBLHEADIMG_OFF",
@@ -1533,6 +1576,14 @@
 				"env": "TRIGDEFNEXT_OFF",
 				"max_spans": 3,
 				"min_def_words": 2
+			},
+			"name_back": {
+				"_doc": "r1525 (ALRT-PFREWORD-5): THE MARKER THAT NAMES AN EARLIER WORD. A paragraph that opens with «[Hover trigger: Sovereignty]» and goes on «**Sovereignty** meant that …» names the word to hover — it sits in an earlier paragraph («… all the rights and powers of Sovereignty which …», ANZH205 lesson 5) — and gives its definition. The published page hovers that word with the whole line as its definition and prints no such paragraph; PageForge pasted the line onto the end of the paragraph above it. Woven onto the named word's nearest earlier place (within max_items_back items, never the same paragraph); the line must start with the named word and hold min_def_words+ words; no place found → the ordinary path. Env TRIGNAMEBACK_OFF.",
+				"enabled": true,
+				"env": "TRIGNAMEBACK_OFF",
+				"max_name_words": 4,
+				"min_def_words": 4,
+				"max_items_back": 40
 			},
 			"def_after_bracket": {
 				"_doc": "THE DEFINITION AFTER THE BRACKET, IN THE SAME RED SPAN, IS THE TRIGGER'S DEFINITION. '**Pūrākau** [hover trigger] Māori myths and legends. tell of Pūtoto …' (PES1002: Pūrākau, kaitiakitanga, mangroves) — the red bracket closes before the definition, so the marker was not read as self-closed: the red words were dropped and the sentence broke after the word. The gold builds the word's hover with that definition. A trigger whose red text is a bracket that is only the trigger's name (pattern: «[hover trigger]», «[Hinfo trigger]», «[info trigger]» — not «[info trigger image]») followed by at least min_def_words words and no further bracket takes those words as its definition, when the nearest preceding text is in the same paragraph (a trigger on its own line is an image or widget request: left as it was). A leading writer's label (label_pattern: «definition “Has the same features as the population”», MXS1004; «mahinga kai rollover definition: Gardening or …», PES1002) and the quotes around the definition (or a lone opening quote) are dropped, as the gold's info has them. An instruction-shaped text still falls through to the Writers Note.",
@@ -2174,6 +2225,13 @@
 				"_doc": "THE LEARNER'S «WATCH …» LINE IS NOT THE VIDEO'S TITLE — and only the tag line's first paragraph is. later_paragraphs: the element's own text can carry the paragraphs after the tag line (joined after a blank line — SSFUN03 «… other kinds of maps. <address>» then «**Activity 2A:** / **Aotearoa New Zealand regional mapping** / **Instructions**: Drag the correct name …»); the title drop discarded them with the title, so the activity's heading and instructions reached no page. They are kept AFTER the embed, where the writer typed them. THE LEARNER'S «WATCH …» LINE IS NOT THE VIDEO'S TITLE. A writer may type the learner's instruction on the video's own tag line — «[insert video] Watch this story about maps. <address>» (SSFUN03), «Watch this video to help you understand this concept:» (BLL124), «Watch “Glaciers don’t lie” a discussion of New Zealand’s glaciers:» (GEO1006). The title drop removed it with the title; the human keeps every such line whose video it builds, as a <p> right BEFORE the embed. A built video's own tag-line words that open with an instruction verb (pattern) are kept there, the address stripped; any other words stay dropped as the title. Env VIDINSTRKEEP_OFF."
 			}
 		},
+		"label_box": {
+			"_doc": "r1525 (ALRT-CAP-1): THE WRITER'S BOLD QUESTION LABEL AND ITS QUESTIONS ARE A BOX. A bold line that is only one of these labels, followed by its questions (a bulleted list, or plain lines that each hold a «?»), is built as an alert box: the label its <h5>, the questions its list. ENGI405 types «**Thinking questions**» ten times (lessons 1, 2 and 4) and its published pages build every one as that box (13 boxes, e.g. ENGI405_1.0 lines 53–62); no other pool module types the label. Runs on the whole body, panels included. Env QLABELBOX_OFF.",
+			"enabled": true,
+			"env": "QLABELBOX_OFF",
+			"labels": ["Thinking questions"],
+			"box": "<div class=\"alert\">\n<h5>{label}</h5>\n<ul>\n{items}\n</ul>\n</div>"
+		},
 		"stock_source_link": {
 			"_doc": "A picture library's address shown as its own link text in the lesson is the picture's source, not a learner link: it becomes a red developer note. Env STOCKSRCLINK_OFF.",
 			"enabled": true,
@@ -2185,9 +2243,25 @@
 				"env": "STOCKANYLINK_OFF",
 				"host_pattern": "^https?://(?:[a-z0-9-]+\\.)?(?:istockphoto|shutterstock|gettyimages|stock\\.adobe)\\.\\s?[a-z]"
 			},
+			"button_links": {
+				"_doc": "r1524 (LNK-02B): A BUTTON THAT LINKS TO A PICTURE LIBRARY. The writer links a picture's stock page from words that PageForge builds as a button — «__season cycle__ [LINK: <iStock page>]» under an image request (XMES202 lesson 2), «[button] Yes [Modal] Congratulations! … [image] <iStock page>» (ENGI401, five lessons) — so the button's address is the stock page; the published pages show the picture and never such a button. The button's words stay as a line of text and the address becomes the same red developer note (any_words' hosts). Env STOCKBTNLINK_OFF.",
+				"enabled": true,
+				"env": "STOCKBTNLINK_OFF",
+				"template": "<p>{words}</p>"
+			},
+			"menu_links": {
+				"_doc": "r1524 (LNK-02B): THE OVERVIEW MENU'S PICTURE-LIBRARY LINKS. The menu is built apart from the lesson text, so a writer's «[Insert photo “Shape”] __here__ [LINK: <iStock page>]» in it (DAN1003's overview, three) stayed a learner link; the same rule as the lesson text (this block's patterns) turns it into the red developer note. Env STOCKMENULINK_OFF.",
+				"enabled": true,
+				"env": "STOCKMENULINK_OFF"
+			},
 			"note": "<span class=\"cv2-note\" style=\"color: red; font-weight: bold;\">Designer To Do: the writer's picture source — {url}</span>"
 		},
 		"media_url_paren_strip": {
+			"note_with_url": {
+				"_doc": "r1525 (SEL-REWORD): A BRACKETED NOTE THAT HOLDS THE PICTURE'S ADDRESS GOES WHOLE. XDLS908 types the caption «Augmentative and Alternative Communication (an example of an image https://infocus-charity.org.uk/… )»: the words in the bracket are the writer's note on where the picture comes from. The address cut alone left «(an example of an image» in the caption; the bracket now goes with its words when it holds words AND an address. A bracket of only an address was already removed. Env MEDIAURLNOTE_OFF.",
+				"enabled": true,
+				"env": "MEDIAURLNOTE_OFF"
+			},
 			"balanced": {
 				"_doc": "Brackets that open and close inside a web address are part of it, so the whole address leaves the caption. Env MEDIAURLBAL_OFF.",
 				"enabled": true,
@@ -4689,6 +4763,12 @@
 			"form": "<h4 class=\"goJournal\">{label}</h4>",
 			"label": "Go to your journal",
 			"absorb_into_activity": true,
+			"stop_at_activity_opener": {
+				"_doc": "r1524 (LNK-MISS-1): the walk that takes a go-to-journal button into the activity box before it stops at the NEXT activity's opener even when that opener is consumed by its own box. SCES401 lesson 8: the 8D drag-and-drop took activity 8E's own «[button] Go to journal» (typed after 8E's click-drop) because 8E's opener is consumed; the published page ends 8E with it. Env GJSTOPACT_OFF.",
+				"enabled": true,
+				"env": "GJSTOPACT_OFF",
+				"tag_pattern": "^activity\\b"
+			},
 			"absorb_suppresses_own_render": true,
 			"first_reference": {
 				"enabled": true,
@@ -5473,6 +5553,13 @@
 		},
 		"_principle": "PRINCIPLE (the two-layer anchor comparison). Every builder here builds the widget the WRITER's tag specifies. The human developer's finished widget is the reference ONLY where the writer's tag corresponds to the human's element (Decision-Framework B). Where the human editorially SUBSTITUTED a different element (e.g. writer [flip card] -> human accordion; writer [carousel] left as static images), that substitution is NON-derivable (Decision-Framework A1): build the WRITER's tagged widget anyway and judge it on the widget's own correctness, NOT on its likeness to the human's substitution. A structural difference from a human substitution is the expected cost, not a regression. Never half-build: build cleanly or keep the honest placeholder.",
 		"modal": {
+			"title_heading_tag": {
+				"_doc": "The writer's heading tag on a pop-up's title line: ENGI202 types «[Modal] [H4] Success Criteria:»; the published pop-up's button reads «Success Criteria» and the pop-up opens with <h4>Success Criteria</h4>, where the build had the button «Success Criteria:» and no heading. Only a title the writer tagged [Hn] on the opener's own line (of 252 published pop-up buttons, one ends with a colon). Env MODTITLEHEAD_OFF.",
+				"enabled": true,
+				"env": "MODTITLEHEAD_OFF",
+				"_add_heading_doc": "Off: of 252 published pop-ups only 6 open with a heading (OSSM501 puts its heading on the button instead), and the A/B with the heading added scored worse on ENGI202, OSSM501 and TEFUN03; only the colon is dropped.",
+				"add_heading": false
+			},
 			"doc_button_text_fence": {
 				"enabled": true,
 				"env": "MODALBTNTEXT_OFF",
@@ -5665,6 +5752,12 @@
 			}
 		},
 		"selfCheck": {
+			"question_marks": {
+				"_doc": "The writer's number and blank line are not part of the question: HPFUN203 types «1.  My eyes are   _______», «2. My hair is ____», and the published self-check asks «My eyes are», «My hair is», numbered by its list. The number is dropped only when every question opens with one and ends with the blank line (HPFUN401’s numbered questions with no blank keep their numbers, as published); a closing run of three or more underscores is dropped. Env SCQMARKS_OFF.",
+				"enabled": true,
+				"env": "SCQMARKS_OFF",
+				"blank_pattern": "\\s*_{3,}\\s*$"
+			},
 			"enabled": true,
 			"red_answer_typing": {
 				"enabled": true,
@@ -5772,6 +5865,19 @@
 			"note": "selfCheck QUESTION-LIST form (ref HPFUN401): a clean list of NUMBERED question lines -> per question a <p class=\"sCQuestion\"> + a free-text <div class=\"sCText\" checkOn=\"\"><textarea rows=\"2\" placeholder=\"Type here\">. CONSERVATIVE (never half-build): builds ONLY when every captured black line is a numbered question (^\\d+[.)]) and there is NO table / media / URL / red writer-instruction / extra widget type -- the image-matching TABLE form and the mixed video+question form both fall back to the orange placeholder. rows/checkOn are editorial, defaulted to the common 2/empty (the human's checkOn is often the model answer); the node STRUCTURE is exact. Env SELFCHECK_OFF."
 		},
 		"dragAndDrop": {
+			"auto_check_any": {
+				"_doc": "The writer's «autocheck» on every form of drag and drop: the picture form followed it (BLLR204), the text form did not — FRNO901 «[Drag and drop autocheck] 4B Match the ages», CHNO901 «[drag and drop] [auto check]» and «[autocheck]» as its own red tag. The published drag and drops are «dragAndDrop autoCheck» with Reset alone. The text form only: OSAI301’s column sort («[drag and drop column autocheck]») is published without it. Env DDAUTOCHECK_OFF.",
+				"enabled": true,
+				"env": "DDAUTOCHECK_OFF",
+				"pattern": "auto\\s*-?\\s*check",
+				"drop_buttons": ["undo hidden", "checkAnswer hidden"]
+			},
+			"list_marks": {
+				"_doc": "The writer's list marks are not part of a prompt or tile: TWHK902 types its seven prompts «1. Polar bear on melting ice cap.», «2.Forest fire …», PWY1011 bullets them («• Your payslip shows 15 hours …»), and the published drag and drops read «Polar bear on melting ice cap.», «Your payslip shows 15 hours …». A mark is dropped only when every prompt (or every tile) of the drag and drop carries one. Env DDLISTMARK_OFF.",
+				"enabled": true,
+				"env": "DDLISTMARK_OFF",
+				"classes": ["question", "drag"]
+			},
 			"enabled": true,
 			"open": "<div class=\"dragAndDrop\" layout=\"standard\">\n<div class=\"row\">\n<div class=\"col-6 questionContainer\">",
 			"question": "<div class=\"question\"><p>{label}</p></div>",
@@ -5799,6 +5905,14 @@
 					"answer_trailing_punct": "[.,;:!?]+$"
 				},
 				"open": "<div class=\"dragAndDrop{autocheck}\" layout=\"FIB\">\n<div class=\"row dropContainer\">",
+				"numbered_list": {
+					"_doc": "Sentences the writer numbered are a numbered list: TWHK907 types «1. Volunteering has three main principles.», «2. Firstly, …», and the published gap sentences are <ol><li>…</li> (9 published fill-the-gap drag and drops hold an <ol>). Only when every sentence is numbered. Env DDFIBOL_OFF.",
+					"enabled": true,
+					"env": "DDFIBOL_OFF",
+					"open": "<ol>",
+					"item": "<li>{text}</li>",
+					"close": "</ol>"
+				},
 				"sentence": "<p>{text}</p>",
 				"drop": "<span class=\"drop\" option=\"{n}\"></span>",
 				"mid": "</div>\n<div class=\"row\">",
@@ -6146,6 +6260,11 @@
 			"note": "dragAndDrop NARROW N:N TEXT-MATCHING form, layout=standard. Input is one 2-column data table [label | answer]; row order is the answer key. Builds the human's questionContainer (one .question per label) + ddContainer (a .drop per row + a .drag per row, option = 1-based row index), answers as <p> text. CONSERVATIVE: the human's LAYOUT choice (standard/column/FIB/scatter) and image-form alt text are NON-DERIVABLE editorial (NOT in the WT — bundle.modifier is the writer's freeform remainder, not layout=), so this fires ONLY on the safest sub-shape and keeps the placeholder otherwise — bail unless exactly one table, width 2, >= min_rows rows, every answer DISTINCT plain text (a repeated answer = categorisation, not matching -> bail), and no media / URL / red / extraType. layout defaults to standard. Env DRAGDROP_OFF."
 		},
 		"glossary": {
+			"bullet_strip": {
+				"_doc": "The writer's bullet before each term is the list it was typed in, not part of the term: SCBI202 types its 37 glossary terms as a bulleted list and every row of the built glossary read «• Amphibian». Env GLOSBULLET_OFF.",
+				"enabled": true,
+				"env": "GLOSBULLET_OFF"
+			},
 			"enabled": true,
 			"split_pattern": "^(.+?)\\s+[\\u2013\\u2014-]\\s+([\\s\\S]+)$",
 			"wrapper_open": "<div class=\"glossary\">\n<h3 class=\"glossaryTitle\"><span>Glossary</span></h3>\n<div class=\"table-responsive\">\n<table class=\"table table-fixed search-table\">\n<tr class=\"title-g\"><th>Term</th><th>Meaning</th></tr>\n<tbody>",
@@ -6155,6 +6274,20 @@
 			"note": "A [glossary] interactive is a flat list of 'Term – Meaning' lines (en/em-dash or spaced hyphen separated), as in OSAI201-01. InteractiveBuilder.#glossary parses each captured black line via split_pattern (term = before the first dash, meaning = after) and builds the human's Term/Meaning table: <div class=\"glossary\"><h3 class=\"glossaryTitle\"><span>Glossary</span></h3> + <table class=\"table table-fixed search-table\"> with a 'Term'|'Meaning' header (tr.title-g) and one row per entry. The outer row>col-md-8 wrapper is supplied by the body emitter, so only the inner div.glossary (which carries the wavy-border CSS) is built here. Declines (placeholder) if fewer than min_rows dash lines are found. The boundary bank terminates the glossary at the next heading so a following [H3] is not swallowed."
 		},
 		"hintSlider": {
+			"cell_paragraphs": {
+				"_doc": "A face cell of two writer paragraphs (GENO901 lesson 7: back «Danke. Tschüss.» then «Vielen Dank. Auf Wiedersehen.») printed the in-cell « / » mark between them; the published back breaks the line, the published front joins two questions with a space. Env HSLCELLBR_OFF.",
+				"enabled": true,
+				"env": "HSLCELLBR_OFF",
+				"front_joiner": " ",
+				"back_joiner": "<br>"
+			},
+			"numbered_lines": {
+				"_doc": "ONE NUMBERED SLIDER TAG A LINE. BLL246 lesson 1 types «[hint slider 1] The whistle blew, and the game began.» … «[hint slider 6] …» and its instruction says «Click on ‘Sentence 1’ …»; the published slider has a row a line, the front «Sentence 1» … «Sentence 6», the back the line. Built only when the instruction names the label in quotes with the number 1; a body line after the last slider follows it as a paragraph. Env HSLNUMLINE_OFF.",
+				"enabled": true,
+				"env": "HSLNUMLINE_OFF",
+				"min_rows": 2,
+				"after_tags": ["body"]
+			},
 			"reveal_bullets": {
 				"_doc": "ONE BULLET A ROW, FRONT AND BACK JOINED BY A RED «reveals» (HSL-MISS). TEDC402 lesson 3: «Here are the key ideas: [hint sliders]», then «• **A bit** [reveals]**🡪** A bit is a 1 or 0», «• **A byte** [reveals]**🡪** 8 bits = 1 byte» …; a row whose back is empty («• **Why binary** [reveals]**🡪**») takes the sub-bullets under it, one paragraph each. The published page builds one hint slider of those rows: the words before the joiner on the front, the words after it on the back. Every line must be such a row or a sub-bullet of the row before; any other red text, tag or table keeps the hand-off box. Env HSLREVEAL_OFF.",
 				"enabled": true,
@@ -6179,6 +6312,13 @@
 				},
 				"trailing_body": true,
 				"front_label_words": ["front"],
+				"side_words": {
+					"_doc": "«top» / «bottom» name the front and back as «front» / «back» do: ENGR202 lesson 2 types «[hintSlider] top What do you think is missing? bottom Pictures!» and the back read «bottom Pictures!». Env HSLTOPBOTTOM_OFF.",
+					"enabled": true,
+					"env": "HSLTOPBOTTOM_OFF",
+					"front": ["top"],
+					"back": ["bottom"]
+				},
 				"back_label_words": ["back"],
 				"_note": "The LABELLED-PAIR slider: a general composer run LAST, so the other slider forms are unaffected. ONE rule (a row is a FRONT then a BACK) covers every writer dialect: the front riding the opener, a [back]/[body] tag, a labelled red span, halves named in the bracket, a black bullet. min_rows 1 because many human sliders are single-row. Trailing over-captured prose renders AFTER the widget so building never loses the writer's words. Env HINTPAIR_OFF."
 			},
@@ -6214,8 +6354,33 @@
 			"close": "</div>"
 		},
 		"accordion": {
+			"head_layout_word": {
+				"_doc": "The writer's layout word is not part of the panel title: OSSC301 types its panel table's first column as the red word «front» then «Netsafe», and the title read «front  Netsafe» where the published title is «Netsafe». A lower-case «front» or «back» before a capitalised title is dropped. Env ACCHEADWORD_OFF.",
+				"enabled": true,
+				"env": "ACCHEADWORD_OFF",
+				"pattern": "^\\s*(?:front|back)\\s+(?=\\p{Lu})"
+			},
+			"lead_subheading": {
+				"_doc": "A short first line in a panel is the panel's sub-heading: «Guess and check strategy», the first line of the «Handy hint» panel (BLL261 lesson 1), is published as <h5>, where PageForge printed <p>. Only the panel's first block, a plain line (no bold, no link) of at most max_words words with no closing punctuation, with more of the panel after it. Env ACCLEADSUB_OFF.",
+				"enabled": true,
+				"env": "ACCLEADSUB_OFF",
+				"level": "h5",
+				"max_words": 6
+			},
+			"panel_heading": {
+				"_doc": "A large heading the writer tagged inside a panel fits the panel: «[H2] Moving regularly to keep whānau safe and healthy» inside a panel (XDLS904 lesson 1) is published as <h4>, under the panel's own <h4> title (level 4 in three modules, 34 lines; level 3 in one). Env ACCPANELHEAD_OFF.",
+				"enabled": true,
+				"env": "ACCPANELHEAD_OFF",
+				"from_levels": ["h1", "h2", "h3"],
+				"to_level": "h4"
+			},
 			"panel_bullet_list": {
 				"enabled": true,
+				"line_breaks": {
+					"_doc": "The writer's line breaks split a panel paragraph: four «• …» questions typed in one paragraph with Shift+Enter between them (HPRE301 lesson 4) ran together in one bullet with the later bullet marks printed; each line is read as its own line. Env ACCPANELBR_OFF.",
+					"enabled": true,
+					"env": "ACCPANELBR_OFF"
+				},
 				"env": "ACCBULLETLIST_OFF",
 				"_doc": "THE PANEL'S BULLETS ARE A LIST: the strict text-only and image accordion paths (InteractiveBuilder.#accordionTextOnly / #accordionWithImages) render each panel body line as its own <p>, so without this the writer's `• …` bullets would show the glyph in a paragraph (BLL116 2.0 `<p>• Where do you think Sant and Nat are playing?</p>`) where the human lists them (`accContent > ul > li`). A run of consecutive `•` lines is ONE <ul> of <li>s (glyph dropped); other lines keep their <p>; a panel with no bullet is unchanged. The rich / panel-delimiter paths already list bullets through the page renderer. Env ACCBULLETLIST_OFF."
 			},
@@ -6469,6 +6634,11 @@
 			"rich": {
 				"enabled": true,
 				"plain_cell_bubbles": true,
+				"rest_closing_paren": {
+					"_doc": "A bubble's words are tidied of stray punctuation at their end; a closing bracket that closes one the writer opened stays («Ō or o means ‘of’ (so does a, ā)», ENGS101 lesson 3, lost its «)»). Env SBRESTPAREN_OFF.",
+					"enabled": true,
+					"env": "SBRESTPAREN_OFF"
+				},
 				"plain_cell_front_back": {
 					"_doc": "A plain-cell bubble grid whose rows are labelled in their first cell (front, back) and whose columns are the speakers is read column by column: one bubble per speaker, its first labelled row's text and then the later rows' text as the bubble's following lines. Off: the cells are read row by row.",
 					"enabled": true,
@@ -6706,6 +6876,31 @@
 			"_paragraph_note": "The writer's ' / ' inside a bubble is a PARAGRAPH break when every part is sentence/paragraph-like — at least paragraph_min_words words AND containing ending punctuation (.!?); then the parts render as multiple <p> (OSAI501-02 #7's GenAI bubble). A ' / ' list of SHORT labels (or any bulleted/numbered bubble — OSBY301's kaitiakitanga list) is left as the honest placeholder. Lower this only if a genuine multi-paragraph bubble has unusually short paragraphs."
 		},
 		"flipCard": {
+			"bold_first_line": {
+				"_doc": "A wholly bold first line on a card face is its heading: the published cards build the writer's all-bold opening line as a heading (CEDW501, HPFUN101, CEDR101, SMFUN01, TEFUN08), where PageForge printed a bold paragraph. Only the face's first block, bold end to end, at most max_words words. Env FLIPBOLDHEAD_OFF.",
+				"enabled": true,
+				"env": "FLIPBOLDHEAD_OFF",
+				"level": "h4",
+				"max_words": 12
+			},
+			"typed_numbers": {
+				"_doc": "Typed numbers on a card face are a numbered list: «1. Work together to lift a beach ball … / 2. The ball cannot touch …» (HPFUN202) came out as paragraphs with the numbers typed in, and the published back is an <ol>. Every paragraph of the face must carry the next number from 1, two or more. Env FLIPTYPEDNUM_OFF.",
+				"enabled": true,
+				"env": "FLIPTYPEDNUM_OFF",
+				"number_pattern": "^\\s*(\\d{1,2})[.)]\\s+"
+			},
+			"one_item_list": {
+				"_doc": "A card face that is a one-item list is one paragraph: Word's own numbering on each card's row («1. How was the treaty transported?», ANZH205 lesson 3) built every face as a one-item list, and the published faces are <p> with the number dropped. A face with a list of two or more items keeps it. Env FLIPONEITEM_OFF.",
+				"enabled": true,
+				"env": "FLIPONEITEM_OFF"
+			},
+			"sentence_front": {
+				"_doc": "A card front that is a question or a quotation (four words or more) is plain text, not a heading: «Is there only one person in on the joke?» (OSBY401 lesson 3) and the sentence and question fronts of ENGC201, ENGI302, CEDK501, OSOH101, WJFUN210, SMFUN02 are published as <p>; a short label keeps its heading, and so does a short statement title («Gaming is big business.», OSGM401 lesson 2, published <h4>). Only a front whose one heading is its only text changes. Env FLIPFRONTSENT_OFF.",
+				"enabled": true,
+				"env": "FLIPFRONTSENT_OFF",
+				"min_words": 4,
+				"end_pattern": "(?:\\?[\u0027’\"”)]*|^[\"“‘][\\s\\S]*[\"”’])$"
+			},
 			"in_slideshow": {
 				"_doc": "FLIP CARDS IN A SLIDESHOW. The writer asks for the cards to be shown a few at a time in a slideshow («[slideshow + flipcards] As there are ten of them, please could they be grouped in pairs in a slideshow.» — BLLR205 lesson 1.0): the human builds a slideshow (row carousel > viewer) whose every slide holds a flip-card row of that many cards, each card a column of the matching width. Read from the flip-card tag line: request_pattern must match; the group size from group_words («pairs» = 2) or «N per slide», else per_slide. Declines when the built cards are not one flip-card row, or there are no more cards than one slide holds. Env FLIPSLIDES_OFF.",
 				"enabled": true,
@@ -6992,6 +7187,13 @@
 			"filename_generic": "flipCard-image.jpg"
 		},
 		"tabs": {
+			"typed_bullets": {
+				"_doc": "The writer's typed bullets in a tab are a list: SSEA203 lesson 5 types «• It makes it easier to understand how much we have.» in a tab; the published tab holds <li>It makes it easier …</li>, where the tab built <p>• It makes it easier …</p>. one or more such lines in a row (min_lines) become one list; SSEA203’s is a single line, published as a one-item list, the mark dropped. Env TABBULLET_OFF.",
+				"enabled": true,
+				"env": "TABBULLET_OFF",
+				"marks": "•●▪◦",
+				"min_lines": 1
+			},
 			"button_after_set": {
 				"enabled": true,
 				"env": "SETJOURNALBTN_OFF",
@@ -7248,6 +7450,25 @@
 			"close": "</div>"
 		},
 		"carousel": {
+			"slide_label_row": {
+				"_doc": "The writer's slide numbers are not a slide: OSOH401 heads its carousel table's columns with a red «Slide 1 ║ Slide 2» row, which was built as a slide of its own reading «Slide 1 / Slide 2»; the developer's carousel starts with the first real slide. A slide holding nothing but «Slide N» lines is dropped. Env CARSLIDELABEL_OFF.",
+				"enabled": true,
+				"env": "CARSLIDELABEL_OFF"
+			},
+			"sentence_heading_plain": {
+				"_doc": "A sentence is not a slide heading: FRNO902 lesson 6's slide caption «Emma has **very** long hair.» was built as an <h4>; the published slide keeps it a paragraph. A slide heading of min_words or more words ending in a full stop or «!» becomes a paragraph. Env CARSENTP_OFF.",
+				"enabled": true,
+				"env": "CARSENTP_OFF",
+				"min_words": 4
+			},
+			"slide_heading_tag": {
+				"_doc": "The writer's heading tag on a slide: HPRE203 types «[h4] Hari – age 5» in a slide's cell and HPFUN903 «[h4] Safe road crossing»; the published slides open with <h4>Hari – age 5</h4>, where the slide built a plain or bold paragraph. Only a line whose words the writer tagged [hN] (at most max_words words). Env CARHEADTAG_OFF.",
+				"enabled": true,
+				"env": "CARHEADTAG_OFF",
+				"_levels_doc": "[h4] only, and never a line ending as a sentence: ENGI401 and SCBI101 tag their picture captions [h5], FRNO902 tags «He has black hair.» [h4], and their published slides keep those as plain captions.",
+				"levels": ["4"],
+				"max_words": 12
+			},
 			"scenario_sort_slides": {
 				"_doc": "A SLIDESHOW OF SCENARIOS, EACH WITH ITS OWN SORT. OSBY401, OSBY301 and OSBY501 lesson 2 type «[Carousel] can you include a [drag and drop] of ‘do and do not’ for each slide …» over one table a scenario: a first row of one cell «Scenario 1: Social media / [image] <stock address> / *Ella* posts a photo …», then «[drag and drop static] ║ Do ║ Do not», then rows «[move] ║ <a do> ║ <a do not>». The table-slides reading built every row as a slide of its own (20 slides where the human has 4). Each such table is one slide: the title as its heading, the picture, the story, then a column sort of the rows (the dragAndDrop column form, its heading row the sort's labels). Every table must have this shape or nothing is built. Env CARSCENSORT_OFF.",
 				"enabled": true,
@@ -7473,6 +7694,13 @@
 					"text_tags": ["data marker"],
 					"_note": "The member vocabulary the rich slide walk reads. A non-iStock image takes the url-SLUG placeholder; an image with no url, or an unembeddable video/[embed], is an ASSET REQUEST — skipped and surfaced as the standard red Writers Note (never a silent drop, never an invented filename); [Caption] resolves to the CANONICAL tag 'data marker'; [audio] is slide content; a REPEATED [carousel] once a slide holds content is a SLIDE MARKER. Env CARMEMBER_OFF."
 				},
+				"slide_title_and_link": {
+					"enabled": true,
+					"heading_tags": ["title bar"],
+					"link_tags": ["external link"],
+					"_note": "r1524 (MED-02-1): the writer types «[Title] Citizen Science» and «[Web link] https://…» on each slide of a slideshow (CEDR203 lesson 0, activity 5B). [Title] reads as the page title bar, which the slide walk did not know, so the whole slideshow fell back to the hand-off box: inside a slideshow it heads its slide, as an [H4] does. A [Web link] line that is only its address is the slide's link (prose, a real link), never a picture named after the website. Env CARTITLELINK_OFF."
+				},
+
 				"enabled": true,
 				"item": "<div class=\"item\">\n{parts}\n</div>",
 				"heading": "<h4>{text}</h4>",
@@ -7934,6 +8162,12 @@
 			],
 			"enabled": true,
 			"layout_default": "clockwise",
+			"colour_var_by_band": {
+				"_doc": "A years 9-10 page takes the years 9-10 colour for its shape titles: OSAI401 (template 9-10) is published with var(--primary-9-10), where the table below gave every page the NCEA colour; OSAI501 (NCEA) keeps var(--NCEA). Env SHPBANDCOLOUR_OFF.",
+				"enabled": true,
+				"env": "SHPBANDCOLOUR_OFF",
+				"map": { "9-10": "primary-9-10" }
+			},
 			"colour_var_by_phase": {
 				"NCEA": "NCEA",
 				"ncea": "NCEA",
@@ -8026,6 +8260,11 @@
 			"html": "<div class=\"pathwaysPersona\" id=\"{id}\">\n<div class=\"pathwaysPersonaImage\">\n<img class=\"img-fluid imageCentral\" src=\"{src}\" alt=\"\" />\n<div class=\"pathwaysPersonaText\">\n<h5>{name}</h5>\n</div>\n</div>\n<div class=\"pathwaysPersonaControls\">\n<button type=\"button\" class=\"pathwaysPersonaBtn pathwaysPersonaPlay\" aria-label=\"Play audio\" title=\"Play\"></button>\n<button type=\"button\" class=\"pathwaysPersonaBtn pathwaysPersonaTranscript\" aria-label=\"Show transcript\" title=\"Transcript\"></button>\n</div>\n<div class=\"pathwaysPersonaTranscriptContent\">\n{transcript}\n</div>\n</div>"
 		},
 		"radioQuiz": {
+			"numbered_statements": {
+				"_doc": "Numbered statements are a numbered list: the writer's numbered quiz statements («1. Chemical digestion is the main type of digestion in ruminants», AGH1007 lesson 4; AGH1004) came out with «1.» typed in front, and the published quizzes set each statement as <ol start=\"N\"><li>…</li></ol>. Only when every statement opens with a typed number; bulleted statements stay as they are (SMFUN01 publishes them plain). Word restarts its numbering in each table cell, so a typed number counts only when the numbers run on; otherwise the statements are numbered in order. Env RADQNUM_OFF.",
+				"enabled": true,
+				"env": "RADQNUM_OFF"
+			},
 			"enabled": true,
 			"answer_list": {
 				"_doc": "THE TRUE/FALSE STATEMENTS WITH THEIR ANSWERS LISTED AFTER THEM. AGH1003 lesson 8.0: «[Activity: Embedded] True of False», seven numbered statements («1. Crop rotation can add nitrogen to soils.» …), then «Answers:» and «1. True», «2. True», «3. False» … The human builds a true/false quiz, each statement with the listed answer. PageForge printed the statements and the answers as two numbered lists, the answers showing to the learner. A black block whose numbered statements (1, 2, 3 …, at least min_rows) run straight into an «Answers:» line and the same number of numbered True / False (or T / F) lines, under a request for true or false (request_pattern, in one of the nearest request_window tags or the line above the statements), builds so; the words before and after stay as they are.",
@@ -8234,6 +8473,20 @@
 				"keep_trailing_audio": true,
 				"_doc_keep_trailing_audio": "The capture's trailing-media rule takes a widget's LAST [audio] member back out as its own element; an audio line that carries the words (the same reading as the builder's) stays inside the word drag, which it belongs to."
 			},
+			"unique_tiles": {
+				"_doc": "Each tile once: a word that uses a letter twice («science», «scientist», «caught», BLL250; both BLL241 word drags) gave that tile twice, and no published word drag repeats a tile (TRR116's two-language drags, one tile a letter of the answer, are built another way). Env WDRGUNIQUE_OFF.",
+				"enabled": true,
+				"env": "WDRGUNIQUE_OFF"
+			},
+			"marks": {
+				"_doc": "The tile and font marks: a word drag with a tile of four letters or more is marked wide (BLL250 «augh», «eigh», «ough»: 5 of the 6 published word drags with such a tile carry «widerLetters»), and the writer's request for the reading font («Please note any repeats of letters and please use the reading font.», BLL250) adds the font mark «elk» the published word drags carry. Env WDRGMARKS_OFF.",
+				"enabled": true,
+				"env": "WDRGMARKS_OFF",
+				"wide_min_letters": 4,
+				"wide_class": "widerLetters",
+				"font_class": "elk",
+				"font_request_pattern": "\\breading\\s+font\\b"
+			},
 			"open": "<div class=\"row wordDrag\" layout=\"{layout}\" letters=\"{letters}\" wordLength=\"{length}\">\n<div class=\"col-12\">\n<div class=\"wordDragContainer\"></div>\n</div>\n<div class=\"col-12\">\n<div class=\"wordDropContainer\"></div>\n</div>\n<div class=\"col-12 wordDragList\">",
 			"word": "<div class=\"word\" word=\"{word}\" audioName=\"{name}\"></div>",
 			"close": "</div>\n<div class=\"col-12 wordDragButtons\">\n<div class=\"activityButton reset\">Reset</div>\n<div class=\"activityButton undo hidden\">Undo</div>\n<div class=\"activityButton checkAnswer hidden\">Check answers</div>\n</div>\n</div>"
@@ -8352,6 +8605,12 @@
 						"tags": ["button"]
 					}
 				},
+				"plain_lines": {
+					"_doc": "r1525 (SEL-CAP-2): THE CHECKLIST TYPED AS SHORT PLAIN LINES. ENWJ111 types «[Checklist]» over three lines with no bullet or tick box — «shared an opinion», «gave two reasons», «reminded the reader of their opinion at the end.» — and the published page ticks them (ENWJ111_4_0 lines 225–229); PageForge sent the whole checklist to the hand-off page. Two or more lines, each opening in lower case and at most max_words words (the third is nine), are the items; whole sentences (a capital first letter — the other modules' explanations under «[Checklist]») are never read this way. Env SELBOXPLAIN_OFF.",
+					"enabled": true,
+					"env": "SELBOXPLAIN_OFF",
+					"max_words": 10
+				},
 				"bullet_pattern": "^\\s*[•●▪‣◦]\\s*",
 				"quiz_opener_pattern": "auto\\s*-?\\s*check|correct|answer|mark",
 				"min_items": 2,
@@ -8400,6 +8659,11 @@
 			"_doc": "THE SLIDER (KB COMP_06 «Slider (Scale/Survey)»): the writer's «[slider]» names the slider's two ends — red after the tag («[Slider 1] Strongly Agree, Strongly Disagree», «[Slider] easy – very hard (no correct answer)»), inside it («[slider style: Agree- Disagree]», bracket_pole_pattern) or as a line of dashes between them, black on the tag's line or red on its own line («It is not important ------ It is very important», pole_line_separator) — and asks a question on the tag's own line or lists the statements to rate under it (list_pattern; a bullet dropped, a number kept). Each question or statement is one slideContainer (the slideQuestion, the KB range input 0–100 at 50, the two slidePoints in the writer's order); a pole line alone is one slider with no question; several slider tags in one bundle are one div.slider. The poles are exactly two labels of at most max_pole_words words (the separators tried in order; a writer's «(no correct answer)» — pole_noise_pattern — dropped). Prose after the slider stays prose (the members rule); a red request after it («[Show answer] CS can this please appear …») is the Writers Note; a heading, a table, a picture, another widget, a request on the tag's line, a scale of three, a chart or a first-then sequence keep the hand-off box. Env SLIDER_OFF.",
 			"enabled": true,
 			"env": "SLIDER_OFF",
+			"question_from_lead": {
+				"_doc": "The question on the line before the slider is the slider's question too: SSCI205 lesson 5 types «How hard do you think life in Sparta was?» and then the slider, and the published slider repeats the question as its own slideQuestion. Only a one-slider build with no question of its own, and only a line ending «?» (ENGC403's line before its slider is not a question, and the published slider has none). Env SLDLEADQ_OFF.",
+				"enabled": true,
+				"env": "SLDLEADQ_OFF"
+			},
 			"open": "<div class=\"slider\">",
 			"container": "<div class=\"slideContainer\">\n{question}<input class=\"slide\" type=\"range\" min=\"0\" max=\"100\" value=\"50\">\n<div class=\"slidePoints\">\n{points}\n</div>\n</div>",
 			"question": "<p class=\"slideQuestion\">{text}</p>\n",
@@ -8433,6 +8697,16 @@
 			"note_pattern": "^(?:cs|dev|developer|designer|note|nb)\\b|\\b(?:can|could)\\s+(?:this|there|we|you|it)\\b|\\bplease\\b"
 		},
 		"multiChoiceQuiz": {
+			"question_label": {
+				"_doc": "The writer's question label is not part of the question: ENWJ303 types «Question 1» over each question, WJFUN206 «1 – Adding detail», HPRE301 «Question 8: What does …»; the published questions read «Which sentence is most informative?», «Adding detail» (only 312 of 2,579 published questions open with a number or label). Dropped only when every question of the quiz opens with a label. Env MCQQLABEL_OFF.",
+				"enabled": true,
+				"env": "MCQQLABEL_OFF"
+			},
+			"question_bold": {
+				"_doc": "The writer's bold on a word of the question stays: BLLR205 types «1. The teacher asked us to **report** what we found. What does **report** mean here?» and the published question bolds «report» twice; the question was read through the options' plain text. Kept only when the marks pair up and do not wrap the whole line. Env MCQQBOLD_OFF.",
+				"enabled": true,
+				"env": "MCQQBOLD_OFF"
+			},
 			"button_row": {
 				"_doc": "THE QUIZ'S BUTTON ROW. The component's own button reference gives the multi-choice quiz a Reset button (mcqReset) and, for a quiz checked on request, a hidden Check answers button (mcqAswers, spelled without the n), and 401 of the 676 multi-choice quizzes on the published pages of the pool close with such a row inside the quiz: Reset alone on 166 of the autoCheck quizzes (marked as the learner goes), Reset and the hidden Check answers on 122 of the others. PageForge built none of the 108 it builds. Each built quiz now closes with html, an autoCheck quiz with autocheck_html; a quiz whose own content already holds a button keeps it.",
 				"enabled": true,
@@ -8617,6 +8891,14 @@
 			}
 		},
 		"typing": {
+			"answer_slider": {
+				"_doc": "THE SELF-CHECK LINES A MATHS PAGE PUBLISHES AS A HINT SLIDER. A run of «[selfCheck] question» lines each with its red «Answer: …» (MXEX401 lesson 5: «What is the scale factor of this enlargement? Answer: 2») is published in these series as one hint slider, the question on the front and the answer on the back (MXEX401, MXEO401); BLL245 publishes the same form as a self-check, so the rule is kept to the listed series. Env TYPANSWERSLIDER_OFF.",
+				"enabled": true,
+				"env": "TYPANSWERSLIDER_OFF",
+				"series": ["MXEX", "MXEO"],
+				"tags": ["typing quiz", "hint slider"],
+				"min_rows": 2
+			},
 			"self_check_answers": {
 				"_doc": "THE TYPED SELF CHECK WITH ITS POSSIBLE ANSWERS. BLLR206 lesson 4 types «[typing self check]», then «[body] Write one detail from the final section that supports this important idea.», then «[possible answers to include]» and one answer a line («Jana calls “Searching!” as the signal to begin.» …). The human builds one self check: the prompt, a box to type in, the answers to reveal. PageForge left a placeholder (the typing builder reads no such form). Only a bundle with no table, whose request says self check (request_pattern), holding exactly one prompt line (a lone prompt_tags tag's words or a black line) before an answers tag (answer_tag_pattern) and at least min_answers lines after it.",
 				"enabled": true,
@@ -10515,6 +10797,20 @@
 			"enabled": true,
 			"env": "REOMENUITALIC_OFF"
 		},
+		"sections_to_lesson_menu": {
+			"_doc": "THE LESSON'S OPENING SECTIONS ARE ITS MENU'S TABS. A lesson whose menu is the empty «Overview» shell and whose body opens (after notes and a picture) with sections headed «Purpose» and «Key Ideas» (and «Reflective prompt») has them moved into the lesson menu as tabs, each heading an <h5>, with an «Information» tab holding the overview's «We are learning» / «I can» lists (XGF9002: 8 of 8 published lessons). Only XGF9002 types the heading pair. Env MENUSECTIONS_OFF.",
+			"enabled": true,
+			"env": "MENUSECTIONS_OFF",
+			"empty_tab": "Overview",
+			"headings": ["Purpose", "Key Ideas", "Reflective prompt"],
+			"required": ["Purpose", "Key Ideas"],
+			"min_sections": 2,
+			"drop_note_pattern": "has no learning intentions",
+			"info_tab": {
+				"enabled": true,
+				"title": "Information"
+			}
+		},
 		"plain_learning_labels": {
 			"_doc": "THE LESSON MENU'S LABELS ARE PLAIN LINES IN THE LANGUAGE SERIES THAT PUBLISH THEM SO. Counted in the pool, the German, Samoan, Japanese and German-Fundamentals series (GER, GEFUN, SMFUN, JPFUN) carry «I can:» as a paragraph in 26 of 26 places and PageForge builds a small heading; the other series are mixed and keep the heading. Env PLAINLABEL_OFF.",
 			"enabled": true,
@@ -10532,6 +10828,12 @@
 				"enabled": true,
 				"env": "STDCODESHORT_OFF",
 				"line_pattern": "^\\d{2,3}\\s*\\(Level\\s*\\d\\)"
+			},
+			"module_codes": {
+				"_doc": "r1525 (MENU-31): A LINE OPENING WITH A MODULE CODE AND A DASH IS A CONNECTION LINE TOO. «ENFUN07 – Paragraphs (English)», «ENFUN09 – Writing process (English)» under «Learning connected to this module can be found in:» are typed as plain lines; the published menus list them in every pool module that types them (ENGC403, ENGC404, ENGS404), PageForge built paragraphs. Env MENUMODCODELIST_OFF.",
+				"enabled": true,
+				"env": "MENUMODCODELIST_OFF",
+				"line_pattern": "^[A-Z]{2,6}\\d{2,4}\\s*[–—-]\\s*\\S"
 			},
 			"min_items": 2
 		},
@@ -12167,6 +12469,12 @@
 			"enabled": true,
 			"env": "TYPEDBULLET_OFF",
 			"glyphs": ["›"],
+			"middot": {
+				"_doc": "The middle dot a writer pastes from a Word symbol bullet is a bullet: «·        Start your paragraph with a clear and concise topic sentence.» (TRR203, 34 lines; CEDK401, 12) printed the dot as text, where the published pages show a bulleted list. Env MIDDOTBULLET_OFF.",
+				"enabled": true,
+				"env": "MIDDOTBULLET_OFF",
+				"glyphs": ["·"]
+			},
 			"dash_runs": {
 				"_doc": "THE WRITER'S TYPED HYPHEN BULLETS. «I can: / - recognise verbal and non-verbal signs … / - explain why consent must be voluntary …» — a writer who types «- » or «– » at the start of each line of a list means a bulleted list, which the human ships as <li> (18 of the 22 such runs the gold shows); the converter shipped each line as a paragraph with the hyphen shown to the learner. A line opening with one of `glyphs` and a space is a bullet line only inside a RUN of `min_run` or more such lines (blank lines between them allowed), and never before a digit — a lone dash line (a dialogue dash, a minus sign) stays as typed.",
 				"enabled": true,
@@ -13024,6 +13332,12 @@
 				"JAP": "jp",
 				"JAPFUN": "jp"
 			},
+			"cell_stack": {
+				"_doc": "r1525 (TBL-REWORD-1): A TABLE CELL OF A CHINESE WORD, ITS PINYIN AND ITS MEANING IS THREE LINES. The writer types the three in one cell — the word, its pinyin in bold, its meaning in italic («他**Tā** *He*», CHFUN07); the published cell is the word, a line break, the bold pinyin with the pinyin class, a line break, the italic meaning (CHFUN07_0_0 lines 242–273; CHFUN05 sets the same three-line form on its flip-card words). Chinese modules only (module_language ch); a cell whose bold part holds Chinese or no Latin letters is left. Env CJKCELLSTACK_OFF.",
+				"enabled": true,
+				"env": "CJKCELLSTACK_OFF",
+				"template": "<td><span class=\"{ch}\">{word}</span><br><b class=\"{pinyin}\">{py}</b><br><i>{meaning}</i></td>"
+			},
 			"kana_is_japanese": true,
 			"han_needs_module_language": true,
 			"cjk_chars": "\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff\\uff00-\\uffef\\u3000-\\u303f",
@@ -13411,6 +13725,12 @@
 		},
 		"heading_relevel": {
 			"enabled": true,
+			"skip_extra": {
+				"_doc": "The click-drop panel keeps the writer's heading levels: «clickDrop» in skip_classes skipped only the button, so the panel's headings were re-levelled with the page — BLLR206 lesson 3's «[H5] Title» inside its panel became <h4>, where the published panel holds <h5>Title</h5>. Env CDPANELLEVEL_OFF.",
+				"enabled": true,
+				"env": "CDPANELLEVEL_OFF",
+				"classes": ["clickDropContent"]
+			},
 			"base_level": 3,
 			"max_level": 5,
 			"activity_anchor_classes": [
@@ -13484,6 +13804,12 @@
 						"enabled": true,
 						"env": "ALERTH4KEEP_OFF",
 						"digits": [4]
+					},
+					"h3": {
+						"_doc": "r1525 (ALRT-TAG-8): INSIDE AN ALERT BOX THE WRITER'S [H3] STAYS LEVEL 3. Measured over the pool: a writer's [H3] published inside a box is h3 in 57 places (17 modules) and h4 in 11 (6 modules); where PageForge and the published page both put it in a box, the published page keeps h3 in all four places PageForge lowered it (WJLP01 «When should I seek advice?», MXDI104 «Lesson summary» ×2, ENWJ108 «Extend yourself!»), none the other way. Env ALERTH3KEEP_OFF.",
+						"enabled": true,
+						"env": "ALERTH3KEEP_OFF",
+						"digits": [3]
 					}
 				},
 				"in_activity": {
