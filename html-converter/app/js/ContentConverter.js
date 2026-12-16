@@ -11315,7 +11315,7 @@ class ContentConverter {
 		for (let i = end; i >= 0; i = prev[i]) keep.add(i);
 		if (keep.size < n * Number(cfg.keep_min_share ?? 0.7)) return html;
 		const firstKept = ps[Math.min(...keep)].d;
-		const contM = /\.(\d+)$/.exec(String(page?.lessonLabel ?? ""));
+		const contM = /\.(\d+)$/.exec(String(page?._writerLabel ?? page?.lessonLabel ?? ""));   // the writer's own label: KB constraint 106 renumbers pages, never activities
 		const continuation = !!contM && parseInt(contM[1], 10) > 0;
 		const next = new Map();
 		const ids = [];

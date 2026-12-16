@@ -2489,6 +2489,46 @@ class PageSplitter {
 			for (const x of p.items) if (x.type === "tag" && x.parse?.primary?.tag === "tab n" && x.parse?.primary?.directive === "SUBTAG") x._stageOpener = true;
 		}
 
+		// KB constraint 106 (CL-0163, CL-0164): THE PAGES OF ONE LESSON ARE N.0, N.1, N.2 …, whatever the writer typed.
+		// A lesson whose writer numbered its pages 1.1, 1.2, 1.3 has pages 1.0, 1.1, 1.2: the first page of every
+		// whole number is N.0 and each further page of that lesson the next sub-number. The whole number is kept as
+		// the pages carry it. The label drives the file name, the <title>, the number box and the acknowledgements
+		// label alike. Each changed page remembers the writer's label, and the run the writer-label → new-label map
+		// the in-text reference pass reads. A module with a label of another form, or whose whole numbers return
+		// after another lesson, is left as it is. Data page_split_rules.lesson_numbering; env LESSONNUM_OFF.
+		{
+			const cfg = (typeof DataService !== "undefined") && DataService.Data?.EmitTemplates?.page_split_rules?.lesson_numbering;
+			const on = !!cfg && cfg.enabled !== false
+				&& !(typeof process !== "undefined" && process.env && process.env[cfg.env ?? "LESSONNUM_OFF"]);
+			const lessons = pages.filter((p) => !p.isOverview && p.lessonLabel != null);
+			const two = /^(\d+)\.(\d+)$/;
+			if (on && lessons.length && lessons.every((p) => two.test(String(p.lessonLabel)))) {
+				const wholes = lessons.map((p) => two.exec(String(p.lessonLabel))[1]);
+				const runsOf = wholes.filter((w, i) => i === 0 || w !== wholes[i - 1]);
+				if (new Set(runsOf).size === runsOf.length) {
+					const map = {};
+					let changed = 0, prev = null, sub = 0;
+					for (const p of lessons) {
+						const old = String(p.lessonLabel), whole = two.exec(old)[1];
+						sub = whole === prev ? sub + 1 : 0;
+						prev = whole;
+						const now = `${whole}.${sub}`;
+						map[old] = now;
+						if (now === old) continue;
+						changed++;
+						p._writerLabel = old;
+						if (String(p.lessonNumber ?? "") === old) p.lessonNumber = whole;
+						p.lessonLabel = now;
+					}
+					if (changed) {
+						run._lessonRenumber = map;
+						run.AddNote("info", "PageSplitter",
+							`Lesson pages numbered N.0, N.1 … (KB constraint 106): ${Object.entries(map).filter(([a, b]) => a !== b).map(([a, b]) => `${a} → ${b}`).join(", ")}.`);
+					}
+				}
+			}
+		}
+
 		return pages;
 	};
 }

@@ -2068,6 +2068,73 @@ class ListsAndRuns {
 		if (i < s.length) out += inSkip ? s.slice(i) : conv(s.slice(i));
 		return out;
 	};
+
+	/**
+	 * KB CL-0158 (19 Nov 2026): every generated audio picture option carries its audio file name on `audioName`, never `id`.
+	 * One pass over the finished page, so every builder that writes `.audioImageOption` is covered. Data:
+	 * `elements.dual_language.audio_image_tag.name_attribute` (Emit_Templates.json); env `AUDIONAMEATTR_OFF`.
+	 */
+	static AudioOptionName(html) {
+		const cfg = DataService.Data.EmitTemplates.elements?.dual_language?.audio_image_tag?.name_attribute;
+		if (!cfg || cfg.enabled === false) return html;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "AUDIONAMEATTR_OFF"]) return html;
+		const s = String(html);
+		if (s.indexOf(cfg.marker ?? "audioImageOption") < 0) return html;
+		const tag = new RegExp(cfg.tag_pattern ?? "<div\\b(?=[^>]*\\bclass=\"[^\"]*\\baudioImageOption\\b)[^>]*>", "g");
+		const from = new RegExp(cfg.from_pattern ?? "(\\s)id=(\"[^\"]*\")");
+		const attr = cfg.attr ?? "audioName";
+		return s.replace(tag, (t) => (t.indexOf(" " + attr + "=") >= 0 ? t : t.replace(from, "$1" + attr + "=$2")));
+	}
+
+	/**
+	 * KB constraint 106 (CL-0163): A MENTION OF ONE OF THE MODULE'S OWN LESSONS FOLLOWS THE PAGE'S NEW NUMBER. When the page
+	 * split renumbered a lesson's pages (the writer's 1.1, 1.2, 1.3 are pages 1.0, 1.1, 1.2), «mentioned in Lesson 2.1»
+	 * names the page the writer's Lesson 2.1 now is. Only text outside tags is read, before the acknowledgements, never
+	 * inside a comment, a script, a style or a note to the developer. A bare «Lesson 2» stays, and so does a mention that
+	 * follows another module's code. A dotted number no page of this module carried is left as written and listed in ONE
+	 * To Do at the top of the page's lesson text. Data page_split_rules.lesson_numbering.references; env LESSONREF_OFF.
+	 * @param {string} html - the whole page
+	 * @param {ConversionRun} run - the run (its writer-label → new-label map; the note form)
+	 * @returns {string} the page with its lesson mentions renumbered
+	 */
+	static LessonReferences(html, run) {
+		const map = run?._lessonRenumber;
+		const cfg = DataService.Data.EmitTemplates.page_split_rules?.lesson_numbering?.references;
+		if (!map || !cfg || cfg.enabled === false) return html;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "LESSONREF_OFF"]) return html;
+		const s = String(html);
+		const ref = new RegExp(cfg.pattern ?? "\\b(lessons?\\s+)(\\d+\\.\\d+)(?![\\d.]*\\d)", "gi");
+		const other = new RegExp(cfg.other_module_before ?? "[A-Z]{2,8}\\d{2,5}[\\s,:–—-]*$");
+		const skipCls = new RegExp(cfg.skip_class_pattern ?? "\\bclass=\"[^\"]*\\b(?:cv2-note|cv2-comment|cv2-interactive)\\b");
+		const stopAt = s.indexOf(cfg.stop_before ?? "<div class=\"acks");
+		const end = stopAt < 0 ? s.length : stopAt;
+		const tok = /<!--[\s\S]*?-->|<(script|style|title)\b[\s\S]*?<\/\1\s*>|<\/?([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>/g;
+		const unmapped = [];
+		let out = "", at = 0, skipTag = null, depth = 0, m;
+		const text = (t) => skipTag ? t : t.replace(ref, (all, lead, num, off, whole) => {
+			if (other.test(whole.slice(0, off))) return all;
+			if (!Object.prototype.hasOwnProperty.call(map, num)) { if (!unmapped.includes(num)) unmapped.push(num); return all; }
+			return lead + map[num];
+		});
+		tok.lastIndex = 0;
+		while ((m = tok.exec(s)) && m.index < end) {
+			out += text(s.slice(at, m.index)) + m[0];
+			at = m.index + m[0].length;
+			const name = m[2];
+			if (!name) continue;
+			const closing = m[0][1] === "/", selfClosed = /\/>$/.test(m[0]);
+			if (skipTag) {
+				if (name === skipTag && !selfClosed) { depth += closing ? -1 : 1; if (depth === 0) skipTag = null; }
+			} else if (!closing && !selfClosed && skipCls.test(m[0])) { skipTag = name; depth = 1; }
+		}
+		out += text(s.slice(at, end)) + s.slice(end);
+		if (unmapped.length && cfg.todo_text && run) {
+			const note = NotesAndComments.redFlag(Utils.FillTemplate(cfg.todo_text, { numbers: unmapped.join(", ") }), run, "todo");
+			const anchor = new RegExp(cfg.todo_after ?? "<div id=\"body\"[^>]*>");
+			if (note && anchor.test(out)) out = out.replace(anchor, (a) => a + "\n" + note);
+		}
+		return out;
+	}
 }
 
 // Node module export; browsers ignore it.

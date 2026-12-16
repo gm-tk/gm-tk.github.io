@@ -182,7 +182,11 @@ class AcksBuilder {
 		}
 
 		html.push(fmt.container.wrapper_close);
-		return html.join("\n");
+		// KB constraint 105 (CL-0162): THE STATEMENTS THE PAGE TEMPLATE WRITES BY ITSELF ARE NEVER TYPED INTO A TEMPLATE-CLASS
+		// BLOCK, whatever route brought them (a Media List row, a rule's own text, a switch): a paragraph recognised by what it
+		// says leaves the block, and a group it leaves empty goes with it. Data Acks_Formats.standing_items.generated_statement_guard;
+		// env ACKSGUARD_OFF.
+		return AcksBuilder.StripGeneratedStatements(html.join("\n"), run);
 	};
 
 	// =======================================================================
@@ -1190,6 +1194,35 @@ class AcksBuilder {
 
 		return groups;
 	};
+
+	/**
+	 * Takes the generated statements out of an acknowledgements block whose wrapper carries a template class.
+	 * @param {string} block - the built acknowledgements block
+	 * @param {ConversionRun} run - the run (for the note)
+	 * @returns {string} the block without any typed copy of a generated statement
+	 */
+	static StripGeneratedStatements(block, run) {
+		const c = DataService.Data.AcksFormats?.standing_items?.generated_statement_guard;
+		if (!c || c.enabled === false) return block;
+		if (typeof process !== "undefined" && process.env && process.env[c.env ?? "ACKSGUARD_OFF"]) return block;
+		if (!new RegExp(c.wrapper_pattern ?? "<div class=\"acks[^\"]*\\backsTemplate\\b").test(block)) return block;
+		const pats = (c.statement_patterns ?? []).map((x) => new RegExp(x, "i"));
+		let n = 0;
+		let out = String(block).replace(/[ \t]*<p\b[^>]*>[\s\S]*?<\/p>\n?/g, (para) => {
+			const text = para.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+			if (!pats.some((re) => re.test(text) || re.test(para))) return para;
+			n++;
+			return "";
+		});
+		if (!n) return block;
+		const g = DataService.Data.AcksFormats.lesson_groups ?? {};
+		const open = String(g.group_element_open ?? "<div class=\"acksLesson\">").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const close = String(g.group_element_close ?? "</div>").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		out = out.replace(new RegExp(open + "\\s*" + close + "\\n?", "g"), "");
+		run?.AddNote?.("warn", "AcksBuilder",
+			`${n} typed cop${n === 1 ? "y" : "ies"} of a statement the page template writes by itself left the acknowledgements (KB constraint 105).`);
+		return out;
+	}
 
 	static #plainNonAddress(s) {
 		// THE LINK WHOSE ADDRESS IS NOT AN ADDRESS. The Media List's link column sometimes holds the writer's words instead of

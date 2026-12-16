@@ -20737,8 +20737,13 @@ class InteractiveBuilder {
 		// a true/false quiz is headed «T» and «F», as 42 of the 50 published pool modules head it (short_labels;
 		// env RADQTFSHORT_OFF); named choices («Literal / Figurative») keep the writer's words
 		const sl = tf.short_labels;
+		// only a heading that IS true / false is shortened: «Yes / No» are the writer's named choices and keep their words
+		// (short_labels.only_words; env RADQTFWORDS_OFF)
+		const slOnly = Array.isArray(sl?.only_words) && !(typeof process !== "undefined" && process.env && process.env[sl.only_words_env ?? "RADQTFWORDS_OFF"])
+			? new Set(sl.only_words.map((w) => String(w).toLowerCase())) : null;
 		if (sl && sl.enabled !== false && labels && labels.length === 2
 			&& tWords.has(String(labels[0]).toLowerCase()) && fWords.has(String(labels[1]).toLowerCase())
+			&& (!slOnly || (slOnly.has(String(labels[0]).trim().toLowerCase()) && slOnly.has(String(labels[1]).trim().toLowerCase())))
 			&& !(typeof process !== "undefined" && process.env && process.env[sl.env ?? "RADQTFSHORT_OFF"])) labels = [sl.true_label ?? "T", sl.false_label ?? "F"];
 		if (items.length < (tf.min_rows ?? 2) || items.length > (tf.max_rows ?? 20)) return null;
 		const parts = [

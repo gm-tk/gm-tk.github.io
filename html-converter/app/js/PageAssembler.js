@@ -1958,7 +1958,9 @@ class PageAssembler {
 						// data elements.image_attrs.widget_alt_postpass; env WIDGETALT_OFF).
 						// KB constraint 102: every infoTrigger's hover text cased and stopped by its length (ListsAndRuns.InfoTextCase;
 						// data elements.info_trigger_text_case; env INFOCASE_OFF) — after every text pass, before the widget alts.
-						return MediaBuilder.FillWidgetAlts(ListsAndRuns.InfoTextCase(withMath, run), run);
+						// KB constraint 106: a mention of one of this module's own lessons follows the page's new number (ListsAndRuns.LessonReferences;
+						// data page_split_rules.lesson_numbering.references; env LESSONREF_OFF) — text outside tags, comments, notes and the acknowledgements.
+						return ListsAndRuns.AudioOptionName(MediaBuilder.FillWidgetAlts(ListsAndRuns.InfoTextCase(ListsAndRuns.LessonReferences(withMath, run), run), run));
 					})()),
 				kind: "page",
 			});

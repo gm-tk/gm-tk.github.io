@@ -384,6 +384,7 @@
 					"default avatar ladsladslads": { "src": "Character_assets/ladsladslads.png", "alt": "", "family": "Avatars" },
 					"default avatar harrypotter": { "src": "Character_assets/harrypotter.png", "alt": "", "family": "Avatars" },
 					"default avatar": { "todo": "avatar_pick", "family": "Avatars" },
+					"sam default": { "src": "Early Childhood/Sam/Sam_default_iStock-1424307981.jpg", "alt": "Sam default", "family": "Early Childhood" },
 					"be-a-communicator": { "html": "<div class=\"beAKiwi disposition-be-a-communicator\"></div>", "alt": "be a communicator", "phases": ["1", "2", "3", "4"], "family": "Dispositions" },
 					"be-a-learner": { "html": "<div class=\"beAKiwi disposition-be-a-learner\"></div>", "alt": "be a learner", "phases": ["1", "2", "3", "4"], "family": "Dispositions" },
 					"be-an-innovator": { "html": "<div class=\"beAKiwi disposition-be-an-innovator\"></div>", "alt": "be an innovator", "phases": ["1", "2", "3", "4"], "family": "Dispositions" },
@@ -915,6 +916,13 @@
 					"_doc": "THE HOVER SPELLINGS OF THE AUDIO-IMAGE TAG. The writer also opens the same unit as «[AudioHover]», «[Audio Hover]», «[Audio Hover Trigger]» or «[Interactive] [Audio Hover Image]» — the picture that plays its audio, when the parts that follow are its «[Item N] [Image] desc» and «[Item N] [Audio] name» lines (TRR106: «[Interactive] [Audio Hover Image] / [Item 10] [Image] Short vowels Uu / [Item 11] [Audio] u short» is the human's `div.audioImage > div#\"u short\".audioImageOption > img`; the plain reading shipped an empty audio player, the picture and a second empty player). A hover tag opens a unit ONLY when an image part follows within image_lookahead parts; a hover tag with audio alone (a word's sound after a heading) is left exactly as it is, and a hover-opened unit whose audio never comes owes no audio player (the picture renders alone). Env AUDIOHOVERTAG_OFF reads only the audio-image spellings."
 				},
 				"unit_template": "<div class=\"audioImage\">\n<div id=\"{name}\" class=\"audioImageOption\">\n{img}\n</div>\n</div>",
+				"name_attribute": {
+					"enabled": true,
+					"env": "AUDIONAMEATTR_OFF",
+					"attr": "audioName",
+					"marker": "audioImageOption",
+					"_doc": "KB CL-0158 (19 Nov 2026, universal): a generated audio picture option carries its audio file name on audioName, never id (the page script still reads id on older pages, so built modules are not retrofitted). ListsAndRuns.AudioOptionName rewrites the id of every div.audioImageOption on the finished page, whichever builder wrote it. The human pages built before the rule keep id: an approved difference (recorded in the approved-differences list), never a fault."
+				},
 				"group_cols": {
 					"2": "col-md-6 offset-md-0 col-12",
 					"3": "col-md-4 col-12",
@@ -8443,6 +8451,9 @@
 					"_doc": "A TRUE/FALSE QUIZ IS HEADED «T» AND «F». Across the pool the published true/false quizzes are headed «T» and «F» in 42 modules (BLLR204, SCES201, SMFUN01 …) and «True» and «False» in 8 (AGH1003, AGH1007, CBI1004 …), whether the writer typed the words or the letters. Named choices («Yes / No», «Open / Closed», «Literal / Figurative») keep their words.",
 					"enabled": true,
 					"env": "RADQTFSHORT_OFF",
+					"only_words": ["true", "false", "t", "f"],
+					"only_words_env": "RADQTFWORDS_OFF",
+					"_doc_only_words": "A CORRECTION (17 December 2026): the heading is shortened only when both of its words are in only_words. The quiz reader also takes «Yes» and «No» as true and false to mark the answers, and the rule above then turned a writer's «Yes / No» heading into «T / F» (ENGC402 lesson 1). Named choices keep the writer's words. With RADQTFWORDS_OFF set the rule shortens every heading its reader takes as true / false again.",
 					"true_label": "T",
 					"false_label": "F"
 				},
@@ -9555,6 +9566,22 @@
 			"row_open": "<div class=\"row\">\n<div class=\"col-md-8 col-12\">",
 			"row_close": "</div>\n</div>"
 		},
+		"ech_settings": {
+			"enabled": true,
+			"env": "ECHSETTINGS_OFF",
+			"template": "ECH",
+			"_doc": "KB constraint 104 (CL-0161; 14H section 14.18; Design Team Lead, 7 December 2026): AN EARLY CHILDHOOD MODULE'S DEFAULT SETTINGS. They apply only to a page whose <html> template attribute resolves to ECH, and to no other level. Built here: (1) titles in Māori and English, Māori first — a pair typed English first is swapped, and a title given in English only is kept and listed in ONE To Do at the top of the page (never translated or invented); (2) the floating navigation arrow's script js/stickyNav.js in every page's head (the ECH exception to never carrying it); (3) every basic alert, right-hand-side ones included, is alert solid (warning, top, blank, teacher, cultural alerts and activity boxes unchanged); (4) every carousel carries carouselBorder; (6) Sam, the ECH character, is the row «sam default» of elements.central_image.catalogue. NOT built yet (no Early Childhood Writers Template exists in the pool to read the writer's forms from): (5) interactives that accept every answer where the writer marks none, and (7) the overview's three fixed bilingual tabs. No published ECH module exists to compare with, so these settings are proved on made-up pages only.",
+			"sticky_nav": { "enabled": true, "present": "stickyNav.js", "head_html": "<script src=\"js/stickyNav.js\" type=\"text/javascript\" class=\"stickyNav\"></script>" },
+			"alert_solid": { "enabled": true, "pattern": "<div class=\"alert\">", "replace": "<div class=\"alert solid\">" },
+			"carousel_border": { "enabled": true, "pattern": "(<div class=\"row carousel)(?![^\"]*\\bcarouselBorder\\b)(?=[ \"])", "replace": "$1 carouselBorder" },
+			"titles": {
+				"enabled": true,
+				"separator": "\\s+\\|\\s+",
+				"heading_pattern": "(<h([2-5])\\b[^>]*>)([\\s\\S]*?)(</h\\2>)",
+				"menu_label_pattern": "(<li><a\\b[^>]*>)([^<]*)(</a></li>)",
+				"todo_text": "ECH titles are Māori and English, Māori first — the Writers Template gives no Māori for: {titles}. Please add the Māori title(s)."
+			}
+		},
 		"sticky_nav_glossary": {
 			"enabled": true,
 			"env": "GLOSSNAV_OFF",
@@ -9631,6 +9658,13 @@
 				{ "code_pattern": "^TEDC\\d", "value": "padded-number" }
 			],
 			"_doc": "A SERIES WHOSE LESSON CHIP IS ITS OWN. A module code matching a row's code_pattern shows that row's chip form on its lesson pages, whatever the subject group's form is."
+		},
+		"lesson_chip_decimal": {
+			"enabled": true,
+			"env": "CHIPDECIMAL_OFF",
+			"numbered_pages_too": true,
+			"value": "decimal",
+			"_doc": "KB constraint 106 (CL-0163; ADMIN decision, 14 December 2026): the lesson number box of every lesson page shows the page's own number N.M (<h1>1.0</h1>, <h1>1.1</h1>), the same number as the file name, the <title> and the acknowledgements label. It SUPERSEDES the zero-padded number of lesson_chip_canon (constraint 16, decision D127-1) and the series rows of lesson_chip_series; with CHIPDECIMAL_OFF set those two rule again. A form that maps to no element stays omitted. The older human pages show 01, 02; that difference is recorded in the approved-differences list."
 		},
 		"lesson_chip_canon": {
 			"enabled": true,
@@ -14622,6 +14656,22 @@
 		}
 	},
 	"page_split_rules": {
+		"lesson_numbering": {
+			"enabled": true,
+			"env": "LESSONNUM_OFF",
+			"_doc": "KB constraint 106 (CL-0163, CL-0164; ADMIN decision, 14 December 2026): LESSON PAGES ARE NUMBERED 0.0, N.0, N.1, N.2 …, whatever the writer typed. The first page of each lesson is N.0 and each further page of that lesson the next sub-number, so a writer's Lesson 1.1 / 1.2 / 1.3, 2.1 / 2.2 are pages 1.0 / 1.1 / 1.2, 2.0 / 2.1. The label drives the file name ({CODE}_N_M.html), the <title>, the lesson number box and the acknowledgements label together. The whole number is kept as the pages carry it: a number the pages skip is a lesson boundary the split did not open, which renumbering would hide. A module with a label of another form, or whose whole numbers return after another lesson, is left as it is. Activity numbers are not changed (the activity-number run reads the writer's own label). The older human pages keep the writer's numbers; that difference is recorded in the approved-differences list.",
+			"references": {
+				"enabled": true,
+				"env": "LESSONREF_OFF",
+				"pattern": "\\b(lessons?\\s+)(\\d+\\.\\d+)(?![\\d.]*\\d)",
+				"other_module_before": "[A-Z]{2,8}\\d{2,5}[\\s,:\u2013\u2014-]*$",
+				"skip_class_pattern": "\\bclass=\"[^\"]*\\b(?:cv2-note|cv2-comment|cv2-interactive)\\b",
+				"stop_before": "<div class=\"acks",
+				"todo_after": "<div id=\"body\"[^>]*>",
+				"todo_text": "This module's lesson pages were renumbered (the first page of each lesson is N.0). The text mentions Lesson {numbers}, which matches no lesson page of this module: please check the number against the Writers Template.",
+				"_doc": "KB constraint 106: a mention of a lesson of the SAME module follows the page's new number (PWY1009: «As mentioned in Lesson 1.2» names page 1.1, «in Lesson 3.1» page 3.0). Read only where the split renumbered a page. A bare «Lesson 2» stays; a mention after another module's code («PWY1002 Lesson 1.2») stays; a dotted number no page carried stays and is listed in one To Do at the top of the page's lesson text. Never read inside a tag, a comment, a note to the developer or the acknowledgements."
+			}
+		},
 		"_doc": "General PageSplitter rules for the mid-document literal [TITLE BAR] (the AR-4 sub-document trigger) on modules that are not in reoMode (the MTK house header does not put a module in reoMode). Both stay in-page exactly like the reoPage branch (the item lands on the current page as a lesson/section title). Env MTKPAGE_OFF disables both (MTKREO_OFF also puts the MTK modules back in reoMode).",
 		"single_file_subdocument_suppress": true,
 		"_single_file_doc": "page_model 'single-file' also suppresses the AR-4 second-[TITLE BAR] sub-document split — the registry's 'one file regardless of page tags' promise, honoured for the title-bar boundary too. The modules this touches (ENFUN01-09 + CEDT104) then match the human's 1-file shape; no other single-file module carries >=2 literal title bars.",

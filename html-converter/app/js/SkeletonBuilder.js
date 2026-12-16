@@ -343,15 +343,21 @@ class SkeletonBuilder {
 			mode.bodyClass = mode.bodyClass.replace(/\binquiry\b/g, "").replace(/\s{2,}/g, " ").trim();
 		}
 
+		// KB constraint 104 (CL-0161, 14H §14.18): AN EARLY CHILDHOOD MODULE'S SETTINGS — only where the page's template is ECH.
+		// Data skeleton.ech_settings; env ECHSETTINGS_OFF.
+		const ech = SkeletonBuilder.EchSettings(templateAttr, tpl);
+		const echParts = ech ? SkeletonBuilder.EchPage(header,
+			SkeletonBuilder.#templateAutoCheck(content.bodyHtml, templateAttr, levelAttr, tpl), ech, run, pageType) : null;
+
 		// ---- assemble -----------------------------------------------------------
 		return [
 			tpl.skeleton.doctype,
 			SkeletonBuilder.#cohortHtmlClass(Utils.FillTemplate(tpl.skeleton.html_open, { levelAttr, templateAttr }), run, tpl),
-			head,
+			ech ? SkeletonBuilder.EchHead(head, ech) : head,
 			Utils.FillTemplate(tpl.skeleton.body_open, { bodyClass: mode.bodyClass, bodyAttrs: mode.bodyAttrs }),
-			header,
+			ech ? echParts.header : header,
 			tpl.body_region.open,
-			SkeletonBuilder.#templateAutoCheck(content.bodyHtml, templateAttr, levelAttr, tpl),
+			ech ? echParts.body : SkeletonBuilder.#templateAutoCheck(content.bodyHtml, templateAttr, levelAttr, tpl),
 			tpl.body_region.close,
 			footer,
 			acksHtml,            // overview only — div.acks AFTER #footer (policy)
@@ -359,6 +365,81 @@ class SkeletonBuilder {
 			tpl.skeleton.html_close,
 		].filter(Boolean).join("\n");
 	};
+
+	/**
+	 * The Early Childhood settings block when this page's template is the ECH template, else null.
+	 * @param {string} templateAttr - the resolved <html template> value
+	 * @param {Object} tpl - Emit_Templates
+	 * @returns {Object|null} skeleton.ech_settings, or null (another template, the flag off, the switch set)
+	 */
+	static EchSettings(templateAttr, tpl) {
+		const c = tpl?.skeleton?.ech_settings;
+		if (!c || c.enabled === false) return null;
+		if (typeof process !== "undefined" && process.env && process.env[c.env ?? "ECHSETTINGS_OFF"]) return null;
+		return String(templateAttr ?? "").toLowerCase() === String(c.template ?? "ECH").toLowerCase() ? c : null;
+	}
+
+	/**
+	 * KB 14H §14.18 setting 2: the floating navigation arrow's script in the head of every ECH page.
+	 * @param {string} head - the built <head>
+	 * @param {Object} c - skeleton.ech_settings
+	 * @returns {string} the head with the script line
+	 */
+	static EchHead(head, c) {
+		const sn = c.sticky_nav;
+		if (!sn || sn.enabled === false || !sn.head_html || String(head).includes(sn.present ?? "stickyNav.js")) return head;
+		return String(head).replace(/<\/head>/i, sn.head_html + "\n</head>");
+	}
+
+	/**
+	 * KB 14H §14.18 settings 1, 3 and 4 on one page: every basic alert solid, a border on every carousel, and the titles in
+	 * Māori and English with Māori first — a pair typed English first is swapped; a title given in English only is kept
+	 * and listed in ONE To Do at the top of the page's lesson text (never translated).
+	 * @param {string} header - the built #header
+	 * @param {string} body - the page's body HTML
+	 * @param {Object} c - skeleton.ech_settings
+	 * @param {ConversionRun} run - the run (for the To Do form)
+	 * @param {string} pageType - "overview" | "lesson"
+	 * @returns {{header: string, body: string}}
+	 */
+	static EchPage(header, body, c, run, pageType) {
+		let h = String(header ?? ""), b = String(body ?? "");
+		const al = c.alert_solid;
+		if (al && al.enabled !== false) b = b.replace(new RegExp(al.pattern, "g"), al.replace);
+		const cb = c.carousel_border;
+		if (cb && cb.enabled !== false) b = b.replace(new RegExp(cb.pattern, "g"), cb.replace);
+		const tt = c.titles;
+		if (tt && tt.enabled !== false) {
+			const sep = new RegExp(tt.separator ?? "\\s+\\|\\s+");
+			const plain = (x) => x.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+			const single = [];
+			// a pair in one element: Māori first
+			const pairIn = (inner) => {
+				const parts = inner.split(sep);
+				if (parts.length !== 2 || /<(?!\/?(?:i|b|em|strong|span)\b)/.test(inner)) { if (parts.length === 1 && plain(inner)) single.push(plain(inner)); return inner; }
+				const [x, y] = parts;
+				return (!SkeletonBuilder.#looksMaori(plain(x)) && SkeletonBuilder.#looksMaori(plain(y))) ? y.trim() + " | " + x.trim() : inner;
+			};
+			const headRe = new RegExp(tt.heading_pattern ?? "(<h([2-5])\\b[^>]*>)([\\s\\S]*?)(</h\\2>)", "g");
+			b = b.replace(headRe, (m, open, lvl, inner, close) => open + pairIn(inner) + close);
+			const tabRe = new RegExp(tt.menu_label_pattern ?? "(<li><a\\b[^>]*>)([^<]*)(</a></li>)", "g");
+			h = h.replace(tabRe, (m, open, inner, close) => open + pairIn(inner) + close)
+				.replace(headRe, (m, open, lvl, inner, close) => open + pairIn(inner) + close);
+			// the header's own titles: two <h1><span> lines, Māori first; one line is an English-only title
+			const titleRe = /<h1><span>([\s\S]*?)<\/span><\/h1>/g;
+			const titles = [...h.matchAll(titleRe)];
+			if (titles.length === 2 && !SkeletonBuilder.#looksMaori(plain(titles[0][1])) && SkeletonBuilder.#looksMaori(plain(titles[1][1]))) {
+				let k = 0;
+				h = h.replace(titleRe, () => `<h1><span>${titles[1 - k++][1]}</span></h1>`);
+			} else if (titles.length === 1 && plain(titles[0][1])) single.unshift(plain(titles[0][1]));
+			if (single.length && tt.todo_text) {
+				const names = [...new Set(single)].map((x) => "«" + x + "»").join(", ");
+				const note = NotesAndComments.redFlag(Utils.FillTemplate(tt.todo_text, { titles: names }), run, "todo");
+				if (note) b = note + "\n" + b;
+			}
+		}
+		return { header: h, body: b };
+	}
 
 	/**
 	 * KB constraint 38 / 03A "autoCheck Auto-Application": on the ECH / 1-3 /
@@ -657,7 +738,14 @@ class SkeletonBuilder {
 			&& !(typeof process !== "undefined" && process.env && process.env[chipCanon.env ?? "CHIPCANON_OFF"])
 			&& /\w/.test(chipBase ?? "") && mcMap[chipBase] !== null
 			&& !(chipCanon.keep_code_patterns ?? []).some((p) => new RegExp(p).test(run.moduleCode ?? ""));
-		const mcValue = canonOn ? chipCanon.value : chipBase;
+		// KB constraint 106: the box shows the page's own number N.M, over the canon and the series rows.
+		// Data flag: header.lesson_chip_decimal. Env toggle: CHIPDECIMAL_OFF.
+		const chipDec = tpl.header.lesson_chip_decimal;
+		// (a page the split marked as an overview but numbered N.M with N of 1 or more is a lesson page for its box: numbered_pages_too)
+		const decOn = (pageType === "lesson" || (chipDec?.numbered_pages_too !== false && /^[1-9]\d*\.\d+$/.test(String(page.lessonLabel ?? "")))) && chipDec && chipDec.enabled !== false
+			&& !(typeof process !== "undefined" && process.env && process.env[chipDec.env ?? "CHIPDECIMAL_OFF"])
+			&& /\w/.test(chipBase ?? "") && mcMap[chipBase] !== null && /^\d+\.\d+$/.test(String(page.lessonLabel ?? ""));
+		const mcValue = decOn ? chipDec.value : canonOn ? chipCanon.value : chipBase;
 		const lessonWhole = String(page.lessonNumber ?? page.lessonLabel ?? "").match(/^\d+/)?.[0];
 		const lessonPadded = Utils.Pad2((canonOn && lessonWhole) || (page.lessonNumber ?? 0));
 		let rendered = null;

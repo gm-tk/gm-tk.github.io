@@ -37,6 +37,18 @@
   "catch_all_note": "When Te Kura-produced video/audio is also present the human form expands ('All other images and audio …'); the converter cannot reliably know that, so it emits the base line — a developer adjusts if needed.",
   "copyright_statement": "<p><i>Copyright © <span class=\"currentYear\"></span> Board of Trustees of Te Aho o Te Kura Pounamu, Private Bag 39992, Wellington Mail Centre, Lower Hutt 5045, New Zealand. All rights reserved. No part of this publication may be reproduced or transmitted in any form or by any means without the written permission of Te Aho o Te Kura Pounamu.</i></p>",
   "year_rule": "The year is NEVER hard-coded — the empty <span class=\"currentYear\"></span> renders it.",
+  "generated_statement_guard": {
+   "enabled": true,
+   "env": "ACKSGUARD_OFF",
+   "wrapper_pattern": "<div class=\"acks[^\"]*\\backsTemplate\\b",
+   "statement_patterns": [
+    "^\\W*Every effort has been made to acknowledge",
+    "Te Aho o Te Kura Pounamu[^<]*Private Bag 39992",
+    "class=\"currentYear\"",
+    "^\\W*Parts of this resource were created with assistance from AI tools"
+   ],
+   "_doc": "KB constraint 105 (CL-0162; reinforces constraint 90, CL-0090): the acksTemplate / acksAI classes make the page template write the copyright-holders apology, the Te Kura copyright line and the AI-usage statement by itself, so a typed copy shows each one twice on the published page (reported by staff, 10 December 2026). This guard is the last step of the block: in a block whose wrapper carries acksTemplate, any paragraph recognised by what it says (the apology's opening words; a copyright paragraph naming Te Aho o Te Kura Pounamu with Private Bag 39992, old or live wording; the currentYear span; the AI statement's opening words) leaves the block, with the group it leaves empty. The one typed closing line, All other images © Te Aho o Te Kura Pounamu, is not touched. The suite's check _verify_kb_rules.cjs reads every built page for the same patterns. OFF = the block as built."
+  },
   "kb_template_form": {
    "enabled": true,
    "env": "ACKSTEMPLATE_OFF",
