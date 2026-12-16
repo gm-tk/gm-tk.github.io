@@ -764,9 +764,40 @@ class PageAssembler {
 		};
 		let marked = 0;
 		let n = 0;
+		// THE REQUEST THAT OPENS ITS LINE (highlighter_span.line_opener; env HILITELINEOPEN_OFF): «• [Word highlighter] **First**,
+		// wash your hands.» — the request stands first in its paragraph, the marked word straight after it; the paragraph is
+		// the writer's line with that word marked, so it stays one line (and keeps the writer's bullet), never a tag item
+		const hlo = hs?.line_opener;
+		const hloOn = hsOn && hsForm >= 0 && !!hlo && hlo.enabled !== false
+			&& !(typeof process !== "undefined" && process.env && process.env[hlo.env ?? "HILITELINEOPEN_OFF"]);
+		let opened = 0;
 		for (let i = 1; i < items.length; i++) {
 			const it = items[i];
 			if (!it || it.type !== "tag" || !isReq(it, i)) continue;
+			const _hlBul = hloOn && hlo.bullet_pattern && items[i - 1]?.block === it.block && items[i - 1]?.type === "black"
+				&& new RegExp(hlo.bullet_pattern, "u").test(String(items[i - 1].text ?? "")) ? items[i - 1] : null;   // the writer's «• » before it
+			if (hloOn && (items[i - 1]?.block !== it.block || _hlBul) && hsReq && hsReq.test(innerOf(it)) && !(hsCloser && hsCloser.test(innerOf(it)))
+				&& !(hecRe && hecRe.test(innerOf(it))) && !closerAhead(i)) {
+				const a0 = String(it.blackAfter ?? "").replace(/^\s+/, ""), ma = a0.match(hsAfter);
+				if (ma && a0.slice(ma[0].length).trim()) {
+					const colour = hsColourFor(innerOf(it), "");
+					const line = ma[1] + hsWrap(ma[2], hsForm, colour) + a0.slice(ma[0].length);
+					if (_hlBul) {
+						// the words join the bullet's own item and the request item leaves the stream (this pass runs before the
+						// split and the scanner): an emptied request left between a panel's lines would make the accordion refuse it
+						_hlBul.text = String(_hlBul.text ?? "") + line;
+						items.splice(i, 1);
+						i--;
+					} else {
+						it.type = "black";
+						it.text = line;
+						it.blackAfter = "";
+						delete it.parse;
+					}
+					marked++; opened++;
+					continue;
+				}
+			}
 			// the sentence's first half: the item before, or — when that is a request already joined — the item it joined
 			let prev = items[i - 1];
 			if (prev?._sentenceHost) prev = prev._sentenceHost;
@@ -835,6 +866,7 @@ class PageAssembler {
 			it._sentenceHost = prev;
 			n++;
 		}
+		if (opened) run.AddNote("info", "PageAssembler", `${opened} highlighter request${opened === 1 ? "" : "s"} opening a line read as that line, its word marked (highlighter_span.line_opener).`);
 		if (marked) run.AddNote("info", "PageAssembler", `${marked} highlighted word${marked === 1 ? "" : "s"} marked in the family's form at a highlighter request (inline_format_request.highlight_forms.highlighter_span).`);
 		if (n) run.AddNote("info", "PageAssembler", `${n} highlight / formatting request${n === 1 ? "" : "s"} inside a sentence taken out, the sentence kept whole (inline_format_request.highlight_forms / stream_bare).`);
 	}

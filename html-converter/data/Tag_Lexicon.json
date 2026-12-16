@@ -38,6 +38,12 @@
 				"env": "TILELESSON_OFF"
 			},
 			{
+				"_doc": "«[INSERT FILE] NAME» IS A BUTTON. XDLS911 asks for a file with «[insert file] Supported learning standards information and tracking sheet»; the published page builds each of its 28 such lines as a button with that name. It used to print a red note and a plain paragraph.",
+				"tag": "button",
+				"aliases": ["insert file"],
+				"env": "INSERTFILEBTN_OFF"
+			},
+			{
 				"tag": "end alert",
 				"aliases": ["close coloured box", "end coloured box", "coloured box closes here", "purple coloured box ends here", "close colored box", "end colored box"],
 				"env": "COLOURBOX_OFF"
@@ -298,6 +304,42 @@
 					"when_match": "^\\s*\\[?\\s*alert\\s+(?:rhs|right[\\s-]*hand(?:\\s+side)?|(?:on|to)\\s+the\\s+right)\\s+of\\s+(?:the\\s+)?video\\b",
 					"env": "VIDEOSIDEALERT_OFF",
 					"_doc": "«[alert RHS of video]» is a box placed beside the video above it, not a video: read as a video, its words after the tag were dropped."
+				},
+				{
+					"from": "image",
+					"to": "alert",
+					"to_directive": "CONTAINER_OPEN",
+					"clear_remainder": true,
+					"when_match": "^\\s*\\[?\\s*(?:important\\s+)?alert\\s*\\+\\s*(?:image|picture|photo)\\b",
+					"env": "ALERTJOINBOX_OFF",
+					"_doc": "«[Important Alert + Image AV#5 – German Teacher]» joins a box request to a picture request with «+»: the box is what the published page builds (the picture is a separate audiovisual item for the developer), but read as a picture no box opened."
+				},
+				{
+					"from": "body",
+					"to": "alert",
+					"to_directive": "CONTAINER_OPEN",
+					"clear_remainder": true,
+					"when_match": "^\\s*\\[?\\s*alert\\s+rh[sc]\\s*\\]\\s*\\[\\s*body\\s*\\]",
+					"env": "RHSENDSIDE_OFF",
+					"_doc": "«[Alert RHS] [body]» typed in one red span opens the right-hand box; the body tag names only the style of the words after it."
+				},
+				{
+					"from": "image",
+					"to": "alert",
+					"to_directive": "CONTAINER_OPEN",
+					"clear_remainder": true,
+					"when_match": "^\\s*\\[?\\s*alert(?:\\s+side)?(?:\\s+box)?(?:\\s+rh[cs])?\\s+with\\b[^\\]]*\\b(?:image|picture|photo)\\b[^\\]]*(?:\\](?!\\s*\\[\\s*(?:image|picture|photo)\\s*:)|$)",
+					"env": "ALERTWITHIMG_OFF",
+					"_doc": "«[Alert side box with Pretzel image …]», «[Alert with image]»: a box that holds a picture is a box; the picture is part of it. Not when the same span names the picture in its own request («[Alert with image] [Image: iStock: …]»): the published page sets that picture beside the box, and the picture request stays what it is."
+				},
+				{
+					"from": "image",
+					"to": "alert",
+					"to_directive": "CONTAINER_OPEN",
+					"clear_remainder": true,
+					"when_match": "^\\s*\\[?\\s*alert(?:\\s+box)?\\s*\\]\\s*\\[\\s*(?:an?\\s+)?(?:image|picture|photo)\\s+of\\b",
+					"env": "ALERTWITHIMG_OFF",
+					"_doc": "«[Alert box] [ image of pretzel man …]»: the box tag comes first and the picture it holds after it; the box is what opens."
 				},
 				{
 					"from": "end other",

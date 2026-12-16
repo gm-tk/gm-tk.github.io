@@ -222,10 +222,13 @@ class InteractiveBuilder {
 						const ls = tpl?.lead_subheading;
 						if (ls && ls.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ls.env ?? "ACCLEADSUB_OFF"])) {
 							const lv = ls.level ?? "h5";
+							// a label line («Used for: kids») is never the sub-heading (lead_subheading.not_label_line; env ACCLEADLABEL_OFF)
+							const nl = ls.not_label_line;
+							const labelRe = nl && nl.enabled !== false && nl.pattern && !(typeof process !== "undefined" && process.env && process.env[nl.env ?? "ACCLEADLABEL_OFF"]) ? new RegExp(nl.pattern, "u") : null;
 							html = html.replace(/(<div class="accContent\b[^"]*">\s*)<p>((?:(?!<\/?p\b|<[a-z])[\s\S])*)<\/p>(?=\s*<(?:p|ul|ol)\b)/g, (m, o, txt) => {
 								const t = txt.trim();
 								const n = t.split(/\s+/).filter(Boolean).length;
-								return n >= 1 && n <= (ls.max_words ?? 6) && !/[.?!:;,…]["'’”)]*$/u.test(t) ? `${o}<${lv}>${t}</${lv}>` : m;
+								return n >= 1 && n <= (ls.max_words ?? 6) && !/[.?!:;,…]["'’”)]*$/u.test(t) && !(labelRe && labelRe.test(t.replace(/<[^>]+>/g, ""))) ? `${o}<${lv}>${t}</${lv}>` : m;
 							});
 						}
 					}
@@ -236,6 +239,9 @@ class InteractiveBuilder {
 						const ph = tpl?.panel_heading;
 						if (ph && ph.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ph.env ?? "ACCPANELHEAD_OFF"])) {
 							const from = new Set((ph.from_levels ?? []).map((x) => String(x).toLowerCase()));
+							// a heading at the level the writer tagged for the panel stays (panel_heading.keep_writer_level; env ACCPANELH3_OFF)
+							const kw = ph.keep_writer_level;
+							if (kw && kw.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[kw.env ?? "ACCPANELH3_OFF"])) for (const l of kw.levels ?? []) from.delete(String(l).toLowerCase());
 							const to = ph.to_level ?? "h4";
 							html = html.replace(/(<div class="accContent\b[^"]*">)([\s\S]*?)(?=<div class="accHead\b|$)/g, (m, o, inner) =>
 								o + inner.replace(/<(h[1-6])(\b[^>]*)>([\s\S]*?)<\/\1>/g, (hm, lv, attrs, txt) => from.has(lv.toLowerCase()) ? `<${to}${attrs}>${txt}</${to}>` : hm));
@@ -324,12 +330,25 @@ class InteractiveBuilder {
 					// a slideshow of sentences to type the answer into is the typing slideshow (typing.carousel_form)
 					html = this.#typingCarousel({ bundle, tpl: templates?.typing, imgTpl: tpl, renderInline, run })
 						?? this.#carousel({ bundle, tpl, renderInline, run, renderBlock });
-					// THE WRITER'S SLIDE NUMBERS ARE NOT A SLIDE (carousel.slide_label_row; env CARSLIDELABEL_OFF): OSOH401 heads its carousel
+					// THE SLIDE'S PICTURE BEFORE ITS CAPTION (body_region.slide_picture_first; env CARIMGFIRST_OFF): a slide whose lines went
+					// through the block renderer opened its caption box with the picture; the published slide sets the picture first, then
+					// the caption box, on an «item image» slide (OSAI101 lesson 1)
+					{
+						const spf = DataService.Data.EmitTemplates?.body_region?.slide_picture_first;
+						if (html && spf && spf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[spf.env ?? "CARIMGFIRST_OFF"])) {
+							// the picture is either built already or still the stock picture's address alone on the caption's first line
+							// (picture_line_pattern), which the page's picture step turns into the picture where it stands
+							const pic = `<img\\b[^>]*>(?:\\s*<!--\\s*<img\\b[^>]*>\\s*-->)?${spf.picture_line_pattern ? "|" + spf.picture_line_pattern : ""}`;
+							html = html.replace(new RegExp(`<div class="item">(\\s*)<div class="carousel-caption">\\s*(${pic})\\s*`, "g"),
+								(all, ws, img) => `<div class="${spf.item_class ?? "item image"}">${ws}${img}${ws}<div class="carousel-caption">${ws}`);
+						}
+					}
+					// THE WRITER'S SLIDE NUMBERS ARE NOT A SLIDE (carousel.slide_label_row; env CARSLIDEROW_OFF): OSOH401 heads its carousel
 					// table's columns with a red «Slide 1 ║ Slide 2» row, built as a slide of its own reading «Slide 1 / Slide 2»; the
 					// developer's carousel starts with the first real slide. A slide holding nothing but «Slide N» lines is dropped
 					if (html) {
 						const sl = tpl?.slide_label_row;
-						if (sl && sl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sl.env ?? "CARSLIDELABEL_OFF"]))
+						if (sl && sl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sl.env ?? "CARSLIDEROW_OFF"]))
 							html = html.replace(/\s*<div class="item">\s*<div class="carousel-caption">((?:\s*<p>(?:<b>)?Slide\s+\d{1,2}(?:<\/b>)?<\/p>)+)\s*<\/div>\s*<\/div>/g, "");
 					}
 					// A SENTENCE IS NOT A SLIDE HEADING (carousel.sentence_heading_plain; env CARSENTP_OFF): FRNO902 lesson 6's slide caption
@@ -1588,7 +1607,10 @@ class InteractiveBuilder {
 		if (!members.length) return html;
 		const RED = /\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu;
 		const norm = (t) => String(t ?? "").replace(/&[a-z#0-9]+;/gi, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
-		const words = (t) => norm(String(t ?? "").replace(RED, " ").replace(/\[[^\]]*\]/g, " ").replace(/https?:\/\/\S+/g, " "));
+		// a highlighted word's marker (U+E002 «form:colour» U+E004, the page's highlighter pass) is no word of the line
+		// (highlighter_span.line_opener; env HILITELINEOPEN_OFF)
+		const _hlSkip = !(typeof process !== "undefined" && process.env && process.env.HILITELINEOPEN_OFF);
+		const words = (t) => norm((_hlSkip ? String(t ?? "").replace(/\uE002[^\uE004]*\uE004/g, "") : String(t ?? "")).replace(RED, " ").replace(/\[[^\]]*\]/g, " ").replace(/https?:\/\/\S+/g, " "));
 		const nWords = (t) => t.split(" ").filter(Boolean).length;
 		const urlsOf = (t) => [...String(t ?? "").matchAll(/https?:\/\/[^\s"'<>)\]]+/g)].map((m) => m[0]);
 		const vidId = (u) => /(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([\w-]{11})/.exec(u)?.[1] ?? null;
@@ -1674,6 +1696,7 @@ class InteractiveBuilder {
 			return shownRatio(t, K, rn.ratio ?? 0.3);
 		};
 		const isRead = (m, k) => {
+			if (Number.isInteger(bundle._readEnd) && k > bundle._readEnd) return false;   // carousel.bare_image_slides
 			const read = Boolean(track.touched[k]) || (m.type === "table" && track.tablesRead() && tables.includes(m.block));
 			return read && (!rnOn || memberShown(m));
 		};
@@ -4243,12 +4266,21 @@ class InteractiveBuilder {
 		const pr = tpl?.picture_rows;
 		const picOn = !!pr && pr.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[pr.env ?? "HSLPICROWS_OFF"]);
 		let pics = 0;
+		// ONE SLIDER A «[hint slider]» TAG (hintSlider.split_at_opener; env HSLSPLITTAG_OFF): a second slider tag typed after
+		// rows (MXEX105 lesson 5: «[hint slider]» Where is the robot? …, «[hint slider]» Where is the treasure? …) opens a
+		// slider of its own, as published, instead of adding its rows to the first
+		const so = tpl?.split_at_opener;
+		const splitOn = !!so && so.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[so.env ?? "HSLSPLITTAG_OFF"]);
+		const cuts = [];          // the row index each later slider starts at
 		for (const m of members) {
 			const tag = m && m.type === "tag" ? m.parse?.primary?.tag : null;
 			const raw = m && m.type === "tag" ? (m.blackAfter ?? "") : (m.text ?? "");
 			const text = this.#cellText(raw);
 
-			if (tag === "hint slider" || tag === "hint") continue;     // the opener tag
+			if (tag === "hint slider" || tag === "hint") {               // the opener tag
+				if (splitOn && tag === "hint slider" && !(m.parse?.numbers ?? []).length && !/\d/.test(String(m.text ?? "")) && rows.length && cuts[cuts.length - 1] !== rows.length) cuts.push(rows.length);
+				continue;
+			}
 			if (tag === "front") {
 				if (!text || this.#hasRedText(raw)) return null;
 				cur = { front: text, back: "" };
@@ -4276,6 +4308,12 @@ class InteractiveBuilder {
 
 		if (rows.length < 2) return null;                              // need ≥2 hint rows
 		for (const r of rows) if (!r.front || !r.back) return null;    // every row needs front + back
+		if (cuts.length && !pics) {
+			const groups = [];
+			[0, ...cuts].forEach((at, k) => groups.push(rows.slice(at, k < cuts.length ? cuts[k] : rows.length)));
+			return groups.filter((g) => g.length).map((g) => [tpl.open, ...g.map((r) => Utils.FillTemplate(tpl.row, {
+				front: inline(r.front), back: inline(r.back) })), tpl.close].join("\n")).join("\n");
+		}
 		if (pics) {
 			if (pics !== rows.length) return null;                     // every row its picture, or the hand-off box
 			return rows.map((r) => [this.#assetImage(r.pic, pr, run), tpl.open, Utils.FillTemplate(tpl.row, { front: inline(r.front), back: inline(r.back) }), tpl.close].join("\n")).join("\n");
@@ -4505,6 +4543,24 @@ class InteractiveBuilder {
 				continue;
 			}
 
+			// (d1) a coloured box the writer opens and closes inside the panel: the lines between are the box, as published
+			//     (rich_panels.panel_box; env ACCPANELBOX_OFF)
+			const _pb = rich.panel_box;
+			if (_pb && _pb.enabled !== false && m && m.type === "tag" && cur
+				&& !(typeof process !== "undefined" && process.env && process.env[_pb.env ?? "ACCPANELBOX_OFF"])) {
+				if (tag === (_pb.open_tag ?? "shape n") && !cur._box && new RegExp(_pb.open_match, "i").test(String(m.text ?? ""))) {
+					flushText();
+					cur.parts.push({ html: _pb.open });
+					cur._box = true;
+					continue;
+				}
+				if (tag === (_pb.close_tag ?? "end alert") && cur._box) {
+					flushText();
+					cur.parts.push({ html: _pb.close });
+					cur._box = false;
+					continue;
+				}
+			}
 			// (e0) a WRITER-INSTRUCTION member — a CS/Dev note the writer typed
 			//     inside a panel ("CS – Please have it so that ākonga click on the image…",
 			//     OSOH501-01 panel 1). It is NEVER learner content and NEVER silently lost:
@@ -4585,6 +4641,8 @@ class InteractiveBuilder {
 			return null;
 		}
 		flushText();
+		// a panel box the writer left open closes at its panel's end (rich_panels.panel_box)
+		for (const p of panels) if (p._box) { p.parts.push({ html: rich.panel_box.close }); p._box = false; }
 
 		// (1b) HEADING-LESS PANEL RECOVERY. A large writer family numbers the panels but
 		// puts NO text on the tag itself — "[accordion 1]" on its own line, then the panel's
@@ -5543,8 +5601,9 @@ class InteractiveBuilder {
 			const others = substantive.filter((p) => p.role !== "table");
 			// only when the table IS the widget (nothing substantive but a lead line)
 			if (others.every((p) => p.role === "text")) {
-				const panels = this.#accTablePanels(tables[0].item, cfg, tpl);
-				if (panels && panels.length >= (cfg.min_inferred_panels ?? 2)) return panels;
+				const tnotes = [];
+				const panels = this.#accTablePanels(tables[0].item, cfg, tpl, tnotes);
+				if (panels && panels.length >= (cfg.min_inferred_panels ?? 2)) { if (notes) notes.push(...tnotes); return panels; }
 			}
 		}
 
@@ -5934,7 +5993,7 @@ class InteractiveBuilder {
 	 * heading is the BOLD LEAD of the content cell. Declines the whole table (→ the
 	 * hand-off box) the moment a row yields no heading or no content.
 	 */
-	static #accTablePanels(tableItem, cfg, tpl) {
+	static #accTablePanels(tableItem, cfg, tpl, notes = null) {
 		let rows = tableItem?.block?.rows ?? [];
 		// the writer's column labels: a FIRST row wholly red in every non-empty cell is not a panel
 		// (panel_delimiters.red_header_row; env ACCREDHEAD_OFF)
@@ -5966,6 +6025,7 @@ class InteractiveBuilder {
 			const kept = [];
 			let img = null;
 			let imgInline = false;
+			const imgMany = [];   // the pictures of a cell that holds several, each at its line (table_cell_image_inline.many)
 			// a picture among the cell's lines keeps its place among them (panel_delimiters.table_cell_image_inline;
 			// env ACCCELLIMG_OFF): the picture's line becomes a mark the parts below turn back into the picture
 			const tci = cfg.table_cell_image_inline;
@@ -5978,7 +6038,28 @@ class InteractiveBuilder {
 					const segs = c.split(tciSep);
 					const withUrl = segs.map((s, i) => (this.#cellMediaUrl(s) ? i : -1)).filter((i) => i >= 0);
 					const others = segs.filter((s, i) => i !== withUrl[0] && this.#cellText(s).trim());
-					if (withUrl.length === 1 && others.length) {
+					// SEVERAL PICTURES AMONG THE CELL'S LINES (table_cell_image_inline.many; env ACCCELLIMGS_OFF): each keeps its
+					// place among the lines; a line wholly in red there is the writer's instruction («CS: put two images side by
+					// side …») — a red note after the widget, never panel text
+					const tcm = tci.many;
+					if (withUrl.length >= 2 && others.length && !imgMany.length && tcm && tcm.enabled !== false
+						&& !(typeof process !== "undefined" && process.env && process.env[tcm.env ?? "ACCCELLIMGS_OFF"])) {
+						for (const wi of withUrl) {
+							const fn = this.#accImageFilename(this.#cellMediaUrl(segs[wi]), tpl, cfg);
+							if (!fn) return null;
+							segs[wi] = String.fromCodePoint(0xE100 + imgMany.length);
+							imgMany.push(fn);
+						}
+						const wholeRed = (x) => this.#hasRedText(x)
+							&& !x.replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, "").replace(/\u{1f534}/gu, "").trim();
+						for (let k = 0; k < segs.length; k++) {
+							if (/^[\u{E100}-\u{E1FF}]$/u.test(segs[k]) || !wholeRed(segs[k])) continue;
+							if (notes) notes.push(this.#cellText(segs[k]).replace(/^\[|\]$/g, "").trim());
+							segs[k] = "";
+						}
+						c = segs.filter((x) => x !== "").join(tciSep);
+						url = null;
+					} else if (withUrl.length === 1 && others.length) {
 						const fn = this.#accImageFilename(this.#cellMediaUrl(segs[withUrl[0]]), tpl, cfg);
 						if (!fn) return null;
 						img = fn;
@@ -6026,6 +6107,15 @@ class InteractiveBuilder {
 			if (img && !imgInline) parts.push({ img });
 			for (const b of body) {
 				if (!String(b).trim()) continue;
+				if (imgMany.length && /[\u{E100}-\u{E1FF}]/u.test(String(b))) {
+					for (const piece of String(b).split(/([\u{E100}-\u{E1FF}])/u)) {
+						const at = piece.length === 1 ? piece.codePointAt(0) - 0xE100 : -1;
+						if (at >= 0 && at < imgMany.length) { parts.push({ img: imgMany[at] }); continue; }
+						const t = piece.replace(/^\s*\/\s*|\s*\/\s*$/g, "").trim();
+						if (t) parts.push({ p: t });
+					}
+					continue;
+				}
 				if (imgInline && String(b).includes("\u{E000}")) {
 					const [pre, post] = String(b).split(/\s*(?:\/\s*)?\u{E000}(?:\s*\/)?\s*/u);
 					if (pre && pre.trim()) parts.push({ p: pre.trim() });
@@ -6036,8 +6126,9 @@ class InteractiveBuilder {
 				parts.push({ p: String(b) });
 			}
 			if (imgInline && !parts.some((x) => x.img)) return null;   // the picture's mark was lost (it went to the heading) → keep the placeholder
+			if (imgMany.length && parts.filter((x) => x.img).length !== imgMany.length) return null;   // a picture's mark was lost
 			if (!head || !parts.length) return null;
-			if (this.#accHasBracketTag(head) || head.includes("\u{E000}")) return null;   // never put a raw tag in a heading
+			if (this.#accHasBracketTag(head) || /[\u{E000}\u{E100}-\u{E1FF}]/u.test(head)) return null;   // never put a raw tag in a heading
 			panels.push({ head, parts });
 		}
 		return panels;
@@ -7235,7 +7326,7 @@ class InteractiveBuilder {
 				const complete = this.#sbMarkerRole(this.#sbBrackets(c.span, null), cfg).has("bubble");
 				parts.push({ role: "bubble", text: rest, tagText: this.#cellText(c.span), dangling: !complete });
 			} else if (roles.has("head")) {
-				if (rest) parts.push({ role: "head", text: rest });
+				if (rest) parts.push({ role: "head", text: rest, level: (/\bh([1-6])\b/i.exec(this.#cellText(c.span)) ?? [])[1] ? `h${/\bh([1-6])\b/i.exec(this.#cellText(c.span))[1]}` : undefined });
 			} else if (roles.has("text")) {
 				if (rest) parts.push({ role: "text", text: rest });
 			} else if (!roles.size) {
@@ -7453,6 +7544,31 @@ class InteractiveBuilder {
 			}
 			return out.length ? out : null;
 		}
+		// A TITLE ROW, THEN A TEXT ROW (rich.title_text_rows; env SBTITLEROWS_OFF): rows in pairs, plain titles (or a picture) above,
+		// each title's own tagged text («[hover] …») beneath it — one bubble per column of each pair, its title then its text
+		{
+			const tt = cfg.title_text_rows;
+			const envTt = (typeof process !== "undefined" && process.env) ? process.env : {};
+			if (tt && tt.enabled !== false && !envTt[tt.env ?? "SBTITLEROWS_OFF"] && !totalBub && cellParts.length % 2 === 0 && cellParts.length / 2 >= (tt.min_pairs ?? 2)) {
+				const tagRe = new RegExp(tt.text_row_tag_pattern ?? "^\\[?\\s*hover\\s*\\]?$", "i");
+				const txt = (p) => (p ?? []).filter((x) => x.role === "text").map((x) => x.text).join(" ").trim();
+				let ok = true;
+				const out = [];
+				for (let i = 0; ok && i < cellParts.length; i += 2) {
+					for (let c = 0; c < cols; c++) {
+						const top = cellParts[i][c] ?? [], low = cellParts[i + 1][c] ?? [];
+						if (top.some((x) => x.role !== "text" && x.role !== "image")) { ok = false; break; }
+						if (low.length && !(low[0].role === "note" && tagRe.test(String(low[0].text ?? "").trim()) && low.slice(1).every((x) => x.role === "text"))) { ok = false; break; }
+						const imgs = top.filter((x) => x.role === "image");
+						const title = txt(top), words = txt(low);
+						if (imgs.length) { if (title || words) { ok = false; break; } out.push(imgs); continue; }
+						if (!!title !== !!words) { ok = false; break; }
+						if (title) out.push([{ role: "bubble", text: title, tagText: "" }, { role: "text", text: words }]);
+					}
+				}
+				if (ok && out.filter((g) => g[0]?.role === "bubble").length >= 2) return out;
+			}
+		}
 		// GROUP by the axis that yields at most ONE bubble per group: rows, then
 		// columns (the image-row-above-caption-row grid), else cell by cell.
 		const byRow = cellParts.map((r) => r.flat());
@@ -7638,7 +7754,7 @@ class InteractiveBuilder {
 					bubbles.push(b);
 					continue;
 				}
-				const line = { head: p.role === "head", text: p.text };
+				const line = { head: p.role === "head", text: p.text, level: p.level };
 				if (b) b.lines.push(line); else pending.push(line);
 			}
 			// trailing text with no bubble in this group joins the last bubble made
@@ -7654,6 +7770,23 @@ class InteractiveBuilder {
 			}
 		}
 
+		// A SMALLER HEADING UNDER A BUBBLE'S HEADING IS ITS QUOTED LINE (rich.sub_heading_line; env SBSUBHEADPLAIN_OFF): plain,
+		// and the plain line after it in italics (ENGI202's whakataukī and its translation)
+		{
+			const sh = cfg.sub_heading_line;
+			if (sh && sh.enabled !== false && !env[sh.env ?? "SBSUBHEADPLAIN_OFF"]) {
+				const lv = new Set((sh.levels ?? []).map((x) => String(x).toLowerCase())), up = new Set((sh.under ?? []).map((x) => String(x).toLowerCase()));
+				for (const b of bubbles) {
+					for (let i = 1; i < b.lines.length; i++) {
+						const l = b.lines[i], prev = b.lines[i - 1];
+						if (!l.head || !lv.has(String(l.level ?? "").toLowerCase()) || !prev.head || !up.has(String(prev.level ?? "").toLowerCase())) continue;
+						l.head = false;
+						const nx = b.lines[i + 1];
+						if (nx && !nx.head && String(nx.text ?? "").trim() && !/^\s*\*/.test(nx.text)) nx.text = `*${String(nx.text).trim()}*`;
+					}
+				}
+			}
+		}
 		// (3) An invocation with nothing to say contributes nothing — drop it rather
 		// than bailing the whole widget (BLLR201's "[Insert bookworm on right hand
 		// side of page with speech bubble + audiovisual item 5]" opener sits beside
@@ -13097,6 +13230,11 @@ class InteractiveBuilder {
 			const slides = this.#carouselImageSlides({ bundle, tpl, renderInline, run });
 			if (slides !== null) return slides;
 		}
+		// a slideshow of bare numbered pictures (carousel.bare_image_slides; env CARBAREIMG_OFF)
+		if (!hasVideo && tables.length === 0) {
+			const bare = this.#carouselBareImages({ bundle, tpl, run });
+			if (bare !== null) return bare;
+		}
 		// VIDEO form (member-based). A captured table here = a mixed/odd shape → the
 		// video walk will reject the non-URL table member and fall back.
 		const vid = this.#carouselVideo({ bundle, tpl, run });
@@ -13512,7 +13650,7 @@ class InteractiveBuilder {
 				if (!t) continue;
 				flush();
 				if (!cur || cur.parts.length) open();
-				cur.parts.push({ h: t });
+				cur.parts.push({ h: t, lvl: (/^h(\d)$/.exec(tag) ?? [])[1] });
 				continue;
 			}
 			// a VIDEO (or an [embed] carrying one) — the shared YouTube embed. A
@@ -13711,7 +13849,13 @@ class InteractiveBuilder {
 				if (crops.get(part) === null) continue;
 				if (part.h) {
 					if (capOpen) { chunks.push(cfg.caption_close); capOpen = false; }
-					chunks.push(Utils.FillTemplate(cfg.heading, { text: inline(part.h) }));
+					// the writer's own heading level on a slide where the published slides keep it (writer_heading_levels;
+					// env CARWRITERHEAD_OFF): «[H5] Data ingestion» (OSAI501) is published as h5
+					const whl = cfg.writer_heading_levels;
+					const keep = part.lvl && whl && whl.enabled !== false && (whl.levels ?? []).includes(part.lvl)
+						&& !(typeof process !== "undefined" && process.env && process.env[whl.env ?? "CARWRITERHEAD_OFF"]);
+					chunks.push(keep ? Utils.FillTemplate(whl.heading ?? "<h{n}>{text}</h{n}>", { n: part.lvl, text: inline(part.h) })
+						: Utils.FillTemplate(cfg.heading, { text: inline(part.h) }));
 				} else if (part.img) {
 					if (capOpen) { chunks.push(cfg.caption_close); capOpen = false; }
 					chunks.push(this.#assetImage(part.img, tpl, run));
@@ -14069,6 +14213,26 @@ class InteractiveBuilder {
 		// "[video] Autistic special interests (dev team start at 0:04)"), and it
 		// surfaces as the standard red Writers Note after the widget.
 		raw = this.#carStripInstructionSpans(raw, cfg, (t) => this.#carNoteAssetRequest(bundle, null, t, mv));
+		// A LINE THAT POINTS TO A MEDIA ITEM'S SOURCE IS THE WRITER'S NOTE: a line of the cell opened by «[media item #N]» that carries no
+		// picture or video address («[media item #3] road-safe-activity-book [link to a document] page 10 – DEV: use this image …»,
+		// HPFUN903) tells the developer where the picture comes from; it goes to the note channel, not the caption
+		// (table_slides.media_pointer_note; env CARMEDIAPTR_OFF)
+		const mpn = cfg.media_pointer_note;
+		if (mpn && mpn.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[mpn.env ?? "CARMEDIAPTR_OFF"])) {
+			const sepRe = new RegExp(cfg.segment_separator ?? "\\s+/\\s+");
+			const openRe = new RegExp(mpn.open_pattern, "i"), keepRe = new RegExp(mpn.keep_url_pattern, "i");
+			const segs = raw.split(sepRe);
+			const plainOf = (t) => String(t).replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").trim();
+			const kept = segs.filter((g) => {
+				const p = plainOf(g);
+				if (!openRe.test(p)) return true;
+				const urls = p.match(/https?:\/\/[^\s\]"<>]+/g) ?? [];
+				if (urls.some((u) => keepRe.test(u))) return true;
+				this.#carNoteAssetRequest(bundle, null, g, mv);
+				return false;
+			});
+			if (kept.length !== segs.length) raw = kept.join(" / ");
+		}
 		// A RED LABEL THAT OPENS THE CELL BEFORE BLACK TEXT («Title (slide 1)» + the title) is the writer's label whatever its
 		// words — its position is the cue: lifted to the note channel, the black remainder read as the cell
 		// (carousel.caption_red_lead; env CARREDLEAD_OFF)
@@ -14505,6 +14669,54 @@ class InteractiveBuilder {
 	 * @param {object} [args.run] - conversion run context (drives Mode P/D image rendering)
 	 * @returns {string|null} the built carousel HTML, or null to try the video-carousel form next
 	 */
+	/**
+	 * A SLIDESHOW OF BARE PICTURES. MXEX105 lesson 5 types «[slideshow]», then «[image 1]» … «[image 6]», each with its iStock
+	 * link and nothing else, then the lesson goes on («You will be using the same position and direction words…»). The
+	 * published slideshow is one `item image` a picture, no captions, and the lines after the last picture are page text. The
+	 * pictures are read up to the first member that is not one; what follows is left to the members rule, which places it
+	 * after the slideshow. Needs two pictures or more, each with a derivable iStock id, and nothing but the opener before them.
+	 * Data carousel.bare_image_slides; env CARBAREIMG_OFF.
+	 */
+	static #carouselBareImages({ bundle, tpl, run }) {
+		const cfg = tpl?.bare_image_slides;
+		if (!cfg || cfg.enabled === false) return null;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "CARBAREIMG_OFF"]) return null;
+		if (!tpl.filename_istock || !tpl.open || !tpl.close) return null;
+		const items = [];
+		const all = bundle?.memberItems ?? [];
+		let last = -1;
+		for (let k = 0; k < all.length; k++) {
+			const m = all[k];
+			const tag = m && m.type === "tag" ? m.parse?.primary?.tag : null;
+			const text = m && m.type === "tag" ? (m.blackAfter ?? "") : (m?.text ?? "");
+			if (tag === "carousel" && items.length) break;
+			// a picture linked on the opener's own line is the first slide (GEWHA: «[slideshow]» with its first iStock link)
+			const openerPic = tag === "carousel" && /gm-?\d{6,10}|\/id\/\d{4,10}/.test(`${(m.block?.links ?? []).map((l) => l?.target ?? "").join(" ")} ${m.text ?? ""} ${text}`);
+			if (tag === "carousel" && !openerPic) continue;
+			if (tag === "image" || openerPic) {
+				const url = m?.block?.links?.[0]?.target ?? (String(`${m.text ?? ""} ${text}`).match(/https?:\/\/[^\s\]"<>]+/)?.[0] ?? "");
+				const id = (url.match(/gm-?(\d{6,10})/) || url.match(/\/id\/(\d{4,10})/) || [])[1];
+				if (!id) { if (items.length >= (cfg.min_slides ?? 2)) break; return null; }
+				items.push(Utils.FillTemplate(cfg.item, { image: this.#assetImage(Utils.FillTemplate(tpl.filename_istock, { id }), tpl, run) }));
+				last = k;
+				continue;
+			}
+			if (!items.length) { if (m?.type === "black" && !String(text).trim()) continue; return null; }
+			break;
+		}
+		if (items.length < (cfg.min_slides ?? 2)) return null;
+		// a picture with an iStock link further on means captioned slides (TWHA906), not a bare slideshow
+		const picRe = /gm-?\d{6,10}|\/id\/\d{4,10}/;
+		for (let k = last + 1; k < all.length; k++) {
+			const m = all[k];
+			if (m && picRe.test(`${(m.block?.links ?? []).map((l) => l?.target ?? "").join(" ")} ${m.text ?? ""} ${m.blackAfter ?? ""}`)) return null;
+		}
+		// the members after the last picture are the page's: the members rule places them after the slideshow, however
+		// the other carousel forms read them while trying their own shapes
+		bundle._readEnd = last;
+		return [tpl.open, ...items, tpl.close].join("\n");
+	}
+
 	static #carouselImageSlides({ bundle, tpl, renderInline, run }) {
 		if (tpl.image_slides_enabled === false) return null;
 		if (typeof process !== "undefined" && process.env && process.env.CARIMG_OFF) return null;
@@ -14538,8 +14750,9 @@ class InteractiveBuilder {
 				if (this.#hasRedText(text)) return null;
 				const h = this.#cellText(text).trim();
 				if (!h) continue;
-				if (cur && (!cur.heading || cur.markerTitle) && !cur.image && !cur.body.length) { cur.heading = h; cur.markerTitle = false; continue; }   // title for the [Slide N] just opened
-				cur = { heading: h, image: null, body: [] };                    // heading-opened slide (no [slide n] markers)
+				const lvl = (/^h(\d)$/.exec(tag) ?? [])[1];
+				if (cur && (!cur.heading || cur.markerTitle) && !cur.image && !cur.body.length) { cur.heading = h; cur.lvl = lvl; cur.markerTitle = false; continue; }   // title for the [Slide N] just opened
+				cur = { heading: h, lvl, image: null, body: [] };               // heading-opened slide (no [slide n] markers)
 				slides.push(cur);
 				continue;
 			}
@@ -14605,9 +14818,16 @@ class InteractiveBuilder {
 				items.push(Utils.FillTemplate(tpl.item_image_caption, { image: s.image, caption }));
 				continue;
 			}
-			items.push(Utils.FillTemplate(tpl.item_image_heading, {
+			let item = Utils.FillTemplate(tpl.item_image_heading, {
 				heading: inline(s.heading), image: s.image, caption,
-			}));
+			});
+			// the writer's own heading level where the published slides keep it (rich_slides.writer_heading_levels; env CARWRITERHEAD_OFF)
+			const whl = tpl.rich_slides?.writer_heading_levels;
+			if (s.lvl && whl && whl.enabled !== false && (whl.levels ?? []).includes(s.lvl)
+				&& !(typeof process !== "undefined" && process.env && process.env[whl.env ?? "CARWRITERHEAD_OFF"])) {
+				item = item.replace(/<h4>([\s\S]*?)<\/h4>/, `<h${s.lvl}>$1</h${s.lvl}>`);
+			}
+			items.push(item);
 		}
 		return [tpl.open, ...items, tpl.close].join("\n");
 	}
@@ -20514,6 +20734,12 @@ class InteractiveBuilder {
 				: tfNamed ? [named.find((n) => tWords.has(n.toLowerCase())), named.find((n) => fWords.has(n.toLowerCase()))]
 				: [tf.default_true ?? "True", tf.default_false ?? "False"];
 		}
+		// a true/false quiz is headed «T» and «F», as 42 of the 50 published pool modules head it (short_labels;
+		// env RADQTFSHORT_OFF); named choices («Literal / Figurative») keep the writer's words
+		const sl = tf.short_labels;
+		if (sl && sl.enabled !== false && labels && labels.length === 2
+			&& tWords.has(String(labels[0]).toLowerCase()) && fWords.has(String(labels[1]).toLowerCase())
+			&& !(typeof process !== "undefined" && process.env && process.env[sl.env ?? "RADQTFSHORT_OFF"])) labels = [sl.true_label ?? "T", sl.false_label ?? "F"];
 		if (items.length < (tf.min_rows ?? 2) || items.length > (tf.max_rows ?? 20)) return null;
 		const parts = [
 			tpl.open,
@@ -20612,7 +20838,9 @@ class InteractiveBuilder {
 		const set = new Set(items.map((x) => x.w));
 		const yn = [...set].every((w) => w === "yes" || w === "no"), tfs = [...set].every((w) => w === "true" || w === "false");
 		if (!yn && !tfs) return null;
-		const labels = yn ? ["Yes", "No"] : [tf.default_true ?? "True", tf.default_false ?? "False"];
+		const _sl = tf.short_labels;
+		const _slOn = !!_sl && _sl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_sl.env ?? "RADQTFSHORT_OFF"]);
+		const labels = yn ? ["Yes", "No"] : _slOn ? [_sl.true_label ?? "T", _sl.false_label ?? "F"] : [tf.default_true ?? "True", tf.default_false ?? "False"];
 		const parts = [
 			...leads.map((t) => `<p>${inline(t)}</p>`),
 			tpl.open,
@@ -20878,8 +21106,20 @@ class InteractiveBuilder {
 		const paras = (c) => {
 			const reds = redOf(c);
 			if (reds.some((t) => !cellAnnRe.test(t))) return null;
-			return String(c ?? "").replace(RED, " ").replace(/✅/g, "")
+			const ps = String(c ?? "").replace(RED, " ").replace(/✅/g, "")
 				.split(/\s+\/(?:\s+\/)*\s+|\s+\/\s*$/).map((p) => p.replace(/^\s*[•●▪◦]\s*/, "").replace(/\s+/g, " ").trim()).filter(Boolean);
+			// a short label ending in a colon is on the line of its message («Text message:» / «That’s a dumb idea.», OSBY501)
+			// (label_joins; env REOLABELJOIN_OFF)
+			const lj = tf.label_joins;
+			if (lj && lj.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[lj.env ?? "REOLABELJOIN_OFF"])) {
+				for (let k = 0; k < ps.length - 1; k++) {
+					const w = ps[k].replace(/[*_]/g, "").trim();
+					if (/:$/.test(w) && w.split(/\s+/).length <= (lj.max_words ?? 4) && !/:$/.test(ps[k + 1].replace(/[*_]/g, "").trim())) {
+						ps.splice(k, 2, `${ps[k]} ${ps[k + 1]}`);
+					}
+				}
+			}
+			return ps;
 		};
 		const cols = [];
 		for (let j = 0; j < width; j++) {

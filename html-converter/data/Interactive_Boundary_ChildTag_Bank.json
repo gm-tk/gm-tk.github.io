@@ -273,6 +273,15 @@
 			"_opener_tags_note": "Tags the activity-ownership LOOK-BACK (InteractiveScanner) crosses when walking from a widget back to its owning [Activity N]: the activity's own lead content (title/heading/body/button/image/list) sits between the [Activity] tag and the widget and must not stop the walk. 'list' is included because of cases like OSAI501-02's Activity 2A, which puts an [unsorted list] (the 'Benefit/Risk/Managing the risk' instructions) before its reorder; without 'list' the look-back would stop at the list, the reorder would not be owned by 2A, and the activity would render as an EMPTY box with its title/list spilled outside. A list in an activity lead is activity content, so crossing it is correct (same basis as [body] being an opener)."
 		},
 		"member_rule": {
+			"panel_box": {
+				"_doc": "A COLOURED BOX TYPED INSIDE A PANEL IS PANEL CONTENT. While a box opened inside the widget's capture («[purple coloured box]», read there as a shape sub-tag) is open, its closer «[end coloured box]» (read there as end shape n) is a member, not the end of the widget (ENGJ302 lesson 4).",
+				"enabled": true,
+				"env": "ACCPANELBOX_OFF",
+				"hosts": ["accordion"],
+				"open_tag": "shape n",
+				"close_tag": "end shape n",
+				"open_match": "^\\s*\\[\\s*(?:in\\s+a\\s+)?(?:[a-z]+\\s+){0,2}colou?red\\s+box\\s*\\]"
+			},
 			"face_header_table": {
 				"_doc": "A TABLE HEADED WITH A CARD'S TWO SIDES IS A SET OF FLIP CARDS. ENGJ302 lesson 4 writes «Click on the card to flip it and check if you are correct» above a two-column table headed «Question on one side of card ║ Flipped answer», one card a row and no flip-card tag; MXEX105 lesson 1 heads its table «Front card ║ Back card once flipped». The published pages build flip cards, the question on the front and the answer on the back; PageForge showed the table, answers beside the questions. A table of exactly two columns, at least min_rows card rows, whose first row is short black words naming the front in its first cell (front_pattern) and the back in its second (back_pattern), is captured as flip cards (as_type); its header row is marked as the writer's column labels (shown red), which the card builder drops. Env FLIPHEADTABLE_OFF.",
 				"enabled": true,
@@ -800,6 +809,14 @@
 				"env": "SELBOXFORMS_OFF",
 				"tags": ["button"],
 				"list_line_pattern": "^\\s*[•●▪‣◦☐❑□]\\s*\\S"
+			},
+			"quiz_box_opener_ends": {
+				"_doc": "A BOX THE WRITER OPENS AFTER A QUIZ IS THE PAGE'S, NEVER THE QUIZ'S. GEFUN01 page 0 types a drop-down quiz (five lines «Wohnen | du | ihr | [correct] Sie | hier?») and then «[Alert side box with Pretzel image …] Which you to use? Here is a quick recap.» with its list; the quiz's capture ran on through the box, so the box was lost to the hand-off copy. A quiz that already holds lines of its own ends before a box opener (the tag that opens the line is a box, as Tag_Lexicon reads it). Env QUIZBOXEND_OFF.",
+				"enabled": true,
+				"env": "ALERTWITHIMG_OFF",
+				"types": ["dropDown", "radioQuiz", "multiChoiceQuiz", "typing"],
+				"tags": ["alert", "important"],
+				"min_members": 2
 			},
 			"widget_table_terminates": {
 				"persona_headers": {

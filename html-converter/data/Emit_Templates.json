@@ -2247,6 +2247,11 @@
 				"_doc": "r1524 (LNK-02B): A BUTTON THAT LINKS TO A PICTURE LIBRARY. The writer links a picture's stock page from words that PageForge builds as a button — «__season cycle__ [LINK: <iStock page>]» under an image request (XMES202 lesson 2), «[button] Yes [Modal] Congratulations! … [image] <iStock page>» (ENGI401, five lessons) — so the button's address is the stock page; the published pages show the picture and never such a button. The button's words stay as a line of text and the address becomes the same red developer note (any_words' hosts). Env STOCKBTNLINK_OFF.",
 				"enabled": true,
 				"env": "STOCKBTNLINK_OFF",
+				"leave_picture_buttons": {
+					"_doc": "A BUTTON THE PICTURE STEP WILL TURN INTO THE PICTURE IS LEFT TO IT. A website button whose address is a stock page carrying the picture's number («[image] <iStock page>» built as «Go to website», or the writer's own «Go to journal» button holding the picture's address) is turned into that picture later on the page (image.stock_button), as the published pages show it. This rule ran first and turned such a button into a line of words and a red note, so the picture was lost. It now acts only on a button the picture step would leave as it is. Env STOCKBTNPIC_OFF.",
+					"enabled": true,
+					"env": "STOCKBTNPIC_OFF"
+				},
 				"template": "<p>{words}</p>"
 			},
 			"menu_links": {
@@ -2940,6 +2945,12 @@
 						"env": "HILITEENDCLOSE_OFF",
 						"pattern": "^\\[\\s*(?:/\\s*highlight(?:ing|er)?|end\\s+(?:text\\s+)?highlight(?:ing|er)?)\\s*\\]?$",
 						"_doc": "THE «[end highlighting]» CLOSER. The opener / closer pair above reads a closer spelled with its stop word AFTER the request («[word highlight stop]»); the writer's other spelling puts the end word first — «[word highlighting] ***bright****,* ***blue*** [end highlighting]*glass bird …*» (WJFUN116), «[end highlight]», «[/highlight]» — and the opener, finding no closer it knew, marked its first emphasised run alone («bright»; the italic comma after it then broke the markup) while the closer only rejoined. A highlighter opener whose paragraph holds such a closer before any other opener now waits for it, and the closer marks every word between. OFF = the opener marks its first run."
+					},
+					"line_opener": {
+						"_doc": "THE REQUEST THAT OPENS ITS LINE. «• [Word highlighter] **First**, wash your hands.» (ENWJ107): the request stands first in its paragraph with the marked word straight after it. The in-sentence join needs words before the request, so the request stayed a tag, the line lost its bullet and the word its highlight. The paragraph is now the writer's line with that word in the family's span, so a bulleted line stays a list item.",
+						"enabled": true,
+						"env": "HILITELINEOPEN_OFF",
+						"bullet_pattern": "^\\s*[•·▪◦●]\\s*$"
 					},
 					"standalone": {
 						"_doc": "THE HIGHLIGHTER TAG ON ITS OWN LINE OVER THE WRITER'S HIGHLIGHTED SENTENCES. The writer types the request alone above the lines it covers — «[word highlighter]» over «Stars ✅winked brightly in the night sky.» / «Mountains ✅stood proudly, ✅watching …» — and highlights the answers in Word. Read as an in-sentence request with no sentence around it, the tag left nothing behind: no widget, no hand-off box, the highlights gone. A highlighter request (highlighter_pattern, a closer excepted) that is alone in its paragraph marks the writer's highlighted words (the extractor's highlight marks, any highlight colour) in each plain paragraph that follows, up to max_lines, stopping at the first item that is not a plain paragraph (a tag, a table, a list item): each marked word takes the family's span (forms — the KB's interactive highlightBtn inside div.wordHighlighter, or the WJFUN static span), the colour by highlight colour in order of first use (the form's colour_cycle; a colour the tag names wins). A word the paragraph's text does not hold as written is left alone, never guessed; paragraphs with no highlighted word are left as they are.",
@@ -6342,6 +6353,11 @@
 			],
 			"open": "<div class=\"hintSlider\" hintCssFile=\"standard\">",
 			"row": "<div class=\"hintRow\"><div class=\"infoContainer\"><div class=\"frontInfo\"><p>{front}</p></div><div class=\"backInfo\"><p>{back}</p></div></div></div>",
+			"split_at_opener": {
+				"_doc": "ONE SLIDER A [hint slider] TAG. A second «[hint slider]» typed after a slider has rows (MXEX105 lesson 5: «[hint slider]» Where is the robot? / The robot is next to the tree., «[hint slider]» Where is the treasure? / …) was absorbed into the first slider and its rows added to it. Each unnumbered tag now opens a slider of its own, as published; a single tag over several rows, and numbered tags («[Hintslider 1]» … «[Hintslider 5]», PWY1004 — the rows of one slider), are one slider, as before.",
+				"enabled": true,
+				"env": "HSLSPLITTAG_OFF"
+			},
 			"picture_rows": {
 				"_doc": "A HINT SLIDER WHOSE EVERY ROW CARRIES A PICTURE. «[Hint Slider]» then, for each row, «[Front] How many strawberries can you see?», a picture line «[image] Fresh Strawberries … [LINK: istockphoto …]», «[Back] There are 3 strawberries.» (MXDI104). The published page shows each picture with its own one-row slider under it, so each row builds as the picture (image_mode_P / image_mode_D, the iStock file from filename_istock) and then a slider of that row alone. Every row must carry exactly one iStock picture; a picture before the first [Front], a second picture in a row, or a row without one keeps the hand-off box.",
 				"enabled": true,
@@ -6365,14 +6381,26 @@
 				"enabled": true,
 				"env": "ACCLEADSUB_OFF",
 				"level": "h5",
-				"max_words": 6
+				"max_words": 6,
+				"not_label_line": {
+					"_doc": "A LABEL LINE IS NOT A SUB-HEADING: «Used for: kids, close friends», a label, a colon and its value opening a panel (CHFUN01, three panels), is published as a plain line with the panel's other label lines. Env ACCLEADLABEL_OFF.",
+					"enabled": true,
+					"env": "ACCLEADLABEL_OFF",
+					"pattern": "^[^:]{1,30}:\\s+\\S"
+				}
 			},
 			"panel_heading": {
 				"_doc": "A large heading the writer tagged inside a panel fits the panel: «[H2] Moving regularly to keep whānau safe and healthy» inside a panel (XDLS904 lesson 1) is published as <h4>, under the panel's own <h4> title (level 4 in three modules, 34 lines; level 3 in one). Env ACCPANELHEAD_OFF.",
 				"enabled": true,
 				"env": "ACCPANELHEAD_OFF",
 				"from_levels": ["h1", "h2", "h3"],
-				"to_level": "h4"
+				"to_level": "h4",
+				"keep_writer_level": {
+					"_doc": "A HEADING THE WRITER TAGGED AT THE PANEL HEADING LEVEL STAYS: a writer «[H3]» inside a panel (HPRE301, nine pages: «[H3] Difference is normal», «[H3] Words have impact») is published as <h3>; only the larger levels the writer used are brought down to the panel level. Env ACCPANELH3_OFF.",
+					"enabled": true,
+					"env": "ACCPANELH3_OFF",
+					"levels": ["h3"]
+				}
 			},
 			"panel_bullet_list": {
 				"enabled": true,
@@ -6418,7 +6446,12 @@
 				"table_cell_image_inline": {
 					"_doc": "A PICTURE AMONG A TABLE-FORM PANEL'S LINES. «Clickbait | Sensationalised content … / Example: / You won't believe … / [image] https://www.istockphoto.com/… / Reality: The article is just about them …»: the cell's lines before the picture, the picture, and the lines after it all stand in the panel, in the writer's order, as on the published page. Without it a cell holding a picture address is read as a picture cell and every other line in it is lost. The cell is split on the cell-lines separator; exactly one of its lines carries the picture.",
 					"enabled": true,
-					"env": "ACCCELLIMG_OFF"
+					"env": "ACCCELLIMG_OFF",
+					"many": {
+						"_doc": "SEVERAL PICTURES AMONG A TABLE-FORM PANEL'S LINES. A content cell holding two pictures and the lines around them («[image 1] … / [image 2] … / CS: put two images side by side … / Does the object look like …», SSCI104) kept only its first picture and lost the rest of the cell, so the panel's title cell was cut at its colon to make a body. Each picture now keeps its place among the cell's lines, and a line wholly in red is the writer's instruction, shown as a red note after the accordion.",
+						"enabled": true,
+						"env": "ACCCELLIMGS_OFF"
+					}
 				},
 				"bullet_bold_lead": {
 					"enabled": true,
@@ -6523,6 +6556,16 @@
 				"pattern": "(?=[\\s\\S]*\\bimages?\\b)(?=[\\s\\S]*\\b(?:side by side|next to each other|beside each other)\\b)"
 			},
 			"rich_panels": {
+				"panel_box": {
+					"_doc": "A COLOURED BOX TYPED INSIDE A PANEL. ENGJ302 lesson 4 types, inside «[Accordion 1] Look at the title», «[purple coloured box]», a [body] line and «[end coloured box]», then the panel's next line. The published panel holds the line in an alert box and goes on after it; the box closer used to end the whole accordion, leaving the rest of the panel outside it. The lines between the two tags are the panel's box; a box left open closes at the panel's end.",
+					"enabled": true,
+					"env": "ACCPANELBOX_OFF",
+					"open_tag": "shape n",
+					"close_tag": "end shape n",
+					"open_match": "^\\s*\\[\\s*(?:in\\s+a\\s+)?(?:[a-z]+\\s+){0,2}colou?red\\s+box\\s*\\]",
+					"open": "<div class=\"alert\">\n<div class=\"row\">\n<div class=\"col-12\">",
+					"close": "</div>\n</div>\n</div>"
+				},
 				"enabled": true,
 				"head_from_first_line": {
 					"enabled": true,
@@ -6645,6 +6688,26 @@
 					"env": "SBFRONTBACK_OFF",
 					"row_label_pattern": "^(front|back)$",
 					"min_rows": 2
+				},
+				"sub_heading_line": {
+					"_doc": "A SMALLER HEADING UNDER A BUBBLE'S HEADING IS ITS QUOTED LINE: ENGI202 lesson 2's thought bubble types «[H4] Kaitiakitanga | Guardianship», then «[H5] Whatungarongaro te tangata, toitū te whenua.» and «[Body] As people disappear from sight, the land remains»; the published bubble keeps the H4 value bold, sets the H5 whakataukī as a plain line and its translation after it in italics, where PageForge made the H5 a second bold line. Only a line tagged at one of levels directly after a heading line at one of under; the plain line after it is set in italics.",
+					"enabled": true,
+					"env": "SBSUBHEADPLAIN_OFF",
+					"levels": [
+						"h5",
+						"h6"
+					],
+					"under": [
+						"h3",
+						"h4"
+					]
+				},
+				"title_text_rows": {
+					"_doc": "A BUBBLE GRID TYPED AS A TITLE ROW, THEN A TEXT ROW: «Step 1 Need or problem» | the picture | «Step 2 Ideas», and under each title its own «[hover]» text (SSCI104 lesson 4, four bubbles round a picture) is one bubble per column of each pair of rows, its title and then its text, as the published page builds them; it was read row by row into one bubble of eight lines. Only when no cell is tagged as a bubble, the rows come in pairs, every title row holds plain lines, a picture or nothing, every text row's cell opens with a tag matching text_row_tag_pattern (or is empty), and each title has its text under it. Env SBTITLEROWS_OFF.",
+					"enabled": true,
+					"env": "SBTITLEROWS_OFF",
+					"text_row_tag_pattern": "^\\[?\\s*hover\\s*\\]?$",
+					"min_pairs": 2
 				},
 				"soft_break_paragraphs": {
 					"enabled": true,
@@ -7450,10 +7513,17 @@
 			"close": "</div>"
 		},
 		"carousel": {
-			"slide_label_row": {
-				"_doc": "The writer's slide numbers are not a slide: OSOH401 heads its carousel table's columns with a red «Slide 1 ║ Slide 2» row, which was built as a slide of its own reading «Slide 1 / Slide 2»; the developer's carousel starts with the first real slide. A slide holding nothing but «Slide N» lines is dropped. Env CARSLIDELABEL_OFF.",
+			"bare_image_slides": {
+				"_doc": "A SLIDESHOW OF BARE PICTURES. «[slideshow]» then «[image 1]» … «[image 6]», each with its iStock link and nothing else (MXEX105 lesson 5): the published slideshow is one item image a picture, no captions, and the lines the writer types after the last picture are page text after it. The slideshow used to take those lines in and go whole to the hand-off page.",
 				"enabled": true,
-				"env": "CARSLIDELABEL_OFF"
+				"env": "CARBAREIMG_OFF",
+				"min_slides": 2,
+				"item": "<div class=\"item image\">\n{image}\n</div>"
+			},
+			"slide_label_row": {
+				"_doc": "The writer's slide numbers are not a slide: OSOH401 heads its carousel table's columns with a red «Slide 1 ║ Slide 2» row, which was built as a slide of its own reading «Slide 1 / Slide 2»; the developer's carousel starts with the first real slide. A slide holding nothing but «Slide N» lines is dropped. Env CARSLIDEROW_OFF (its own name: CARSLIDELABEL_OFF belongs to rich_slides.slide_label).",
+				"enabled": true,
+				"env": "CARSLIDEROW_OFF"
 			},
 			"sentence_heading_plain": {
 				"_doc": "A sentence is not a slide heading: FRNO902 lesson 6's slide caption «Emma has **very** long hair.» was built as an <h4>; the published slide keeps it a paragraph. A slide heading of min_words or more words ending in a full stop or «!» becomes a paragraph. Env CARSENTP_OFF.",
@@ -7497,6 +7567,13 @@
 				"_doc": "A RED LABEL THAT OPENS A SLIDE'S CAPTION CELL IS THE WRITER'S NOTE. The image + caption row allowed the caption cell one red span (its own marker) and unmarked it, so 'Title (slide 1)' + the title shipped as the caption 'Title (slide 1) Metadata' (measured corpus-wide: 22 carousel captions open with a red label the human pages never show). A caption cell — in the table-slides form (where red text is otherwise the slide's own words and only a cue-worded span is lifted) and in the image + caption row — that opens with a red run of at least min_words words and no bracket, followed by black text, keeps the black remainder as the caption; the red lead goes to the carousel's note channel (the table-slides form) or the run notes (the image + caption row). Env CARREDLEAD_OFF restores the old caption."
 			},
 			"table_slides": {
+				"media_pointer_note": {
+					"_doc": "A LINE THAT POINTS TO A MEDIA ITEM'S SOURCE IS THE WRITER'S NOTE. HPFUN903's road-safety slides each hold a line «[media item #3] road-safe-activity-book (a link to a document) page 10 – DEV: use this image …»: where the picture comes from, for the developer. A line of a slide cell opened by open_pattern whose addresses include none matching keep_url_pattern (a picture or video) goes to the red Writers Note after the widget instead of the slide's caption.",
+					"enabled": true,
+					"env": "CARMEDIAPTR_OFF",
+					"open_pattern": "^\\[\\s*media\\s+item\\b",
+					"keep_url_pattern": "youtu\\.?be|youtube\\.com|vimeo|istockphoto|\\.(?:png|jpe?g|gif|webp|mp4|mp3)(?:[?#]|$)"
+				},
 				"column_slides": {
 					"_doc": "SLIDES TYPED SIDE BY SIDE, ONE A COLUMN. «Slide1 ║ Slide 2 ║ … ║ Slide 6» over rows of titles, pictures and texts: each column is a slide, but the table was read one row a slide, so all six titles landed on one slide and all six pictures on the next. When every cell of the table's first row is a slide number (row_label.pattern) and there are at least min_columns of them, the first row is dropped and each column below it is one slide, its cells top to bottom.",
 					"enabled": true,
@@ -7701,6 +7778,13 @@
 					"_note": "r1524 (MED-02-1): the writer types «[Title] Citizen Science» and «[Web link] https://…» on each slide of a slideshow (CEDR203 lesson 0, activity 5B). [Title] reads as the page title bar, which the slide walk did not know, so the whole slideshow fell back to the hand-off box: inside a slideshow it heads its slide, as an [H4] does. A [Web link] line that is only its address is the slide's link (prose, a real link), never a picture named after the website. Env CARTITLELINK_OFF."
 				},
 
+				"writer_heading_levels": {
+					"_doc": "THE WRITER'S [H5] ON A SLIDE IS KEPT. Counted over 152 slide headings found on both pages: a heading the writer tagged [H5] is published as h5 in MXDB303, OSAI501, OSAI401, OSSC501 and ENGC402 (27 headings) and as h4 in ENGJ301 and ENGJ302 (12). Other levels the writer types are changed by the developer more often than kept (CEDW501's [H3], GEO1004's [H3] are published h4), so only the levels listed are kept; every other slide heading stays at the slide's own level.",
+					"enabled": true,
+					"env": "CARWRITERHEAD_OFF",
+					"levels": ["5"],
+					"heading": "<h{n}>{text}</h{n}>"
+				},
 				"enabled": true,
 				"item": "<div class=\"item\">\n{parts}\n</div>",
 				"heading": "<h4>{text}</h4>",
@@ -8355,6 +8439,13 @@
 				"options_label_pattern": "^\\[?\\s*options?\\s*:\\s*(.+?)\\s*\\]?$",
 				"min_rows": 2,
 				"max_rows": 20,
+				"short_labels": {
+					"_doc": "A TRUE/FALSE QUIZ IS HEADED «T» AND «F». Across the pool the published true/false quizzes are headed «T» and «F» in 42 modules (BLLR204, SCES201, SMFUN01 …) and «True» and «False» in 8 (AGH1003, AGH1007, CBI1004 …), whether the writer typed the words or the letters. Named choices («Yes / No», «Open / Closed», «Literal / Figurative») keep their words.",
+					"enabled": true,
+					"env": "RADQTFSHORT_OFF",
+					"true_label": "T",
+					"false_label": "F"
+				},
 				"default_true": "True",
 				"default_false": "False",
 				"default_description": "Description"
@@ -8544,6 +8635,12 @@
 				"header_annotation_pattern": "^\\[\\s*(?:h\\d|title|heading|static(?:\\s+column)?|reorder(?:\\s+column)?)\\s*\\]$|^(?:cs\\s*[–—-]\\s*)?reorder\\s+column$",
 				"static_pattern": "^\\[\\s*static(?:\\s+column)?\\s*\\]$",
 				"cell_annotation_pattern": "^\\[[^\\]]*\\]$",
+				"label_joins": {
+					"_doc": "A LABEL AND ITS MESSAGE ON ONE LINE. OSBY501 lesson 3 types a put-in-order cell as «Text message:» and, on the next line, «That’s a dumb idea.»; the published item is one line, the label then its message. A line of at most max_words words ending in a colon joins the line after it (not another label).",
+					"enabled": true,
+					"env": "REOLABELJOIN_OFF",
+					"max_words": 4
+				},
 				"label_max_words": 4,
 				"min_rows": 2,
 				"max_columns": 4,
@@ -10217,6 +10314,18 @@
 						"li_heading": "<h4><span>Learning intentions</span></h4>",
 						"sc_heading": "<h4><span>How will I know if I’ve learned it?</span></h4>"
 					},
+					"GEWHA|combo": {
+						"_note": "KB 10 §5. The German Whakatau overview types its learning lists in the [Overview] region, the WALT lead on the alias line itself («[Overview] We are learning to:», block_capture.alias_lead), then «I can:» and its bullets; the published menu is the simplified one-column form with <h5> leads, the FRFUN simplified form. Env FUNBLOCK_OFF / FUNALIASLEAD_OFF.",
+						"block_capture": true,
+						"by_menu_type": {
+							"simplified": {
+								"cols": [
+									"col-md-8 col-12"
+								],
+								"lead_tag": "h5"
+							}
+						}
+					},
 					"FRFUN|combo": {
 						"_note": "KB 10 §5; §1d exception 1, a family dialect. The FRFUN Languages Fundamentals (FRFUN06 / 07 / 08) type `[Overview]` + `[Body] We are learning:` + bullets + `[Body] I can:` + bullets in three orders around their intro paragraphs and [Video]; the human routes ONLY that block to the module menu (the intro stays in the body). block_capture takes the block alone (fundamentals_overview_li.block_capture); the form follows the page's Menu_Scaffold_Registry type — simplified: FRFUN08's one col-md-8 column, the leads as <h5>; tabs: FRFUN06 / 07's pane form (two columns, h4>span labels, <h5> leads) in the tabs shell's first pane. The human's per-level (Novice | Emergent) wording is not in the Writers Template (class C). Env FUNBLOCK_OFF.",
 						"block_capture": true,
@@ -10245,7 +10354,12 @@
 				"_doc": "THE WALT / I-CAN BLOCK ALONE. The fundamentals capture routes the WHOLE [Overview] region (to the first structural tag) to the menu; for a registry row with block_capture: true the capture instead takes the WALT lead line (walt_match, lead_max_words) + the bullet lines right after it + the SC lead line that follows them (sc_match) + its bullets, anywhere on the overview page after the alias (an intro [Body] run or a [Video] before or after the block stays in the body), and consumes the alias (the human ships no Overview h3). A row's by_menu_type picks the form for the page's menu type: cols (1 → one column holding both leads; 2 → the LI | SC columns), lead_tag (the lead line as that heading, not a <p>), li_heading / sc_heading (optional generated labels), in_tabs (render inside the tabs shell's first pane). Env FUNBLOCK_OFF (the row declines).",
 				"enabled": true,
 				"env": "FUNBLOCK_OFF",
-				"bullet_pattern": "^\\s*[•▪◦●\\-–]\\s*\\S"
+				"bullet_pattern": "^\\s*[•▪◦●\\-–]\\s*\\S",
+				"alias_lead": {
+					"_doc": "THE LEAD ON THE ALIAS LINE. A writer may type the WALT lead on the [Overview] alias's own line («[Overview] We are learning to:») rather than on a line of its own; the alias is then the block's lead line, its text the menu's first lead, and the alias still renders nothing in the body. Only a block_capture registry row reaches it.",
+					"enabled": true,
+					"env": "FUNALIASLEAD_OFF"
+				}
 			},
 			"label_headings": {
 				"_doc": "THE LABELLED LI / SC LISTS. The fundamentals capture needs a WALT lead LINE and an SC lead LINE in the [Overview] region, and ends the region at the first structural tag; the EXPFUN family (EXPFUN02–05) types the two LABELS as headings — `[H2] Whāinga Ako | Learning Intentions` + `• We are learning …` bullets, `[H2] Paearu Angitu | How will I know if I’ve learned it?` + `• I can …` bullets — so without this the region would end at the first [H2], nothing would be captured and the overview menu would be blank. A heading of `tags` inside the region whose text matches `li_pattern` / `sc_pattern` is a region MEMBER and that side's LEAD; at compose time it switches the column and renders nothing itself (the registry's generated heading replaces it — the human's h4 label), and a column opened by a label heading keeps its lines verbatim (no lead-colon normalisation — its first line is a bullet, not a lead). The registry row still decides who fires (EXPFUN|combo). Env FUNLIHEAD_OFF.",
@@ -13579,6 +13693,12 @@
 				"enabled": true,
 				"env": "CALLOUTBODYRUN_OFF",
 				"_doc": "THE EMPTY BOX TAKES THE WRITER'S TAGGED LINES. The writer types the box tag alone and its content under a [body] tag after it («[Important – can you put a box around this “you will”?]» then «[Body] You will:» + bullets, ENG1004; «[alert/summary box]» then «[body] Ka pai, well done …», ENGS301): the strict box gathers only untagged text, so it ships EMPTY with the red flag and the lines follow it in the column. The box takes the column's following run of plain paragraphs and lists (notes travel with their line) up to the next heading or other block — or up to the writer's closer (writer_close) — and the flag goes."
+			},
+			"note_box_next_row": {
+				"enabled": true,
+				"env": "ALERTJOINBOX_OFF",
+				"note_pattern": "^Designer To Do: the writer(?:'|&#39;)s file «",
+				"_doc": "THE BOX THAT HOLDS ONLY A REQUEST NOTE TAKES THE COLUMN AFTER IT. The writer types the box tag with a file request on its line and the box's words on the lines after it under [Body Text] tags, a table among them, with no end tag («[Important Alert + Image AV#5 – German Teacher] <request file>», then «[Body Text] The words in Activity 3B are nouns …», the der / die / das table, «[Body Text] When you write new nouns …», then «[H3] Using online translation tools …»). The box held only the request's note and its words followed it in the next row. When a box holding nothing but notes is alone in its row and the next row's column opens with a plain paragraph and holds only paragraphs, lists, notes and tables, the box takes that whole column; its notes stay first inside it. The published page boxes exactly those lines. note_pattern: every note in the box must be the request-file note, so an empty box the writer left (its own red flag) keeps its plain lines outside it, as the published pages do."
 			}
 		},
 		"red_choice_line": {
@@ -13587,6 +13707,23 @@
 			"env": "REDCHOICE_OFF",
 			"choice_pattern": "^[A-Ha-h][).]\\s+\\S",
 			"min_black_choices": 2
+		},
+		"slide_picture_first": {
+			"_doc": "THE SLIDE'S PICTURE BEFORE ITS CAPTION. A slide whose lines went through the block renderer (OSAI101 lesson 1's «[slide 1] [Image] … [body] Voice Helpers …») opened its caption box with the picture. The published slides of the 15 modules where this happened never hold a picture inside the caption: all 59 set it first, then the caption box, on an «item image» slide.",
+			"enabled": true,
+			"env": "CARIMGFIRST_OFF",
+			"item_class": "item image",
+			"picture_line_pattern": "<p><a href=\"https?://(?:www\\.)?istockphoto\\.com/[^\"]+\"[^>]*>https?://[^<]+</a></p>"
+		},
+		"choice_board_rows": {
+			"_doc": "THE CHOICE BOARD IN ROWS OF THREE. A learning-support lesson's board of six activity tiles («Learn by heart», «Explain», «Do», «Compare», «Judge», «Create»; XDLS904, XDLS905, XDLS906 lessons 1–7) is published as two boards of three, each followed by its own three panels. A board of exactly six tiles whose six panels follow it (after at most max_between other rows, such as the supervisor row) is split into boards of per_board, each later board set just before the panel of its first tile. Lesson 0's board of seven stays one board.",
+			"enabled": true,
+			"env": "CHOICEBOARDSPLIT_OFF",
+			"tiles": 6,
+			"per_board": 3,
+			"max_between": 2,
+			"tile_pattern": "^<div class=\"choice\\b",
+			"panel_pattern": "clickDropContent"
 		},
 		"popup_after_note": {
 			"_doc": "THE TEXT THAT POPS UP AFTER THE ACTIVITY. OSBY301, OSBY501 (and OSBY401) type a red note under an activity, «[Body] can text popup after quiz is completed (e.g. show answer)», over three paragraphs of feedback. The human page puts them behind a click-to-reveal button (labelled «Click here», «Tips/Help» or «Show hints»). PageForge printed them as lesson text with the note in red below. When the note (cue_pattern) closes a column holding only plain paragraphs, those paragraphs go into the KB click-drop (template) and the note leaves the page.",
@@ -14453,6 +14590,17 @@
 							"body"
 						],
 						"step_pattern": "^\\s*step\\s*\\d+\\s*[:.–-]"
+					},
+					"writer_end": {
+						"_doc": "THE RIGHT-HAND BOX THE WRITER CLOSES INSIDE AN ACTIVITY GOES BESIDE THE ACTIVITY. ENGC402 lesson 3 types «[Alert RHS] [body] Need help reading a line graph? …», a «[modal]» video button and «[end alert]» in the middle of activity 3A, whose typing quiz follows. The published page keeps the activity whole and sets the box (the sentence and the video button) in the column beside it. The box opener used to close the activity, so the quiz fell outside it. Now, when such a box is closed by the writer's own end tag within max_items lines and the activity goes on after it, the activity stays open, the box is built in place (its pop-up included) and marked, and a page step moves it to a new column after the activity's main column, in the same row, as the side box (side_form). A box that holds a list (stay_inside_pattern) stays inside the activity, where the published pages keep it (ENWJ110 lesson 3, «[RHS Alert box] Remember: • …»): the activity is no longer split in two either way. Env RHSENDSIDE_OFF.",
+						"enabled": true,
+						"env": "RHSENDSIDE_OFF",
+						"max_items": 12,
+						"end_tag_pattern": "^end\\s+(?:alert|important)$",
+						"stop_tag_pattern": "^(?:activity|activity heading|h[1-3]|lesson|tab n|title bar|end activity)$",
+						"main_column_pattern": "^col-md-8\\b",
+						"stay_inside_pattern": "<(?:ul|ol)\\b",
+						"side_form": "<div class=\"col-md-4 offset-md-0 col-12\">\n<div class=\"alertActivity\">\n{inner}\n</div>\n</div>"
 					}
 				}
 			},

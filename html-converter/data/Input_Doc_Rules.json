@@ -609,6 +609,18 @@
 		"in_cell_line_break": " / "
 	},
 	"tables": {
+		"note_slider_cell": {
+			"_doc": "AN ACTIVITY CELL THAT ASKS FOR A HINT SLIDER IN ITS TAG'S NOTE. TEDC402 lesson 2 types «[Activity] 2E (click to reveal / hint slider)» in a table cell, then six steps, each a numbered line («1. You press a key.») and a red «Click 🡪» line holding the hidden sentence. The published page builds a six-row hint slider, the numbered line on the front, the sentence on the back; PageForge printed one-item lists. The cell's run of such pairs becomes the writer's own reveal-bullet slider form (a [hint sliders] tag, then one «• front reveals 🡪 back» line a step), which the slider builder reads, closed after the last step by the end tag closer_text (the picture and speech bubble beside it stay outside); the note, split across two lines by its «/», is joined back onto the activity line so its second half is not read as a slider tag of its own; the rest of the cell, and the other cells, are lines as before. The steps are numbered in order on the front (Word's own numbering reaches the lines as bullets). Only when the activity line's red note (read across the cell's first two lines, which its «/» splits) matches note_pattern and at least min_rows pairs run together.",
+			"enabled": true,
+			"env": "HSLNOTECELL_OFF",
+			"note_pattern": "\\bhint\\s+slider",
+			"step_pattern": "^\\s*(?:\\d{1,2}\\.|•)\\s+(\\S[\\s\\S]*)$",
+			"arrow_line_pattern": "^\\s*🔴\\[RED TEXT\\]\\s*click\\s*(?:(?:🡪|→|->)\\s*)?\\[/RED TEXT\\]🔴\\s*(?:🔴\\[RED TEXT\\]\\s*(?:🡪|→|->)\\s*\\[/RED TEXT\\]🔴\\s*)?(\\S[\\s\\S]*)$",
+			"opener_text": "🔴[RED TEXT] [hint sliders] [/RED TEXT]🔴",
+			"row_form": "• {front} 🔴[RED TEXT] reveals [/RED TEXT]🔴**🡪** {back}",
+			"min_rows": 2,
+			"closer_text": "🔴[RED TEXT] [end hint slider] [/RED TEXT]🔴"
+		},
 		"caption_request_in_cell": {
 			"_doc": "THE PICTURE'S CAPTION REQUEST IN A TABLE CELL GOES. A cell's red piece that is only «[Caption image of …]» (GEFUN01's du / ihr / Sie table, under each cell's picture) is the designer's request for the picture's caption; the published page drops it and builds the table. Kept, it is a tag the page cannot show and sends the whole table to the hand-off page. A bare «[Caption image]» is the same request; GENO901's numbered «[Caption image 54]» lines are another form and are not matched. Env CELLCAPREQ_OFF.",
 			"enabled": true,
@@ -969,6 +981,24 @@
 			],
 			"rule": "KB CL-0115 (05A 'Equations'): THE WRITER'S TYPED FRACTION IN A LEVEL 3–4 MATHS MODULE IS EMITTED AS MathML. The gold carries <math> in modules whose Writers Templates hold no Word equation (MXFL302, MXFU301, MXFU402, MXDB302 …); most of them are fractions the writer TYPED as text (`1/1 = 1.0 = 100%`, `½ = 0.5`). In the Maths WTs the gold uses MathML for almost every typed fraction at level 3 (template 7-8) and level 4 (9-10), but plain text at level 2 and mostly in MXFUN (so those groups keep the plain text). The KB's output is always MathML with `mathJax` on the <body>; its example writes a single number as a bare <mn> (also the gold's majority form). A PER-GROUP rule keyed on run.groupKey (subject | template, ModuleResolver): in a TEXT segment of the page (the pre-acks slice), a typed `a/b` (1–4 digits each; never inside a date, path, URL, word, money or decimal — `slash_pattern`) or a vulgar fraction (`vulgar`) becomes <math xmlns=…><mfrac><mn>a</mn><mn>b</mn></mfrac></math>, the rest of the text untouched (the writer's words are kept; only the fraction's typography changes). Never inside `skip_zones` (scripts / styles / title, an existing <math>, a select / textarea / button / link, the developer notes) or an element carrying a `skip_class_tokens` class (the hand-off boxes — the developer's raw text). A page that gains a <math> gains `math.body_class_token` (the same condition as a Word equation). ListsAndRuns.TypedFractions, called by PageAssembler just before DocxExtractor.MathReplace. Env TYPEDFRAC_OFF turns it off."
 		}
+	},
+	"bare_opener": {
+		"_doc": "A RED OPENER TYPED WITHOUT ITS BRACKETS. ENWJ206 lesson 2 types, in red, «Hint Button:» with no square brackets, the tip, then «[end hint button]»; the published page builds a hint. A run whose whole text is the opener, in a paragraph holding its bracketed closer, reads as the bracketed tag.",
+		"enabled": true,
+		"env": "BAREOPENER_OFF",
+		"pairs": [
+			{
+				"opener": "^\\s*hint\\s+button\\s*:\\s*$",
+				"closer": "\\[\\s*end\\s+hint\\s+button\\s*\\]",
+				"tag": "Hint Button"
+			}
+		]
+	},
+	"struck_correction": {
+		"_doc": "THE STRUCK WORDS THE WRITER RETYPED. A writer strikes a word through in Word and types the corrected word straight after it («~~Hangai ate~~ Hangaia te tau tahi …», PNR101): the struck words are the old wording and are dropped. Only struck plain words whose first word (min_letters letters or more) the next words open with again, longer; any other struck words are read as before.",
+		"enabled": true,
+		"env": "STRUCKFIX_OFF",
+		"min_letters": 4
 	},
 	"tracked_format_changes": {
 		"_doc": "A TRACKED FORMATTING CHANGE IS NOT THE WRITER'S FORMATTING. A run the writer re-formatted with Word's track changes on keeps its PREVIOUS character properties inside its own <w:rPr>, as <w:rPrChange><w:rPr>…old…</w:rPr></w:rPrChange>. The extractor reads a run's colour, bold, italic, highlight, underline and raise by matching the element anywhere in the run, so the old properties were read as current: a letter once red shipped as part of a red tag («Facing: P» + «hoto» on a flip card), a word once red became a Writers Note, a word once bold or italic stayed so. The words as the writer sees them carry the current formatting, so each element named in `elements` (with everything inside it) is removed from word/document.xml before the paragraph walk; the text of a tracked insertion or deletion is untouched (an insertion is content, a deletion is not). A paragraph's previous properties (<w:pPrChange>: a list the writer took the bullets off) are not in the list: the lesson menu lists its learning intentions under the KB's labels whatever their bullets (KB constraint 23) and the human pages keep those lists. Env TRACKEDFMT_OFF reads the old properties again.",

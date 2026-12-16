@@ -287,6 +287,11 @@
   "flag_unknown_type": true,
   "flag_unknown_type_note": "When an item's type is NOT in type_prefix_map, #typePrefix falls back to Title-casing the writer's own word ('jpg'→'Jpg', 'text'→'Text') and would log a SUMMARY note only — so the acks line would carry NO visible ❗, unlike the video-meta line beside it which DOES carry one. A line that cannot be confidently formatted 'due to not enough information' must carry the SAME ❗ as the other incomplete copyright lines. With this on, an unknown-type entry that built a plain line is re-emitted as a visible ❗ ackTodo (type 'unknown-type'), keeping its content but flagging it for CS; an entry that is ALREADY a TODO (e.g. asset-id) is untouched (it already shows ❗), and skip/tekura items are unaffected (they never produce a line). DATA-driven cure: ADD a recurring type (jpg, pdf, text, mp3, webpage, doc …) to type_prefix_map (a data edit) and the flag disappears for it. Env ACKUNKNOWN_OFF uses the silent summary-only fallback. The ❗ ackTodo lines are draft lines for CS to resolve; the human build ships fully-resolved acks with no counterpart for them.",
   "visible_form": "<p class=\"ackTodo\">❗ {entryLineWithBracketedSlots}</p>",
+  "one_wrapper": {
+   "_doc": "A LINE ALREADY MADE A VISIBLE TO-DO IS NEVER WRAPPED TWICE. A row with a kind but no title, or with neither, is turned into the visible to-do line; when its kind is also unknown, the unknown-kind flag wrapped that line again and shipped «<p class=\"ackTodo\">❗ <p class=\"ackTodo\">❗ …» with one paragraph never closed, which pushed every later tag of the page out of place. The second wrap now takes the first one off before it wraps: one to-do line, one marker. Env ACKTODOONCE_OFF.",
+   "enabled": true,
+   "env": "ACKTODOONCE_OFF"
+  },
   "visible_form_designer": "<p class=\"ackTodo ackTodoDesigner\">❗ Confirm any media added during design for this lesson is acknowledged, then delete this line.</p>",
   "comment_grammar": "<!-- ACK-TODO[{type}] {attr}=\"{value}\" ... -->",
   "comment_position": "Immediately preceding the visible <p class=\"ackTodo\">.",

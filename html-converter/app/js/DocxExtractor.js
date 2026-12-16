@@ -520,7 +520,7 @@ class DocxExtractor {
 		// element; every property below is read by matching the element anywhere in the run or paragraph, so those old
 		// properties are removed first — the writer's document is its current formatting.
 		// Data: Input_Doc_Rules.tracked_format_changes   Env toggle: TRACKEDFMT_OFF
-		const documentXml = this.#dropTrackedFormatting(await zip.ReadText("word/document.xml"), rules);
+		const documentXml = this.#bracketBareOpener(this.#dropStruckCorrection(this.#dropTrackedFormatting(await zip.ReadText("word/document.xml"), rules), rules), rules);
 		// hyperlink targets live in the rels part, NOT the visible text —
 		// the single most important extraction rule for the media list
 		const relsXml = zip.Has("word/_rels/document.xml.rels")
@@ -594,6 +594,77 @@ class DocxExtractor {
 	 * before the tracked change and never nests inside another of its own name, so one lazy match per element is exact.
 	 * Unchanged when the rule is off or names nothing.
 	 */
+	/**
+	 * THE STRUCK WORDS THE WRITER RETYPED (Input_Doc_Rules.struck_correction; env STRUCKFIX_OFF). The writer struck a word through
+	 * in Word and typed its correction straight after it («~~Hangai ate~~ Hangaia te tau tahi …»): the struck run is the old
+	 * wording, so it is dropped. Only a struck run of plain words whose first word (min_letters or more) the next unstruck words
+	 * open with again; struck words with no retyped word after them are left as they are (a published page may keep them).
+	 */
+	static #dropStruckCorrection(xml, rules) {
+		const sc = rules?.struck_correction;
+		if (!sc || sc.enabled === false || typeof xml !== "string" || xml.indexOf("<w:strike") < 0) return xml;
+		if (typeof process !== "undefined" && process.env && process.env[sc.env || "STRUCKFIX_OFF"]) return xml;
+		const minL = sc.min_letters ?? 4;
+		const chg = /<w:rPrChange\b[^>]*?(?:\/>|>[\s\S]*?<\/w:rPrChange>)/g;
+		const struck = (r) => /<w:strike(?:\s*\/>|\s+w:val="(?:1|true|on)")/.test(r.replace(chg, ""));
+		return xml.replace(/<w:p\b[\s\S]*?<\/w:p>/g, (p) => {
+			if (p.indexOf("<w:strike") < 0) return p;
+			const runs = [];
+			for (const m of p.matchAll(/<w:r\b[\s\S]*?<\/w:r>/g)) {
+				const text = [...m[0].matchAll(/<w:t(?: [^>]*)?>([\s\S]*?)<\/w:t>/g)].map((t) => t[1]).join("");
+				if (!text) continue;
+				runs.push({ at: m.index, xml: m[0], text, struck: struck(m[0]) });
+			}
+			const drop = [];
+			for (let i = 0; i < runs.length; i++) {
+				if (!runs[i].struck) continue;
+				let j = i;
+				while (j + 1 < runs.length && runs[j + 1].struck) j++;
+				const old = runs.slice(i, j + 1).map((r) => r.text).join("").trim();
+				const next = runs.slice(j + 1, j + 5).filter((r) => !r.struck).map((r) => r.text).join("").trimStart();   // the words after it, across runs
+				const w0 = old.split(/\s+/)[0] ?? "", n0 = next.split(/\s+/)[0] ?? "";
+				if (/^[\p{L}\s'’-]+$/u.test(old) && w0.length >= minL && n0.length > w0.length
+					&& n0.toLowerCase().startsWith(w0.toLowerCase())) drop.push(...runs.slice(i, j + 1));
+				i = j;
+			}
+			if (!drop.length) return p;
+			let out = p;
+			for (const r of drop.reverse()) out = out.slice(0, r.at) + out.slice(r.at + r.xml.length);
+			return out;
+		});
+	}
+
+	/**
+	 * A RED OPENER TYPED WITHOUT ITS BRACKETS. ENWJ206 lesson 2 types, in red, «Hint Button:» (no square brackets), the tip in
+	 * black, then «[end hint button]». The bracketed closer shows the red words are the opener of the same widget, so the run
+	 * reads «[Hint Button]». Only a run whose whole text is one of the listed opener words, in a paragraph that holds the
+	 * listed closer. Data Input_Doc_Rules.bare_opener; env BAREOPENER_OFF.
+	 */
+	static #bracketBareOpener(xml, rules) {
+		const bo = rules?.bare_opener;
+		if (!bo || bo.enabled === false || typeof xml !== "string") return xml;
+		if (typeof process !== "undefined" && process.env && process.env[bo.env || "BAREOPENER_OFF"]) return xml;
+		const pairs = bo.pairs ?? [];
+		if (!pairs.length) return xml;
+		return xml.replace(/<w:p\b[\s\S]*?<\/w:p>/g, (p) => {
+			const plain = [...p.matchAll(/<w:t(?: [^>]*)?>([\s\S]*?)<\/w:t>/g)].map((t) => t[1]).join("");
+			for (const pr of pairs) {
+				if (!new RegExp(pr.closer, "i").test(plain)) continue;
+				const openRe = new RegExp(pr.opener, "i");
+				let done = false;
+				const out = p.replace(/<w:r\b[\s\S]*?<\/w:r>/g, (r) => {
+					if (done) return r;
+					const ts = [...r.matchAll(/<w:t(?: [^>]*)?>([\s\S]*?)<\/w:t>/g)];
+					if (ts.length !== 1 || !openRe.test(ts[0][1])) return r;
+					done = true;
+					return r.replace(ts[0][0], `<w:t xml:space="preserve">[${pr.tag}] </w:t>`);
+				});
+				if (done) return out;
+			}
+			return p;
+		});
+	}
+
 	static #dropTrackedFormatting(xml, rules) {
 		const tf = rules?.tracked_format_changes;
 		if (!tf || tf.enabled === false || !(tf.elements ?? []).length) return xml;
@@ -1357,6 +1428,8 @@ class DocxExtractor {
 		// answer). Runs BEFORE the bracket repair below, so a dissolved cell's
 		// "Activity]" typo is repaired like any other paragraph's.
 		result = this.DissolveBubbleLayoutTables(result, normaliser, run);
+		// …and an activity whose tag asks for a hint slider in its note gives its numbered click-arrow steps as slider rows
+		result = this.NoteSliderSteps(result, normaliser, run);
 		// …and a widget's table whose first cell opens with the activity and its own heading and lead-in lines gives those lines
 		// back to the page, ahead of the table (PeelActivityLead).
 		result = this.PeelActivityLead(result, normaliser, run);
@@ -2251,6 +2324,45 @@ class DocxExtractor {
 		}
 		return out;
 	};
+
+	/**
+	 * AN ACTIVITY THAT ASKS FOR A HINT SLIDER IN ITS TAG'S NOTE («[Activity] 2E (click to reveal / hint slider)»), its steps typed as
+	 * a numbered line then a red «click 🡪» line (a cell the layout-table step stacked into one block of lines): the run of pairs
+	 * becomes the writer's reveal-bullet slider form — a [hint sliders] tag, then «• front reveals 🡪 back» a step — which the slider
+	 * builder reads. Data tables.note_slider_cell; env HSLNOTECELL_OFF.
+	 */
+	static NoteSliderSteps(blocks, normaliser, run = null) {
+		const c = DataService?.Data?.InputDocRules?.tables?.note_slider_cell;
+		if (!normaliser || !c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "HSLNOTECELL_OFF"])) return blocks;
+		const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
+		const prims = (t) => [...String(t ?? "").matchAll(RED)].map((m) => { let p = null; try { p = normaliser.Parse(m[1])?.primary ?? null; } catch { p = null; } return { raw: m[1], p }; });
+		const noteRe = new RegExp(c.note_pattern, "iu"), stepRe = new RegExp(c.step_pattern, "u"), arrowRe = new RegExp(c.arrow_line_pattern, "iu");
+		let n = 0;
+		const out = blocks.flatMap((b) => {
+			if (!b || b.kind !== "para" || !String(b.text ?? "").includes("\n")) return [b];
+			const lines = String(b.text).split("\n");
+			const p0 = prims(lines[0]);
+			if (!p0.length || p0[0].p?.tag !== "activity" || !noteRe.test(lines.slice(0, 2).join(" ").replace(RED, " $1 "))) return [b];
+			const i0 = lines.findIndex((x, i) => stepRe.test(x) && arrowRe.test(lines[i + 1] ?? ""));
+			if (i0 < 1) return [b];
+			const rows = [];
+			let i = i0;
+			for (; i + 1 < lines.length && stepRe.test(lines[i]) && arrowRe.test(lines[i + 1]); i += 2)
+				rows.push(String(c.row_form).replace("{front}", `${rows.length + 1}. ${stepRe.exec(lines[i])[1].trim()}`).replace("{back}", arrowRe.exec(lines[i + 1])[1].trim()));
+			if (rows.length < (c.min_rows ?? 2)) return [b];
+			n += rows.length;
+			// the note asking for the slider is actioned: it leaves the activity line (split by its «/» across the first two lines, its
+			// second half would be read as a slider tag of its own)
+			const open = /\u{1f534}\[RED TEXT\](?:(?!\[\/RED TEXT\])[\s\S])*$/u;
+			const head = open.test(lines[0]) && i0 > 1 ? [lines[0].replace(open, "").trimEnd(), ...lines.slice(2, i0)]
+				: [lines[0].replace(RED, (m, t) => (noteRe.test(t) ? "" : m)).trimEnd(), ...lines.slice(1, i0)];
+			// one paragraph a line from the slider on: the builder reads one row a line
+			const one = (t) => ({ ...b, text: t, comments: undefined });
+			return [{ ...b, text: head.join("\n") }, ...[c.opener_text, ...rows, ...(c.closer_text ? [c.closer_text] : [])].map(one), ...(lines.slice(i).join("\n").trim() ? [one(lines.slice(i).join("\n"))] : [])];
+		});
+		if (n) run?.AddNote("info", "DocxExtractor", `an activity asking for a hint slider in its tag's note: ${n} numbered steps read as slider rows (tables.note_slider_cell).`);
+		return out;
+	}
 
 	/**
 	 * REPAIRS A TAG THAT IS MISSING ITS OPENING SQUARE BRACKET.

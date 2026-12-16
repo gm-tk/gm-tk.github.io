@@ -2869,6 +2869,13 @@ class ContentConverter {
 						const nt = nx && nx.type === "tag" ? nx.parse?.primary?.tag : null;
 						if (nt && (_sto.resume_tags ?? []).includes(nt)) { hit = false; it._sideHold = true; it._rhHold = true; top._titleHeld = true; }
 					}
+					// a right-hand box the writer closes with its own end tag, the activity going on after it, stays inside the box for
+					// now and is marked; a page step sets it in the column beside the activity (side_alert_resume.right_hand.writer_end;
+					// env RHSENDSIDE_OFF)
+					const _swe = _sarRh?.writer_end;
+					if (hit && _swe && _swe.enabled !== false && _sarRhHit && top.hasContent && !pendingSideAlert
+						&& !(typeof process !== "undefined" && process.env && process.env[_swe.env || "RHSENDSIDE_OFF"])
+						&& this.#rhsWriterEndAhead(bodyItems, bodyItems.indexOf(it), _swe)) { hit = false; it._rhEndSide = true; }
 				}
 				if (!hit) return;
 				emit(top.close);
@@ -5651,6 +5658,10 @@ class ContentConverter {
 					const wrapStructured = this.#calloutWrapsStructured(it, bodyItems, i);
 					const spans = this.#explicitCloseAhead(bodyItems, i, primary.tag) || wrapStructured;
 					const _calloutParts = this.#calloutOpen(it, bodyItems, i, stack, run, spans, wrapStructured);
+					if (it._rhEndSide && spans) {   // the right-hand box held inside the activity is marked for the side column (writer_end)
+						const _bx = _calloutParts.findIndex((p) => typeof p === "string" && /^\s*<div class="alert\b/.test(p));
+						if (_bx >= 0) _calloutParts[_bx] = _calloutParts[_bx].replace(/^(\s*<div class="[^"]*")/, "$1 data-cv2-rhside=\"1\"");
+					}
 					const _calloutBoxOpen = _calloutParts.find((p) => typeof p === "string" && /^\s*<div class="/.test(p)) ?? "";
 					if (!rowOpen) nextColClass = ContentConverter.#calloutColumn(primary.tag, run) ?? "";   // the variant's column
 					emit(..._calloutParts);
@@ -7406,9 +7417,18 @@ class ContentConverter {
 		// words are a <div>); the published pages show the picture, never such a button. The button's words stay, the address
 		// becomes the same red note.
 		const bl = cfg.button_links;
+		// a website button the picture step will turn into the picture is left to it (button_links.leave_picture_buttons; env STOCKBTNPIC_OFF)
+		const lp = bl?.leave_picture_buttons, sb = DataService.Data.EmitTemplates.image?.stock_button;
+		const leavePic = !!lp && lp.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[lp.env ?? "STOCKBTNPIC_OFF"])
+			&& !!sb && sb.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sb.env ?? "STOCKBUTTON_OFF"]);
+		const sbHost = new RegExp(sb?.host_pattern ?? "^https?:\\/\\/(?:www\\.)?istockphoto\\.com\\/", "i");
 		const out3 = bl && bl.enabled !== false && aw && aw.host_pattern && !(typeof process !== "undefined" && process.env && process.env[bl.env ?? "STOCKBTNLINK_OFF"])
-			? out2.replace(/<a href="([^"]+)"[^>]*>\s*<div class="(?:button|externalButton)">((?:[^<]|<\/?(?:b|i|u|strong|em)>)*)<\/div>\s*<\/a>/g, (w, href, words) => {
+			? out2.replace(/<a href="([^"]+)"[^>]*>\s*<div class="(button|externalButton)">((?:[^<]|<\/?(?:b|i|u|strong|em)>)*)<\/div>\s*<\/a>/g, (w, href, cls, words) => {
 				if (!new RegExp(aw.host_pattern, "i").test(href)) return w;
+				if (leavePic && cls === "externalButton" && /^[^<]*$/.test(words)) {
+					const url = Utils.DecodeHtml ? Utils.DecodeHtml(href) : href.replace(/&amp;/g, "&");
+					if (sbHost.test(url) && /gm-?(\d{6,10})/.test(MediaBuilder.CanonicalStockUrl(url))) return w;
+				}
 				n++;
 				return Utils.FillTemplate(bl.template ?? "<p>{words}</p>", { words: String(words).trim() }) + Utils.FillTemplate(cfg.note, { url: href });
 			})
@@ -8357,8 +8377,16 @@ class ContentConverter {
 					|| f.startsWith(m + "…") || f.startsWith(m + "."));
 			};
 			const isBullet = (x) => x.type === "black" && bulRe.test(String(x.text ?? ""));
-			for (let j = funAt + 1; j < items.length; j++) {
-				if (!isLead(items[j], funCfg.walt_match)) continue;
+			// THE LEAD ON THE ALIAS LINE (data block_capture.alias_lead; env FUNALIASLEAD_OFF): the writer typed the WALT
+			// lead on the [Overview] alias's own line («[Overview] We are learning to:»); the alias is then the block's lead
+			const _alCfg = funCfg.block_capture?.alias_lead;
+			const aliasLead = !!_alCfg && _alCfg.enabled !== false
+				&& !(typeof process !== "undefined" && process.env && process.env[_alCfg.env ?? "FUNALIASLEAD_OFF"]);
+			const isAliasLead = (j) => aliasLead && j === funAt
+				&& isLead({ type: "black", text: String(items[j].blackAfter ?? "").trim() }, funCfg.walt_match);
+			for (let j = funAt + (aliasLead ? 0 : 1); j < items.length; j++) {
+				if (!isAliasLead(j) && (j === funAt || !isLead(items[j], funCfg.walt_match))) continue;
+				if (isAliasLead(j)) items[j]._funAliasLead = true;
 				const blk = [j];
 				let k = j + 1;
 				while (k < items.length && isBullet(items[k])) blk.push(k++);
@@ -8371,6 +8399,7 @@ class ContentConverter {
 				funAliasIdx = funAt;
 				break;
 			}
+			if (!funIdxSet && funAt >= 0 && items[funAt]._funAliasLead) delete items[funAt]._funAliasLead;
 		} else if (funRow) {
 			const funSafe = new Set(funCfg.menu_section_safe_tags ?? ["body", "list", "sub head"]);
 			const funTextish = (x) => {
@@ -9199,7 +9228,11 @@ class ContentConverter {
 			// check runs BEFORE the title-bar branch below so that a placeholder-titled opener
 			// can never accidentally re-purpose this already-consumed alias as the page's
 			// header title.
-			if (i === funAliasIdx) continue;
+			if (i === funAliasIdx) {
+				// the lead the writer typed on the alias's own line joins the menu block (block_capture.alias_lead)
+				if (it._funAliasLead) menuItems.push({ type: "black", text: String(it.blackAfter ?? "").trim(), block: it.block, _funLi: true });
+				continue;
+			}
 			if (loiAlias && i === overviewIdx) continue;   // the lesson page's [Overview] alias is the menu marker, never its title
 			// the alias's own-line text is the menu's first line (lesson_overview_implicit.alias_own_text; ALIASOWN_OFF)
 			if (loiAliasOwn && i === overviewIdx) { menuItems.push(loiAliasOwn.black ? { type: "black", text: it.blackAfter, block: it.block } : { type: "black", text: loiAliasOwn.text }); continue; }
@@ -12400,6 +12433,8 @@ class ContentConverter {
 		// a writer's file named as a whole paragraph link is a pointer for the developer (elements.file_link_note)
 		html = this.#fileLinkNote(html, run);
 		html = this.#fileNameLine(html, run);
+		// a box left holding only the request note takes the column after it (empty_callout_heading_box.note_box_next_row)
+		html = this.#noteBoxNextRow(html, run, DataService.Data.EmitTemplates.body_region?.empty_callout_heading_box);
 		html = this.#stockTitleLine(html, run);
 		html = this.#strayBracketLine(html, run);
 		// a bare video FILE address is the video, never the developer's note (elements.bare_file_video_embed)
@@ -12688,6 +12723,118 @@ class ContentConverter {
 		return this.#emptyCalloutBodyRun(this.#emptyCalloutHeadingRow(html, run, cfg), run, cfg);
 	}
 
+	/** Is a right-hand box at `k0` closed by the writer's own end tag within cfg.max_items, the activity going on after that end
+	 *  (a line or a tag that is not a stop tag follows it)? (side_alert_resume.right_hand.writer_end) */
+	static #rhsWriterEndAhead(bodyItems, k0, cfg) {
+		if (k0 < 0) return false;
+		const endRe = new RegExp(cfg.end_tag_pattern ?? "^end\\s+(?:alert|important)$", "i");
+		const stopRe = new RegExp(cfg.stop_tag_pattern ?? "^(?:activity|activity heading|h[1-3]|lesson|end activity)$", "i");
+		const max = cfg.max_items ?? 12;
+		let end = -1;
+		for (let k = k0 + 1; k < bodyItems.length && k <= k0 + max; k++) {
+			const c = bodyItems[k];
+			if (!c || c.type !== "tag") continue;
+			const p = c.parse?.primary;
+			if (!p) continue;
+			if (p.directive === "PAGE_BOUNDARY" || p.directive === "SECTION_MARKER" || stopRe.test(p.tag ?? "")) return false;
+			if (p.directive === "CONTAINER_CLOSE" && endRe.test(p.tag ?? "")) { end = k; break; }
+			if (p.directive === "CONTAINER_OPEN" && (p.tag === "alert" || p.tag === "important")) return false;
+		}
+		if (end < 0) return false;
+		let k = end + 1;
+		while (k < bodyItems.length && bodyItems[k].type === "black" && !String(bodyItems[k].text ?? "").trim()) k++;
+		const nx = bodyItems[k];
+		if (!nx) return false;
+		if (nx.type !== "tag") return !!String(nx.text ?? "").trim();
+		const p = nx.parse?.primary;
+		return !!p && p.directive !== "PAGE_BOUNDARY" && p.directive !== "SECTION_MARKER" && p.directive !== "CONTAINER_CLOSE" && !stopRe.test(p.tag ?? "");
+	}
+
+	/** THE RIGHT-HAND BOX HELD INSIDE AN ACTIVITY GOES TO THE COLUMN BESIDE IT (side_alert_resume.right_hand.writer_end; env
+	 *  RHSENDSIDE_OFF). A box marked by the page loop (data-cv2-rhside) inside an activity box whose column is the row's main
+	 *  column leaves the activity; its content becomes the side box in a new column after the main one, in the same row. */
+	static #rhsSideColumn(html, run) {
+		const cfg = DataService.Data.EmitTemplates.container_auto_close?.activity_close_before?.side_alert_resume?.right_hand?.writer_end;
+		if (!html || html.indexOf("data-cv2-rhside") < 0) return html;
+		const unmark = (s) => s.replace(/ data-cv2-rhside="1"/g, "");
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env || "RHSENDSIDE_OFF"])) return unmark(html);
+		let out = html, n = 0, guard = 0;
+		for (;;) {
+			if (++guard > 20) break;
+			const at = out.indexOf(" data-cv2-rhside=\"1\"");
+			if (at < 0) break;
+			const bs = out.lastIndexOf("<div", at);
+			// the open divs above the box: [{start, cls}]
+			const stack = [];
+			const dv = /<(\/?)div\b([^>]*)>/gi;
+			let d;
+			while ((d = dv.exec(out)) !== null && d.index < bs) {
+				if (d[1]) stack.pop(); else stack.push({ start: d.index, cls: (/class="([^"]*)"/.exec(d[2]) ?? [])[1] ?? "" });
+			}
+			const close = (from) => { const r = /<(\/?)div\b[^>]*>/gi; r.lastIndex = from; let dd = 0, x; while ((x = r.exec(out)) !== null) { dd += x[1] ? -1 : 1; if (dd === 0) return x.index + x[0].length; } return -1; };
+			const be = close(bs);
+			let ai = -1;
+			for (let q = stack.length - 1; q >= 0; q--) if (/^activity\b/.test(stack[q].cls)) { ai = q; break; }
+			const col = ai > 0 ? stack[ai - 1] : null, row = ai > 1 ? stack[ai - 2] : null;
+			if (be < 0 || !col || !row || !new RegExp(cfg.main_column_pattern ?? "^col-md-8\\b").test(col.cls) || row.cls !== "row") {
+				out = out.slice(0, at) + out.slice(at + " data-cv2-rhside=\"1\"".length);
+				continue;
+			}
+			let inner = out.slice(out.indexOf(">", bs) + 1, be).replace(/<\/div>\s*$/, "").trim();
+			// a box whose content matches stay_inside_pattern (a list) stays where it is, inside the activity, as the published pages keep it
+			if (cfg.stay_inside_pattern && new RegExp(cfg.stay_inside_pattern, "i").test(inner)) { out = out.slice(0, at) + out.slice(at + " data-cv2-rhside=\"1\"".length); continue; }
+			const wrap = /^([\s\S]*?)<div class="row">\s*<div class="col-12">\s*([\s\S]*?)\s*<\/div>\s*<\/div>\s*$/.exec(inner);
+			if (wrap && !/<div class="row">/.test(wrap[2])) inner = `${wrap[1].trim()}\n${wrap[2].trim()}`.trim();
+			const side = Utils.FillTemplate(cfg.side_form ?? "<div class=\"col-md-4 offset-md-0 col-12\">\n<div class=\"alertActivity\">\n{inner}\n</div>\n</div>", { inner });
+			const removed = out.slice(0, bs) + out.slice(be);
+			const shift = be - bs;
+			// the main column closes after the box: its end moved back by the box's length
+			const colEnd = (() => { const r = /<(\/?)div\b[^>]*>/gi; r.lastIndex = col.start; let dd = 0, x; while ((x = r.exec(removed)) !== null) { dd += x[1] ? -1 : 1; if (dd === 0) return x.index + x[0].length; } return -1; })();
+			if (colEnd < 0 || colEnd < bs - 0 || shift <= 0) { out = out.slice(0, at) + out.slice(at + " data-cv2-rhside=\"1\"".length); continue; }
+			out = `${removed.slice(0, colEnd)}\n${side}${removed.slice(colEnd)}`;
+			n++;
+		}
+		if (n && run && typeof run.AddNote === "function") run.AddNote("info", "ContentConverter", `${n} right-hand box(es) typed inside an activity set in the column beside it (side_alert_resume.right_hand.writer_end).`);
+		return unmark(out);
+	}
+
+	/** FORM C — THE BOX THAT HOLDS ONLY NOTES TAKES THE COLUMN AFTER IT (note_box_next_row; env ALERTJOINBOX_OFF). A box
+	 *  whose content is nothing but notes (a writer's request file, no words of its own), alone in its row, followed by a row
+	 *  whose column opens with a plain paragraph and holds only paragraphs, lists, notes and tables: the box takes that whole
+	 *  column (its notes first) and the second row goes. */
+	static #noteBoxNextRow(html, run, cfg) {
+		if (!html || !cfg || cfg.enabled === false || !this.#emptyCalloutSub(cfg, "note_box_next_row", "ALERTJOINBOX_OFF")) return html;
+		const noteRe = cfg.note_box_next_row.note_pattern ? new RegExp(cfg.note_box_next_row.note_pattern, "i") : null;
+		const re = /<div class="row">\s*<div class="(col-[^"]*)">\s*((?:<p class="cv2-note"[^>]*>(?:(?!<\/p>)[\s\S])*<\/p>\s*)*)<div class="(alert\b[^"]*)">\s*<div class="row">\s*<div class="col-12">\s*((?:<p class="cv2-note"[^>]*>(?:(?!<\/p>)[\s\S])*<\/p>\s*)+)<\/div>\s*<\/div>\s*<\/div>\s*<\/div>\s*<\/div>\s*<div class="row">\s*<div class="(col-[^"]*)">/gi;
+		const hits = [];
+		let m;
+		while ((m = re.exec(html)) !== null) {
+			if (m[5] !== m[1]) continue;   // the same column class on both rows
+			if (noteRe && !(m[4].match(/<p class="cv2-note"[^>]*>(?:(?!<\/p>)[\s\S])*<\/p>/gi) || []).every((p) => noteRe.test(p.replace(/^<p[^>]*>/, "")))) continue;   // only the request note
+			const from = m.index + m[0].length;
+			const dv = /<(\/?)div\b[^>]*>/gi; dv.lastIndex = from; let d = 0, c;
+			while ((c = dv.exec(html)) !== null) { if (c[1]) { if (d === 0) break; d--; } else d++; }
+			if (!c) continue;
+			const rowEnd = /^\s*<\/div>/.exec(html.slice(c.index + c[0].length));
+			if (!rowEnd) continue;
+			const seg = html.slice(from, c.index), bl = this.#calloutBlocksOf(seg);
+			if (!bl.length || !(bl[0].name === "p" && !bl[0].cls)) continue;
+			const ok = bl.every((b) => (b.name === "p" && (!b.cls || /\bcv2-note\b/.test(b.cls))) || b.name === "ul" || b.name === "ol"
+				|| (b.name === "div" && /^table-responsive$/.test(b.cls)));
+			if (!ok) continue;
+			hits.push({ start: m.index, end: c.index + c[0].length + rowEnd[0].length, col: m[1], lead: m[2].trim(), boxCls: m[3], notes: m[4].trim(), body: seg.trim() });
+		}
+		if (!hits.length) return html;
+		let out = html;
+		for (const h of hits.slice().reverse()) {
+			const built = `<div class="row">\n<div class="${h.col}">\n${h.lead ? `${h.lead}\n` : ""}<div class="${h.boxCls}">\n<div class="row">\n<div class="col-12">\n${h.notes}\n${h.body}\n</div>\n</div>\n</div>\n</div>\n</div>`;
+			out = out.slice(0, h.start) + built + out.slice(h.end);
+		}
+		if (run && typeof run.AddNote === "function")
+			run.AddNote("info", "ContentConverter", `${hits.length} box${hits.length > 1 ? "es" : ""} holding only a note took the column after ${hits.length > 1 ? "them" : "it"} (empty_callout_heading_box.note_box_next_row).`);
+		return out;
+	}
+
 	/** The sub-rules' switches: notes_beside / writer_close / body_run, each with its own env. */
 	static #emptyCalloutSub(cfg, key, env) {
 		const s = cfg?.[key];
@@ -12953,6 +13100,74 @@ class ContentConverter {
 	}
 
 	/** the end of the row that opens at `rowStart` (just past its own </div>), or -1 */
+	/**
+	 * THE CHOICE BOARD IN ROWS OF THREE (data body_region.choice_board_rows; env CHOICEBOARDSPLIT_OFF). A learning-support lesson's
+	 * board of six activity tiles is published as two boards of three, each followed by its own three panels. A board row whose
+	 * column holds exactly `tiles` choice tiles, followed (after at most `max_between` other rows) by at least that many panel rows,
+	 * is split into boards of `per_board`, each later board set just before the panel of its first tile.
+	 */
+	static #choiceBoardRows(html, run) {
+		const cfg = DataService.Data.EmitTemplates.body_region?.choice_board_rows;
+		if (!cfg || cfg.enabled === false || !html) return html;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "CHOICEBOARDSPLIT_OFF"]) return html;
+		const total = cfg.tiles ?? 6, per = cfg.per_board ?? 3;
+		const tileRe = new RegExp(cfg.tile_pattern ?? '^<div class="choice\\b'), panelRe = new RegExp(cfg.panel_pattern ?? "clickDropContent");
+		const children = (from, end) => {
+			const out = [];
+			let p = from;
+			for (;;) {
+				const ws = /^\s*/.exec(html.slice(p, end))[0].length;
+				p += ws;
+				if (p >= end || !html.startsWith("<div", p)) break;
+				const e = this.#popupRowEnd(html, p);
+				if (e < 0 || e > end) return null;
+				out.push({ start: p, end: e });
+				p = e;
+			}
+			return /^\s*$/.test(html.slice(p, end)) ? out : null;
+		};
+		let n = 0, from = 0;
+		for (;;) {
+			const at = html.indexOf("choicePage", from);
+			if (at < 0) break;
+			from = at + 10;
+			const colStart = html.lastIndexOf("<div", at);
+			const rowStart = html.lastIndexOf('<div class="row">', colStart);
+			if (rowStart < 0 || !/^<div class="row">\s*$/.test(html.slice(rowStart, colStart))) continue;
+			const rowEnd = this.#popupRowEnd(html, rowStart), colEnd = this.#popupRowEnd(html, colStart);
+			if (rowEnd < 0 || colEnd < 0) continue;
+			const colOpenEnd = html.indexOf(">", colStart) + 1;
+			const tiles = children(colOpenEnd, html.lastIndexOf("</div>", colEnd - 1));
+			if (!tiles || tiles.length !== total || tiles.some((t) => !tileRe.test(html.slice(t.start, t.end)))) continue;
+			// the rows after the board: a few others (the supervisor row), then the panels
+			const panels = [];
+			let p = rowEnd, between = 0;
+			while (panels.length < total) {
+				p += /^\s*/.exec(html.slice(p))[0].length;
+				if (!html.startsWith('<div class="row', p)) break;
+				const e = this.#popupRowEnd(html, p);
+				if (e < 0) break;
+				const head = html.slice(p, Math.min(e, p + 400));
+				if (panelRe.test(head)) panels.push({ start: p, end: e });
+				else if (panels.length || ++between > (cfg.max_between ?? 2)) break;
+				p = e;
+			}
+			if (panels.length !== total) continue;
+			const lastTileEnd = tiles[tiles.length - 1].end;
+			const board = (k) => html.slice(rowStart, colOpenEnd) + "\n" + tiles.slice(k, k + per).map((t) => html.slice(t.start, t.end)).join("\n") + html.slice(lastTileEnd, rowEnd);
+			let out = html.slice(0, rowStart) + board(0), last = rowEnd;
+			for (let k = per; k < total; k += per) {
+				out += html.slice(last, panels[k].start) + board(k) + "\n";
+				last = panels[k].start;
+			}
+			from = out.length;
+			html = out + html.slice(last);
+			n++;
+		}
+		if (n && run && typeof run.AddNote === "function") run.AddNote("info", "ContentConverter", `${n} choice board${n > 1 ? "s" : ""} of ${total} tiles set as rows of ${per}, each row followed by its own panels (body_region.choice_board_rows)`);
+		return html;
+	}
+
 	static #popupRowEnd(html, rowStart) {
 		const tok = /<div\b[^>]*>|<\/div>/g;
 		tok.lastIndex = rowStart;
@@ -13023,7 +13238,9 @@ class ContentConverter {
 
 	static #summaryHeadingAlert(html, run) {
 		html = this.#popupAfterNote(html, run);   // POPUPAFTERNOTE_OFF
+		html = this.#choiceBoardRows(html, run);   // CHOICEBOARDSPLIT_OFF
 		html = this.#textBoxRun(html, run);   // TEXTBOXALERT_OFF: the marker is only written while the rule is on
+		html = this.#rhsSideColumn(html, run);   // RHSENDSIDE_OFF: a right-hand box held inside an activity goes beside it
 		html = this.#emptyCalloutHeadingBox(html, run);   // runs first, so #summaryHeadingAlert never re-boxes a heading it took
 		const cfg = DataService.Data.EmitTemplates.body_region?.summary_heading_alert;
 		if (!cfg || cfg.enabled === false || !html) return html;

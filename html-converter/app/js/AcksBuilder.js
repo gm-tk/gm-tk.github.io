@@ -1007,7 +1007,10 @@ class AcksBuilder {
 	static #todoFromEntry(item, entry, run) {
 		const fmt = DataService.Data.AcksFormats;
 		run.CountAckTodo();
-		let inner = String(entry.html).replace(/^\s*<p>/, "").replace(/<\/p>\s*$/, "");
+		const ow = fmt.ack_todo?.one_wrapper;
+		const once = ow && ow.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ow.env ?? "ACKTODOONCE_OFF"]);
+		// a line already made a visible to-do (empty_lead / kind_no_title) loses that wrapper first (ack_todo.one_wrapper)
+		let inner = String(entry.html).replace(once ? /^\s*<p(?: class="ackTodo")?>/ : /^\s*<p>/, "").replace(/<\/p>\s*$/, "");
 		// ONE MARKER EVER: an UNVERIFIED iStock entry already starts with the ❗
 		// marker, and the ackTodo visible_form wrapper below prepends its
 		// own — so an item that is BOTH unverified AND of an unknown type

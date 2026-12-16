@@ -3789,6 +3789,20 @@ class InteractiveScanner {
 				}
 			}
 
+			// A BOX THE WRITER OPENS AFTER A QUIZ IS THE PAGE'S: a quiz that holds lines of its own ends before a box opener.
+			// Data member_rule.quiz_box_opener_ends; env ALERTWITHIMG_OFF.
+			{
+				const qbo = _mrB.quiz_box_opener_ends;
+				if (qbo && qbo.enabled !== false && (qbo.types ?? []).includes(bundle.type) && p?.directive === "CONTAINER_OPEN"
+					&& (qbo.tags ?? ["alert", "important"]).includes(p.tag)
+					&& !(typeof process !== "undefined" && process.env && process.env[qbo.env ?? "ALERTWITHIMG_OFF"])
+					&& (bundle.memberItems ?? []).length >= (qbo.min_members ?? 2)) {
+					run?.AddNote?.("info", "InteractiveScanner", `${bundle.type}: the writer's [${p.tag}] box after the quiz — the capture ends before it (quiz_box_opener_ends).`);
+					bundle.keepTrailingMedia = true;
+					break;
+				}
+			}
+
 			// A BUTTON AFTER A TICK LIST IS THE PAGE'S, NEVER THE LIST'S: a checklist that holds its own lines ends before the
 			// next button («[Button: Submit Learning]»), so the list can be built and the button too.
 			// Data member_rule.selection_list_button_ends {env SELBOXFORMS_OFF}.
@@ -4507,6 +4521,24 @@ class InteractiveScanner {
 			if (p && absolute.has(p.tag) && this.#titlePanelMember(bundle, next, p)) {
 				this.#collectMember(bundle, next, run);
 				continue;
+			}
+			// a coloured box the writer opens inside a panel («[purple coloured box]» … «[end coloured box]», ENGJ302 lesson 4)
+			// is panel content: while it is open its closer is a member, not the end of the widget (member_rule.panel_box;
+			// env ACCPANELBOX_OFF)
+			const _pbx = DataService.Data.BoundaryBank?._meta?.member_rule?.panel_box;
+			if (p && _pbx && _pbx.enabled !== false && (_pbx.hosts ?? []).includes(bundle.type)
+				&& !(typeof process !== "undefined" && process.env && process.env[_pbx.env ?? "ACCPANELBOX_OFF"])) {
+				if (p.tag === (_pbx.close_tag ?? "end alert")) {
+					// the box is open when the last box tag among the members is its opener
+					const _pbRe = new RegExp(_pbx.open_match, "i");
+					const _last = [...(bundle.memberItems ?? [])].reverse().find((m) => m && m.type === "tag"
+						&& ((m.parse?.primary?.tag === (_pbx.open_tag ?? "shape n") && _pbRe.test(String(m.text ?? "")))
+							|| m.parse?.primary?.tag === (_pbx.close_tag ?? "end alert")));
+					if (_last && _last.parse?.primary?.tag !== (_pbx.close_tag ?? "end alert")) {
+						this.#collectMember(bundle, next, run);
+						continue;
+					}
+				}
 			}
 			// the bank's absolute terminator list (alert, important,
 			// end activity, page boundaries, section markers, h1 …)
