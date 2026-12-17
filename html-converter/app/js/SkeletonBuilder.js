@@ -349,6 +349,9 @@ class SkeletonBuilder {
 		const echParts = ech ? SkeletonBuilder.EchPage(header,
 			SkeletonBuilder.#templateAutoCheck(content.bodyHtml, templateAttr, levelAttr, tpl), ech, run, pageType) : null;
 
+		const titleNote = pageType === "overview" && run.titleBarNote ? NotesAndComments.redFlag(run.titleBarNote, run, "todo")   // content_start.later_title_bar
+			: SkeletonBuilder.#lessonTitleNote(page, rules, run, pageType, tpl);
+
 		// ---- assemble -----------------------------------------------------------
 		return [
 			tpl.skeleton.doctype,
@@ -357,6 +360,7 @@ class SkeletonBuilder {
 			Utils.FillTemplate(tpl.skeleton.body_open, { bodyClass: mode.bodyClass, bodyAttrs: mode.bodyAttrs }),
 			ech ? echParts.header : header,
 			tpl.body_region.open,
+			titleNote,
 			ech ? echParts.body : SkeletonBuilder.#templateAutoCheck(content.bodyHtml, templateAttr, levelAttr, tpl),
 			tpl.body_region.close,
 			footer,
@@ -365,6 +369,19 @@ class SkeletonBuilder {
 			tpl.skeleton.html_close,
 		].filter(Boolean).join("\n");
 	};
+
+	/**
+	 * KB constraint 79, source (5): the designer's To Do on a lesson page whose writer gave no lesson title (the page shows
+	 * the module's). Data header.lesson_title_missing_note; env LESSONTITLENOTE_OFF.
+	 * @returns {string} the note, or "" where the page has its own title or its family repeats the module's by rule
+	 */
+	static #lessonTitleNote(page, rules, run, pageType, tpl) {
+		const c = tpl.header?.lesson_title_missing_note;
+		if (!c || c.enabled === false || pageType === "overview" || run.lessonTitleRepeatsModule || String(page.pageTitle || "").trim()) return "";
+		if (typeof process !== "undefined" && process.env && process.env[c.env ?? "LESSONTITLENOTE_OFF"]) return "";
+		if (SkeletonBuilder.#mtkOn(rules, tpl) || (c.skip_module_pattern && new RegExp(c.skip_module_pattern, "i").test(String(run.moduleCode || "")))) return "";
+		return NotesAndComments.redFlag(c.text, run, "todo");
+	}
 
 	/**
 	 * The Early Childhood settings block when this page's template is the ECH template, else null.
@@ -408,6 +425,12 @@ class SkeletonBuilder {
 		if (al && al.enabled !== false) b = b.replace(new RegExp(al.pattern, "g"), al.replace);
 		const cb = c.carousel_border;
 		if (cb && cb.enabled !== false) b = b.replace(new RegExp(cb.pattern, "g"), cb.replace);
+		const onFor = (x) => !!x && x.enabled !== false && !(x.env && typeof process !== "undefined" && process.env && process.env[x.env]);
+		if (onFor(c.answer_free)) b = SkeletonBuilder.#echAnswers(b, c.answer_free, run);
+		if (pageType === "overview" && onFor(c.overview_tabs)) {
+			const r = SkeletonBuilder.#echTabs(h, c.overview_tabs, run);
+			h = r.header; if (r.note) b = r.note + "\n" + b;
+		}
 		const tt = c.titles;
 		if (tt && tt.enabled !== false) {
 			const sep = new RegExp(tt.separator ?? "\\s+\\|\\s+");
@@ -439,6 +462,73 @@ class SkeletonBuilder {
 			}
 		}
 		return { header: h, body: b };
+	}
+
+	/** The index just past the <div> that opens at `at` (nested divs counted). */
+	static #divEnd(html, at) {
+		const re = /<(\/?)div\b[^>]*>/g;
+		re.lastIndex = at;
+		let depth = 0, m;
+		while ((m = re.exec(html))) { depth += m[1] ? -1 : 1; if (!depth) return re.lastIndex; }
+		return html.length;
+	}
+
+	/**
+	 * KB 14H §14.18 setting 5: an Early Childhood interactive accepts every answer unless the writer marks one. PageForge builds a quiz
+	 * only from marked answers, so a quiz with none is a hand-off box: the box gets a To Do naming the form to build (data `handoff`,
+	 * by the box's interactive type). A built sort, match or ordering activity has no all-answers form, so it gets the rule's own To Do
+	 * beneath it (data `built`). Data skeleton.ech_settings.answer_free; env ECHANSWERS_OFF.
+	 */
+	static #echAnswers(body, c, run) {
+		const adds = [];
+		for (const m of body.matchAll(/<div\b[^>]*class="([^"]*)"[^>]*>/g)) {
+			const cls = m[1].split(/\s+/);
+			let text = (c.built?.classes ?? []).includes(cls[0]) ? c.built.todo : null;
+			if (!text && cls.includes("cv2-int-ref")) {
+				const type = body.slice(m.index, SkeletonBuilder.#divEnd(body, m.index)).match(/#[^"]*-INT-[\d-]+-([A-Za-z]+)"/)?.[1];
+				text = type ? (c.handoff ?? {})[type] : null;
+			}
+			if (text) adds.push({ at: SkeletonBuilder.#divEnd(body, m.index), text });
+		}
+		let out = body;
+		for (const a of adds.reverse()) {
+			const note = NotesAndComments.redFlag(a.text, run, "todo");
+			if (note) out = out.slice(0, a.at) + "\n" + note + out.slice(a.at);
+		}
+		return out;
+	}
+
+	/**
+	 * KB 14H §14.18 setting 7: the overview's module menu is three fixed tabs. The writer's tabs are read by their labels
+	 * (data `tabs[].match`), put in the fixed order under the fixed labels, each with its own pane; a tab the writer gives no content
+	 * for is left out with its pane. A tab that is none of the three is kept after them and named in a To Do (nothing of the writer's is dropped).
+	 * Data skeleton.ech_settings.overview_tabs; env ECHTABS_OFF.
+	 */
+	static #echTabs(header, c, run) {
+		const ul = header.match(/<ul class="nav nav-tabs">([\s\S]*?)<\/ul>/);
+		const open = header.match(/<div class="tab-content">/);
+		if (!ul || !open) return { header, note: "" };
+		const labels = [...ul[1].matchAll(/<li>\s*<a\b[^>]*>([\s\S]*?)<\/a>\s*<\/li>/g)].map((m) => m[1].trim());
+		const start = open.index + open[0].length, end = SkeletonBuilder.#divEnd(header, open.index) - "</div>".length;
+		const panes = [];
+		for (let i = header.indexOf('<div class="tab-pane', start); i >= 0 && i < end; i = header.indexOf('<div class="tab-pane', i)) {
+			const e = SkeletonBuilder.#divEnd(header, i);
+			panes.push(header.slice(i, e)); i = e;
+		}
+		if (!labels.length || labels.length !== panes.length) return { header, note: "" };
+		const left = labels.map((label, i) => ({ label, pane: panes[i] })), out = [];
+		for (const t of c.tabs ?? []) {
+			const k = left.findIndex((x) => new RegExp(t.match, "iu").test(x.label));
+			if (k >= 0) out.push({ label: t.label, pane: left.splice(k, 1)[0].pane });
+		}
+		if (!out.length) return { header, note: "" };
+		const all = [...out, ...left];
+		const pad = header.slice(0, open.index).match(/[ \t]*$/)[0];
+		let h = header.slice(0, start) + "\n" + all.map((x) => x.pane).join("\n") + "\n" + pad + header.slice(end);
+		h = h.replace(ul[0], () => '<ul class="nav nav-tabs">\n' + all.map((x) => "<li><a>" + x.label + "</a></li>").join("\n") + "\n</ul>");
+		const note = left.length && c.todo_extra
+			? NotesAndComments.redFlag(Utils.FillTemplate(c.todo_extra, { tabs: left.map((x) => "«" + x.label + "»").join(", ") }), run, "todo") : "";
+		return { header: h, note: note || "" };
 	}
 
 	/**

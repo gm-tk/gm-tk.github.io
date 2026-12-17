@@ -170,7 +170,8 @@ class Utils {
 	 */
 	static TitleCaseWords(words, specialTokens = {}, smallWords = []) {
 		return words.map((w, i) => {
-			if (specialTokens[w]) return specialTokens[w];
+			// a word of the list itself, never one every object carries: «constructor» printed «function Object() { [native code] }» (env OWNWORDS_OFF)
+			if ((Object.prototype.hasOwnProperty.call(specialTokens, w) || (typeof process !== "undefined" && process.env?.OWNWORDS_OFF)) && specialTokens[w]) return specialTokens[w];
 			if (i > 0 && smallWords.includes(w)) return w;
 			return w.charAt(0).toUpperCase() + w.slice(1);
 		}).join(" ");

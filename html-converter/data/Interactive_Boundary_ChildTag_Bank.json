@@ -42,6 +42,36 @@
 				"bold_line_max_words": 12,
 				"max_items": 80
 			},
+			"accordion_dash_number": {
+				"_doc": "THE PANEL NUMBER AFTER A DASH. «[Accordion – Tab 1]» … «[Accordion – Tab 4]» (PWY1001 lesson 2.1) and «[accordion – 2]» number the accordion's panels as «[accordion 2]» does. The dash hid the number, so the panel that follows a panel with a table opened a second accordion, and the third and fourth panels stayed on the hand-off page; the published page is one accordion of four. The tag is read as «[accordion N]».",
+				"enabled": true,
+				"env": "ACCDASHNUM_OFF",
+				"pattern": "^\\[\\s*accordion\\s*[\u2013\u2014-]\\s*(?:(?:tab|panel|item)\\s*)?(\\d{1,2})\\s*\\]$"
+			},
+			"quiz_table_ends_accordion": {
+				"_doc": "A QUIZ TYPED IN A TABLE AFTER THE ACCORDION IS NOT IN IT. «[Accordion] Tips for answering the questions:» with three bullets, then a table opening «[MTK Quiz – engagement trigger] 1C Teamwork» (PWY1002 lesson 1.1): the accordion's capture took the quiz table, so neither was built. The published page is a one-panel accordion, then the activity box. The accordion ends before a table whose first cell opens with table_open_pattern, when it holds at least one line of its own and neither the writer's closer nor another accordion tag follows the table before a stop tag.",
+				"enabled": true,
+				"env": "ACCQUIZEND_OFF",
+				"table_open_pattern": "^\\[\\s*MTK\\s*quiz\\b",
+				"stop_tags": ["h1", "h2", "h3", "activity", "end activity", "lesson", "end page", "page break"]
+			},
+			"file_after_name": {
+				"_doc": "A FILE REQUEST TYPED AFTER THE FILE'S NAME. «[body] Assessment Task US 29302 [insert file] [dev - from folder …]» (XDLS911 lesson 1, 28 lines): the published page builds each as a button with that name, as it does «[insert file] NAME». The line is read as «[button] NAME»; the developer's note after the request stays a note.",
+				"enabled": true,
+				"env": "FILEAFTERNAME_OFF",
+				"name_tags": ["body"],
+				"request_pattern": "^\\[\\s*insert file\\s*\\]?\\s*",
+				"name_max": 90
+			},
+			"linked_picture": {
+				"_doc": "A PICTURE THAT IS A LINK, TYPED IN FOUR LINES. «[Image to link: Left]», «Image: <stock picture>», «Link: <address>», «[Label: Left] Try the Te Papa activity book.» (ANZH205 lesson 7, five places in three accordion panels): PageForge kept the labels and lost the pictures and the addresses. The published page has the picture and the label under it, both linked. The four lines are read as «[image]» and a «[body]» line whose words carry the address; with no label, the link's own words.",
+				"enabled": true,
+				"env": "LINKEDPIC_OFF",
+				"opener_pattern": "^\\[\\s*image to link\\b",
+				"picture_pattern": "^\\[?\\s*image\\s*[\\]:]",
+				"link_pattern": "^\\[?\\s*link\\s*[\\]:]?\\s*$",
+				"label_pattern": "^\\[\\s*label\\b"
+			},
 			"table_cell_accordion": {
 				"_doc": "AN ACCORDION TYPED AS A TABLE OF NUMBERED CELLS. «[Accordion]» then a table whose cells each open with a numbered accordion tag: one cell a panel («[Accordion 1] Casual vs respectful language / [Body] In Samoan culture …»), or a title cell and a text cell («[accordion 1] / Check the agreement ║ [accordion text 1] / Find the exact term …», in rows or in columns). The panel walk read the table as one member before any panel opened and left the whole accordion on the hand-off page; the published pages build an accordion with one panel per number. The table is unfolded in the scanner into «[accordion N] title» lines, each followed by its cell's lines (the cell's line breaks are its paragraphs), and an «[end accordion]» after the last panel unless the writer typed one. A table with any cell that opens with no numbered accordion tag, a number missing or doubled, or a panel with no title or no text is left as it is.",
 				"enabled": true,
@@ -52,6 +82,18 @@
 				"cell_line_break": " / ",
 				"min_panels": 1,
 				"clean_panels_only": true,
+				"title_row_over_texts": {
+					"_doc": "A ROW OF TITLES OVER A ROW OF TEXTS. «[accordion tab 1] / Where it is ║ [accordion tab 2] / When it is ║ …» with the four texts in the row below and no tag of their own (PWY1008 lesson 1.3): an untagged cell is the text of the title directly above it, when that title has none yet.",
+					"enabled": true,
+					"env": "ACCTITLEROW_OFF"
+				},
+				"cell_link_tags": {
+					"_doc": "A LINK'S ADDRESS TYPED IN A TAG INSIDE A PANEL'S CELL. «YouthLaw [hyperlink https://youthlaw.co.nz/] can provide …» (PWY1009 lesson 3.3): the closing bracket, typed in its own red run, was read as a writer's note the panel would lose, and the whole accordion stayed on the hand-off page. The name just before the tag (label_pattern: a run of capitalised words) carries the address, as published; a line with no such name is left as typed.",
+					"enabled": true,
+					"env": "ACCCELLURL_OFF",
+					"pattern": "\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*hyper\\s?link[^\\]\\[]*\\[\\/RED TEXT\\]\\u{1f534}\\s*(https?:\\/\\/[^\\s\\u{1f534}]+)\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}",
+					"label_pattern": "(\\p{Lu}[\\p{L}\\p{M}]*(?:\\s+\\p{Lu}[\\p{L}\\p{M}]*)*)\\s*$"
+				},
 				"panel_tags": ["body", "image", "video", "external link", "link", "caption"]
 			},
 			"body_then_heading_tag": {
@@ -390,6 +432,16 @@
 				]
 			},
 			"nested_interactive_absorb_note": "(As in OSAI501-03.) A DIFFERENT-type interactive opener that the writer authored INSIDE a host widget's content (e.g. a [shape hover] typed inside an [Accordion 5] panel, OSAI501-03 'When AI is not appropriate') is ABSORBED as a nested sub-bundle of the host instead of TERMINATING it (the default at the foot of #swallowMembers). The host keeps walking AFTER the nested widget's members, so a later same-type continuation ([Accordion 5] 'Managing risks', the writer's duplicate-numbered panel 6) rejoins the host as one bundle — matching the human's single <div class=accordion> with the shapeHover nested in panel 5's accContent. The nested widget is recursively swallowed into its own sub-bundle (registered for its own cv2-index + manifest entry) and rendered as an honest nested placeholder by the accordion builder; the host's range still consumes the nested items (no double-render). MAP host->[absorbable nested types] keeps the blast radius tight: only accordion->shapeHover (a handful of human pages nest this). env NESTABSORB_OFF lets the nested widget terminate the host and get its own top-level placeholder.",
+			"numbered_panel_ahead": {
+				"_doc": "PANEL N HOLDS EVERYTHING UP TO PANEL N+1. «[Accordion 2] … [H4] For example: / three bullets / [Image] … [Accordion 3] …» (PWY1001 lesson 2.1): the one sub-heading in the panel, and the [Body] line after a table in the next, were each read as a new section, so one accordion of four was cut into three. When the writer closes the numbered set with «[End accordion]» further on, with only its next panels between and no activity or page heading, a heading or a [Body] line belongs to the panel it stands in. A set with no such closer is read as before: there, text after a panel is often the lesson going on (CEDR501, XDLS911, TWHK907).",
+				"enabled": true,
+				"env": "ACCPANELAHEAD_OFF",
+				"types": ["accordion"],
+				"number_pattern": "^\\[\\s*accordion\\s*(?:(?:tab|panel|item)\\s*)?(\\d{1,2})\\b",
+				"closer_tags": ["end accordion"],
+				"other_interactive_stops": true,
+				"stop_tags": ["h1", "activity", "end activity", "lesson", "end page", "page break"]
+			},
 			"numbered_series_absorb": {
 				"enabled": true,
 				"hosts": [

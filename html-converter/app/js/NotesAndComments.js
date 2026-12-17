@@ -147,7 +147,9 @@ class NotesAndComments {
 			&& !(typeof process !== "undefined" && process.env && process.env[tl.env || "TODOLEAD_OFF"])) {
 			const lead = String(tl.prefix ?? "Designer/Developer To Do:");
 			const s0 = String(text ?? "").trim();
-			if (lead && s0.toLowerCase().startsWith(lead.toLowerCase())) { text = s0.slice(lead.length).trim(); kind = "todo"; }
+			const al = tl.also, alOn = !!al && al.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[al.env ?? "TODOLEADLONG_OFF"]);
+			const hit = [lead, ...(alOn ? (al.prefixes ?? []) : [])].find((x) => x && s0.toLowerCase().startsWith(x.toLowerCase()));
+			if (hit) { text = s0.slice(hit.length).trim(); kind = "todo"; }
 		}
 		// SOURCE-split the prefix. A writer-to-Creative-Services instruction (kind
 		// "cs": a retained note recognised via the Instruction_Cues vocabulary, a

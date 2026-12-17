@@ -104,6 +104,12 @@
 			"enabled": true,
 			"env": "TODOLEAD_OFF",
 			"prefix": "Designer To Do:",
+			"also": {
+				"_doc": "The prefix's longer form, still used by the XOTP adapter's overview note and by some writers, is the same To Do: without it the 12 XOTPB pages read «Writers Note: Designer/Developer To Do: paste the overview …». Env TODOLEADLONG_OFF.",
+				"enabled": true,
+				"env": "TODOLEADLONG_OFF",
+				"prefixes": ["Designer/Developer To Do:"]
+			},
 			"_doc": "A red line that already OPENS with the ledger's To Do prefix is a designer To Do, not a writer's instruction: it renders with todo_form ('Designer To Do: …') instead of cs_form ('Writers Note: Designer To Do: …'). It serves converter-generated To Do notes that travel the red-text path, such as the XOTP adapter's overview note (Input_Doc_Rules adapter overview_link_only_todo). Env TODOLEAD_OFF restores the Writers Note form."
 		},
 		"ledger_note_scheme": {
@@ -2423,6 +2429,16 @@
 				"_doc": "THE BLACK-LINE RIDER. A writer can make the bracket the ANCHOR TEXT of a hyperlink to the asset (BLLR201 '[Audiovisual item 1]', '[audiovisual item 4]'), so the block carries NO red span at all — it is a BLACK item, never reaches the orphan branch, and would print as a visible <p>[Audiovisual item 1]</p>. This rule catches it: a BLACK item whose ENTIRE text is one of the three families' brackets becomes the same todo note, with any hyperlink target carried in the note text. [Item N] markers inside BILINGUAL TABLE CELLS (TRR102/TRR106/TRR109) are rendered by the table path and are not touched. Env TODOBLACK_OFF turns off the rider alone.",
 				"whole_line": true
 			},
+			"box_file_first": {
+				"_doc": "A BOX TAG THAT NAMES THE WRITER'S PRODUCTION FILE KEEPS ITS OWN WORDS. «[Alert side box with Pretzel image Audiovisual item # 8 pretzel man __Audiovisual Request Template.docx__ ] ihr is the same relationship as for du …» (GEFUN01, four boxes): the linked file stands inside the tag's brackets, so the box opened with the file as its content and the words after the closing bracket fell outside it. The file becomes the developer's note in front of the box and the words after the bracket are the box's, as the published page has them. Only when the tag's own black words are exactly one linked file and the next red span of the same line is the closing bracket.",
+				"enabled": true,
+				"env": "BOXFILEFIRST_OFF",
+				"tags": ["alert"],
+				"href_pattern": "sharepoint\\.com/:[wix]:",
+				"label_pattern": "\\.(?:docx?|xlsx?)\\s*$",
+				"bracket_pattern": "^\\s*\\]\\s*$",
+				"note": "the writer's file «{label}». Link: {url}"
+			},
 			"resource_link_line": {
 				"_doc": "THE WRITER'S LINK TO THE AUDIO FILES IS THE DEVELOPER'S NOTE. The phonics writers end an activity with a line that is only a label linked to where the recordings are kept — '__Audios__ [LINK: https://drive.google.com/…/folders/…]', '__Audio Script__', '__Audio - Words Mod 1 Set 1 SATPIN__'. The page showed the label as learner text ('<p>Audios</p>', inside the side alert when one was open) and lost the address; the human pages show neither. A black line whose words are only such a label (label_pattern) and whose one hyperlink points to Google Drive / Docs or SharePoint (host_pattern) becomes the Designer To Do naming the label and the address. OFF = the label as learner text, the address lost.",
 				"enabled": true,
@@ -3840,6 +3856,11 @@
 				"heading_tags": ["h1", "h2"]
 			},
 			"scan_within_activity": {
+				"stop_at_next_activity": {
+					"_doc": "A NOTE BELONGS TO THE ACTIVITY IT IS TYPED IN. The search for a supervisor note inside an activity skips whatever an interactive has claimed, and it skipped the next activity's own opening tag too when a widget owned it: WJFUN106's note typed in activity 3C was built at the top of 3A, two activities back. A claimed item that opens another activity ends the search. Env SUPNEXTACT_OFF.",
+					"enabled": true,
+					"env": "SUPNEXTACT_OFF"
+				},
 				"enabled": true,
 				"_note": "The writer also places the note MID-activity ([Activity][body][supervisor note][video][end activity]); the human STILL hoists it into the box panel as the FIRST child (as in BLL225-2.0 2E). Some human super-content boxes have no WT note at all (human-added/duplicated notes) — editorial, not generated. The opener lookahead scans forward to the activity's natural boundary (mirroring container_auto_close.activity_close_before semantics: section heading after content / next activity / any auto-close directive or tag / closer / section marker), skipping bundle-consumed members (a note after an embedded interactive still belongs to the box). The found note is consumed IN PLACE (loop index unchanged — the content between opener and note must render); the main loop skips it on arrival via its consumedBy mark. Env SUPSCAN_OFF uses the immediate-only lookahead; SUPNOTE_OFF turns off the whole super-content mechanism."
 			}
@@ -3972,6 +3993,19 @@
 					"enabled": true,
 					"env": "TAILNUMTAG_OFF",
 					"new_box": true,
+					"interactive_word": {
+						"_doc": "«[radio interactive] 2A: Include it or not?» (PWY1006): the word «interactive» in the widget's tag is an activity alias, so the tag was taken for an [activity] tag and its tail's title was lost. A tag whose only activity word is «interactive» is a widget tag. Env TAILNUMINTER_OFF.",
+						"enabled": true,
+						"env": "TAILNUMINTER_OFF",
+						"aliases": ["interactive"]
+					},
+					"split_number": {
+						"_doc": "THE NUMBER AND THE TITLE SPLIT BY A RED RUN. «[Radio Buttons Quiz autocheck] 3a» all red, then «Can you hear the final e?»; «[Multi Choice Quiz autocheck] 1a», a red dash, «Can you spot the sound?» (RADQ-BOX, FRFUN06); «[radio interactive]», «[Check answers button with feedback]», «2A: Include it or not?» (SELF-BOX, PWY1006): the number after the tag's bracket, and the words after the next red run on the same line, are read as the tail. Env TAILNUMSPLIT_OFF.",
+						"enabled": true,
+						"env": "TAILNUMSPLIT_OFF",
+						"red_number": "\\]\\s*(\\d{1,2}[a-z])\\s*[:.–—-]?\\s*$",
+						"next_red": "^\\s*(?:[:.–—-]|\\[\\s*check answers?\\b[^\\]]*\\])\\s*$"
+					},
 					"pattern": "^(?:Activity\\s+)?(\\d+[a-z])\\b\\s*[:.\\u2013\\u2014-]?\\s*(.*)$",
 					"inline_marker_bundle": {
 						"_doc": "A WORD SELECT TAG THAT CARRIES THE ACTIVITY'S NUMBER AND NAME IN ITS TAIL IS THE ACTIVITY'S OWN WIDGET. «[Word Select autocheck] **4a – Which final letters of the numbers wake up?**» then the instruction and the writer's marked lines (FRFUN06, CHFUN05 / 06, FRFUN08): the human opens a numbered activity box with the name as its h3 and the widget inside it. Read as an inline highlight marker the tag was dissolved, so the name shipped as a bold paragraph and the lines loose. With this on, a tag of one of these types with no [activity] tag and no table qualifier, whose tail matches the pattern above (a number with its letter, then a name of at most max_words words), is kept as a widget bundle: the tail-number rule above then opens the box with the name as its heading, and the marked lines go to the hand-off page. Env WSTAILBUNDLE_OFF.",
@@ -4066,6 +4100,24 @@
 			"flag": "This activity has no title in the Writers Template: its first line is a sentence, so it stays a paragraph. Ask the writer for the title, or use the matching journal task's title.",
 			"_doc": "KB CL-0129 (05B, 02C): an activity opens with the writer's title, else the matching journal task's title, else no heading and a visible Red Flag, never an invented one. An untagged first lead line that is a whole sentence (min_words, end_pattern) is the box's first paragraph, not its title. A line the writer tagged as a heading is not read here."
 		},
+		"title_after_widget_tag": {
+			"_doc": "THE BOX'S TITLE TYPED AFTER THE WIDGET'S TAG (KB CL-0129: an activity opens with the writer's title). «[Activity] 1F», «[Tabs]», «[H3] File rescue», then the tabs' table (TEDC401; FRFUN06 and ENWJ206 the same): the heading went into the widget and the box opened with no title. Where the box has no title of its own and the widget's first line is a heading, that heading is the title. A heading level the widget uses again names its parts (a panel, a card), so it stays; so does the first heading of a type whose parts open with headings (not_types). Env TITLEAFTERTAG_OFF.",
+			"enabled": true,
+			"env": "TITLEAFTERTAG_OFF",
+			"tags": ["h1", "h2", "h3", "h4", "h5", "heading", "activity heading"],
+			"not_types": ["accordion", "flipCard", "clickDrop", "carousel", "modal", "pathwaysPersona", "glossary"],
+			"_doc_own_tail": "«[Dropdown] Identify and justify» with a [Body] line after it (ENWJ206): the short words on the widget's own tag are the title.",
+			"own_tail_types": ["dropDown", "dragAndDrop", "multiChoiceQuiz", "radioQuiz", "typing", "reorder", "wordDrag", "selfCheck", "unclassified"],
+			"own_tail_max_words": 8,
+			"own_tail_bold": {
+				"_doc": "THE TITLE TYPED IN BOLD ON THE WIDGET'S OWN TAG (RADQ-BOX, FRFUN06: «[Word Select autocheck] **4a – Which final letters of the numbers wake up?**», «[Radio Buttons Quiz autocheck] **5b – Spot the sound**»): short words, all bold, are the box's title whatever line follows; the writer's own number before them is not shown (PageForge numbers the boxes). Env TITLEBOLDTAG_OFF.",
+				"enabled": true,
+				"env": "TITLEBOLDTAG_OFF",
+				"pattern": "^(?:[–—-]\\s*)?(?:\\d{1,2}[a-z]?\\s*[–—:.-]*\\s*)?\\*\\*(?!\\s*(?:question|q)?\\s*\\d+\\s*[.):]?\\s*\\*\\*)([^*\\n]+)\\*\\*(?:\\s*\\*\\*\\s*\\[\\s*\\*\\*)?$",
+				"number_prefix": "^\\s*\\d{1,2}[a-z]?\\s*[–—:.-]+\\s*|^\\s*\\d{1,2}[a-z]\\s+"
+			},
+			"max_words": 14
+		},
 		"owner_body_lead": {
 			"_doc": "A WRITER'S [BODY] INSTRUCTION IS NOT THE BOX'S TITLE. An interactive-owned activity box takes the first line of its lead as the <h3> title (the human opens a box with a short title). When that first lead item was typed as a [Body] paragraph — `[Activity] 2A` then `[body] Answer some questions on fake news by choosing the correct option:` then the widget — the sentence is the instruction, not a title: the human keeps it a paragraph (the gold has the sentence as text on 29 of the 32 sites where it carries the words at all). It renders as the box's first paragraph and no title heading is made from it; a heading, a title in the opener or any other lead item still takes the title as before. Env OWNERBODYLEAD_OFF restores the promotion.",
 			"enabled": true,
@@ -4097,6 +4149,15 @@
 			"keep_after_note": true,
 			"_doc_keep_after_note": "A box directly under the writer's own red note in the same column («activity note: will be taken from this merged content», «existing resource: …», a journal sentence whose id the writer left as a placeholder) is the placeholder that note describes — the developer fills it, and the human ships it filled — so it stays.",
 			"_doc": "AN ACTIVITY BOX WITH NOTHING IN IT IS NOT SHIPPED. A numbered div.activity whose only content is its own empty row > col-12 shows the learner an empty, numbered, bordered box — the human never ships one. It is left when the writer's activity opener is closed before any content reaches it: a section marker or a container right after the opener (a [Title] read as a title bar, a [Whakatauki]), a second opener read from a developer note or an «[Activity body]» line, an interactive that builds its own numbered box, or content the rules drop (a journal placeholder, a developer note). A page-level post-pass run just before the activity-number normaliser (page_number_normalise) removes such a box — and the content row around it when the box is that row's only child — so the empty box no longer takes a letter the page's real boxes need (KB constraint 62: the activity numbers consecutive). Nothing a learner could read is removed (the box is empty by construction); every removal is named in a run note with the box's id. Env EMPTYBOX_OFF ships the empty box again."
+		},
+		"loose_task_box": {
+			"_doc": "KB constraint 8 (CL-0139, locked): every task interactive (a quiz, a drag and drop, a self-check, a game) sits inside an activity box; one the writer left outside any activity gets its own box with the next number, the later boxes renumbered, and one red flag. 19 of 505 built ones stood loose on 16 pages. The box takes the line right before the interactive, and the heading above that line as its title; interactives inside one list share one box round the whole list. Only an interactive straight inside a content column; it runs right before page_number_normalise, which numbers the rest. Env LOOSETASKBOX_OFF.",
+			"enabled": true,
+			"env": "LOOSETASKBOX_OFF",
+			"column": "^col-md-8 col-12$",
+			"names": { "dragAndDrop": "drag and drop", "multiChoiceQuiz": "quiz", "radioQuiz": "quiz", "dropQuiz": "drop-down quiz", "selfCheck": "self-check", "typing": "typing task", "wordDrag": "word drag", "wordSelect": "word select", "memoryGame": "memory game", "reorder": "ordering task" },
+			"line_max": 400,
+			"flag": "Red Flag: The writer placed this {name} outside an activity, so it has its own activity box as Activity {number} (every interactive sits in an activity); any activity after it in this lesson is renumbered."
 		},
 		"page_number_normalise": {
 			"_doc": "THE PAGE'S ACTIVITY NUMBERS ARE CONSECUTIVE. KB 00B_CONVERSION_PIPELINE line 187 + constraint 62: 'the first interactive keeps the writer's activity number; each subsequent interactive takes the next letter … renumber the following activities accordingly'; constraint 65 / 05D: the MTK quiz box 'carries the next consecutive activity number even where the writer assigned none'. The human's lesson pages mostly follow {page number}{A, B, C …}. The lesson-letter rule keeps every writer id that carries a letter verbatim, so a page could ship `5A, 5A` (two writer boxes with the same id — AGH1001 L5, AGH1009 L5 / L7), `1A, 1A, 1B` (ANZH301 L1) or `4A, 4B, 2A` (AGH1007 L4 — a journal-instruction box carrying the writer's stale digit) where the human ships `5A 5B`, `1A 1B 1C`, `4A 4B 4C`. MECHANISM: ContentConverter.#pageNumberNormalise, a page-level post-pass OUTERMOST in the body chain (after #cdTilePair and the dropbox / interactive post-passes): in document order, majority_digit — on a page with a lesson number a box whose digit differs from the page's MAJORITY digit (>= 2 boxes, a strict majority) takes the majority digit (a page with no lesson number is left alone: the phase panels own their digits); dedupe_letters — a (digit, letter) already used on the page, or a letter that is not a single A–Z, takes the next unused letter for that digit; a writer's gap letters stay. Never on a page carrying a decimal id (the KB 07B `1.1` family) or a bare-digit id (the single-page section form). A duplicate id can be an extra converter box as often as the writer's repeat (ENGJ102 L4: `4A 4B 4C 4C` where the first `4C` is an empty synthetic box), so on such pages the renumber can shift a box's number away from the human's; see _note_enabled. OFF (env NUMNORM_OFF) turns it off.",
@@ -4789,6 +4850,12 @@
 				"tag_pattern": "^activity\\b"
 			},
 			"absorb_suppresses_own_render": true,
+			"later_references": {
+				"_doc": "KB constraint 96 (CL-0128): every journal reference after the module's download block is the go-to-journal heading, with no link and no button. Read: a button whose whole label is the journal and whose address is empty or the download block's own document. A button that opens a DIFFERENT document keeps its link (CEDW501 gives a separate page for each part). Env JOURNALLATER_OFF.",
+				"enabled": true,
+				"env": "JOURNALLATER_OFF",
+				"match": "<a\\b[^>]*?href=\"([^\"]*)\"[^>]*>\\s*<div class=\"(?:button(?: (?!downloadButton)[A-Za-z]+)?|externalButton)\">\\s*(?:go\\s+to\\s+)?(?:(?:your|the)\\s+)?(?:(?:learning|reflection|{code})\\s+)?journal[.!]?\\s*</div>\\s*</a>(?:\\s*<p class=\"cv2-note\"[^>]*>Designer To Do: Wire this button[^<]*</p>)?"
+			},
 			"first_reference": {
 				"enabled": true,
 				"env": "JOURNALFIRST_OFF",
@@ -4941,6 +5008,16 @@
 		}
 	},
 	"interactive_placeholder": {
+		"module_menu_tabs": {
+			"_doc": "THE MODULE'S OWN TABS ARE NOT TABS TO BUILD (TAB-CAP-F). (1) «[Side tabs]» on the overview page with nothing but the lessons' names under it (CEDT102, CEDO301) is the module's lesson menu, which the page's crumbs and the course site already give: no hand-off box. (2) The overview page's own two tabs («[Tab 1] Learning Intentions», PWY1002) are built in the page's menu: the hand-off list does not list them again. (3) Any other listed item whose box stands on no page says so, instead of naming a box that is not there. Env MENUTABS_OFF.",
+			"enabled": true,
+			"env": "MENUTABS_OFF",
+			"side_tabs_pattern": "\\[\\s*side\\s*tabs?\\s*\\]",
+			"max_title_words": 8,
+			"on_page_share": 0.8,
+			"left_out": "  LEFT OUT: {n} set(s) of tabs that are the module's own menu (already on the overview page, or the lesson menu).",
+			"no_box": "Placeholder marker: none — no box stands on the page for this one; check the lines below against the page"
+		},
 		"capture_free_request": {
 			"enabled": true,
 			"env": "CAPFREEREQ_OFF",
@@ -5455,6 +5532,15 @@
 			"enabled": true,
 			"title_tags": ["title bar"],
 			"default_title": "Need help?",
+			"button_words": {
+				"_doc": "THE TIP TYPED INSIDE THE HINT BUTTON'S OWN TAG. «• A whakataukī that you like [Hint button: A whakataukī is a Māori saying …]» (TRM1FUN116) read as a link button whose label was the tip, going nowhere. It is a hint: the tip is the hint's words; after a bullet the trigger stands at the end of the bullet and the tip under the list, as published; elsewhere it takes the hint link. Env HINTBUTTONWORDS_OFF.",
+				"enabled": true,
+				"env": "HINTBUTTONWORDS_OFF",
+				"tag_pattern": "^\\[\\s*hint\\s+button\\s*:\\s*([^\\[\\]]+?)\\s*\\]$",
+				"min_words": 4,
+				"title": "Hint",
+				"after_bullet_pattern": "\\s*</li>\\s*</ul>\\s*$"
+			},
 			"tip_after_tag": {
 				"_doc": "THE TIP TYPED AFTER THE HINT TAG. BLL253 types «[hint button] Use the bold words to scan the text. They will help you find the information you are looking for.» above its questions; ENGC403 «[insert hint button] Notice that this speech is not as strong as the one modelled.». The words after the tag are too long to be the link's own label (opener_text_title), so no title was found and the hint stayed a placeholder. When the words after the tag are longer than a label (more than opener_text_title.max_words) and no title is tagged, they are the hint's tip, under the link title, and the lines the request holds after it (BLL253's five questions) follow the hint on the page. A tag that names a slider («[Hint slider] The word jumped could also be: ? leapt, sprang …», WJFUN212) is a hint slider\u0027s row, not this form (deny_tag_pattern); nor is a question after the tag («How many different ways can the equilateral triangle fit into its hole?», MXEX401; GEFUN02, SPNO901): the published pages make it a one-row hint slider, the question on its front (deny_text_pattern) (the published BLL253 page: «Hint» opening that sentence). Env HINTTIPLINE_OFF.",
 				"enabled": true,
@@ -5885,17 +5971,29 @@
 		},
 		"dragAndDrop": {
 			"auto_check_any": {
-				"_doc": "The writer's «autocheck» on every form of drag and drop: the picture form followed it (BLLR204), the text form did not — FRNO901 «[Drag and drop autocheck] 4B Match the ages», CHNO901 «[drag and drop] [auto check]» and «[autocheck]» as its own red tag. The published drag and drops are «dragAndDrop autoCheck» with Reset alone. The text form only: OSAI301’s column sort («[drag and drop column autocheck]») is published without it. Env DDAUTOCHECK_OFF.",
+				"_doc": "The writer's «autocheck» on every form of drag and drop: the picture form followed it (BLLR204), the text form did not — FRNO901 «[Drag and drop autocheck] 4B Match the ages», CHNO901 «[drag and drop] [auto check]» and «[autocheck]» as its own red tag. The published drag and drops are «dragAndDrop autoCheck» with Reset alone. Env DDAUTOCHECK_OFF.",
 				"enabled": true,
 				"env": "DDAUTOCHECK_OFF",
 				"pattern": "auto\\s*-?\\s*check",
-				"drop_buttons": ["undo hidden", "checkAnswer hidden"]
+				"drop_buttons": ["undo hidden", "checkAnswer hidden"],
+				"columns": {
+					"_doc": "The column sort follows the writer's «autocheck» too («[Drag and drop column autocheck] 1B Sort the greetings», FRNO901). Of the pool modules whose writer asks for it and whose column sort PageForge built without it, the published sorts of FRFUN06, FRNO901, FRNO902, JPFUN02, PWY1009, OSAH501 and OSSM501 check themselves (7 modules); OSAI301's and OSBY401's do not (2). Env DDCOLAUTOCHECK_OFF.",
+					"enabled": true,
+					"env": "DDCOLAUTOCHECK_OFF"
+				}
 			},
 			"list_marks": {
 				"_doc": "The writer's list marks are not part of a prompt or tile: TWHK902 types its seven prompts «1. Polar bear on melting ice cap.», «2.Forest fire …», PWY1011 bullets them («• Your payslip shows 15 hours …»), and the published drag and drops read «Polar bear on melting ice cap.», «Your payslip shows 15 hours …». A mark is dropped only when every prompt (or every tile) of the drag and drop carries one. Env DDLISTMARK_OFF.",
 				"enabled": true,
 				"env": "DDLISTMARK_OFF",
-				"classes": ["question", "drag"]
+				"classes": ["question", "drag"],
+				"tiles": {
+					"_doc": "The same for tiles that carry an answer number, and for a column's label: TWHK902's tiles «a. Wildfires.», ENWJ206's «• Tells about a real person’s life.» and PWY1009's column «• Information» are published without the mark. A bullet character is dropped wherever it opens a tile or label; a letter or number only when a space follows it and every tile carries one (BLLR202's «7.30 am» is a time). Env DDTILEMARK_OFF.",
+					"enabled": true,
+					"env": "DDTILEMARK_OFF",
+					"bullet_pattern": "^\\s*[•·▪●◦]\\s*(?=\\S)",
+					"order_pattern": "^(?:[a-z]|\\d{1,2})[.)]\\s+(?=\\S)"
+				}
 			},
 			"enabled": true,
 			"open": "<div class=\"dragAndDrop\" layout=\"standard\">\n<div class=\"row\">\n<div class=\"col-6 questionContainer\">",
@@ -6140,6 +6238,16 @@
 					"corner_pattern": "^[A-Za-z]+$",
 					"label_tail_pattern": "^\\s*\\d+$"
 				},
+				"list_cells": {
+					"_doc": "A SORT TYPED AS LISTS UNDER PLAIN HEADINGS. «Hard c making a /k/ sound ║ Soft c making a /s/ sound» over «can / cover / cold / picnic ║ city / centre / pencil / dance» («Drag it to the correct group», BLLR207): every cell is a list of things to sort, yet with no bold or red heading the two-column table was read as matching pairs, the whole list on one tile («city / centre / pencil / dance»). The category may also open its row («1. Respect ║ Talofa lava / Fa'aaloalo / Tōsā soifua», SMFUN01: only when the line above or the tag names a sort, sort_cue_pattern) or open its own cell with a colon («Do this later: / Reading books. / …», XGF9003's four squares). Built as the knowledge base's column layout, one tile a thing. Env DDLISTCELL_OFF.",
+					"enabled": true,
+					"env": "DDLISTCELL_OFF",
+					"split": "\\s/\\s|\\n",
+					"heading_max_words": 8,
+					"heading_reject": "_{3,}|https?:|\\?",
+					"row_number": "^\\s*\\d+[.)]\\s+",
+					"sort_cue_pattern": "\\b(?:columns?|sort(?:ing)?|categor\\w*|groups?)\\b"
+				},
 				"trailing_empty_cells": {
 					"_doc": "AN EMPTY CELL AT A ROW'S END IS NOT A COLUMN. GEO1005 lesson 4's sort table has three headings, but one row («Airport closed ║ Liquefaction ║ People traumatised ║») ends with a stray empty cell, so the table measured four wide and the column form refused it. Empty cells at the end of a row are left out before the table is measured. Env DDCOLTRAIL_OFF.",
 					"enabled": true,
@@ -6378,6 +6486,11 @@
 			"close": "</div>"
 		},
 		"accordion": {
+			"panel_links": {
+				"_doc": "THE WRITER'S LINKS IN A PLAIN PANEL STAY LINKS. An accordion whose panels hold only text, or text and one picture, is built by the strict paths, whose text renderer carried no links: a phrase the writer linked in Word inside such a panel came out as plain words, where a richer panel kept it. The panel's paragraphs and bullets take the accordion's own links; the title does not.",
+				"enabled": true,
+				"env": "ACCPANELLINK_OFF"
+			},
 			"head_layout_word": {
 				"_doc": "The writer's layout word is not part of the panel title: OSSC301 types its panel table's first column as the red word «front» then «Netsafe», and the title read «front  Netsafe» where the published title is «Netsafe». A lower-case «front» or «back» before a capitalised title is dropped. Env ACCHEADWORD_OFF.",
 				"enabled": true,
@@ -6421,6 +6534,13 @@
 				"_doc": "THE PANEL'S BULLETS ARE A LIST: the strict text-only and image accordion paths (InteractiveBuilder.#accordionTextOnly / #accordionWithImages) render each panel body line as its own <p>, so without this the writer's `• …` bullets would show the glyph in a paragraph (BLL116 2.0 `<p>• Where do you think Sant and Nat are playing?</p>`) where the human lists them (`accContent > ul > li`). A run of consecutive `•` lines is ONE <ul> of <li>s (glyph dropped); other lines keep their <p>; a panel with no bullet is unchanged. The rich / panel-delimiter paths already list bullets through the page renderer. Env ACCBULLETLIST_OFF."
 			},
 			"panel_delimiters": {
+				"linked_media_address": {
+					"_doc": "THE ADDRESS IN THE LINE'S LINK. «Image: Treaty Grounds Sign Waitangi New Zealand Stock Photo» (ANZH205 lesson 7), its words a Word link to the stock page: the panel walk read the visible words only, so the picture left the panel without a note. When the words hold no address, the line's own link to a stock picture or a YouTube video is used.",
+					"enabled": true,
+					"env": "ACCLINKADDR_OFF",
+					"image_pattern": "^https?://(?:www\\.)?istockphoto\\.com/",
+					"video_pattern": "^https?://(?:www\\.)?(?:youtube\\.com|youtu\\.be)/"
+				},
 				"enabled": true,
 				"bold_lead_dash": {
 					"_doc": "THE SEPARATOR AFTER A BOLD HEAD NEVER OPENS THE PANEL. The shared bold-lead reading («**Head:** rest», used by the accordion, tabs and click-drop builders) dropped a colon after the head but kept a separator dash, so «**Ships Captain** – Story of two New Zealand boys …» put «Ships Captain» on the bar and opened the panel with «– Story of …» (the gold: «Story of …»). A dash followed by a space directly after the head is dropped the same way the colon is — the bulleted form (bullet_bold_lead) already does.",
@@ -6685,6 +6805,12 @@
 			"rich": {
 				"enabled": true,
 				"plain_cell_bubbles": true,
+				"caption_link": {
+					"_doc": "THE WRITER'S «[Link] Deep AI https://…» IN A BUBBLE'S CELL IS A LINK ON THE NAME (CAR-ALINK, TEFUN03); the address was dropped. The address stands in its own red run, after the name. Env SBCAPLINK_OFF.",
+					"enabled": true,
+					"env": "SBCAPLINK_OFF",
+					"tag_pattern": "^\\[?\\s*link\\s*\\]?$"
+				},
 				"rest_closing_paren": {
 					"_doc": "A bubble's words are tidied of stray punctuation at their end; a closing bracket that closes one the writer opened stays («Ō or o means ‘of’ (so does a, ā)», ENGS101 lesson 3, lost its «)»). Env SBRESTPAREN_OFF.",
 					"enabled": true,
@@ -6866,7 +6992,8 @@
 						{
 							"prefix": "BLLR",
 							"prev_re": "\\b(?:avatar|bookworm)\\b",
-							"img": "<img class=\"img-fluid imageCentral\" alt=\"Kōwhai Quill, a friendly bookworm character\" loading=\"lazy\" src=\"bookworms/bookworm_1.jpg\">",
+							"img": "<img class=\"img-fluid imageCentral\" alt=\"Bookworm\" loading=\"lazy\" src=\"bookworms/bookworm_1.jpg\">",
+							"alt_before": { "_doc": "KB 14F / 14B2: the bookworm's alt is the registry's «Bookworm»; switched off, the earlier words. Env WORMALT_OFF.", "env": "WORMALT_OFF", "from": "Bookworm", "to": "Kōwhai Quill, a friendly bookworm character" },
 							"image_col": "<div class=\"col-4 paddingL\">",
 							"col_open": "<div class=\"col-8 paddingR\">",
 							"bubble": "<div class=\"bubble-basic no-hover bubble-left\">{text}</div>"
@@ -7293,6 +7420,11 @@
 					"enabled": true,
 					"_note": "A WHOLLY-RED ROW IS EITHER A ROLE ROW OR THE LABEL ROW. A wholly-red row is normally refused, because a flipCard table is laid out as entirely-red [front]/[drop] rows over the card faces — but OSAI201-3.0 IS that shape and its human developer built TABS from it, taking the four labels from the row BENEATH the 'front' marker row. So: a wholly-red row whose cells reduce to a ROLE WORD names the row beneath it (label row, then content rows); a wholly-red row whose cells reduce to real, distinct, short TEXT is the label row itself (TEDC401-1.0's 'Tab 1: Step 1'). Anything else still declines. Both match the human build (OSAI201, TEDC401-1.0).",
 					"role_words": ["front", "back", "drop", "label", "title", "heading", "body", "content", "text", "image", "images", "answer"]
+				},
+				"panel_bold": {
+					"_doc": "THE WRITER'S BOLD STAYS IN A TAB READ FROM A TABLE. The reader takes the bold marks off every cell so a label reads plain, and took them off the panels' own words too: OSAI201 lesson 3's «Keep it secret, keep it safe.», TEDC401 lesson 1's «Identify» / «Evaluate» / «Improve», bold as typed on the published pages. A panel's lines keep them; a mark left without its pair on a line goes. Env TABPANELBOLD_OFF.",
+					"enabled": true,
+					"env": "TABPANELBOLD_OFF"
 				},
 				"label_prefix_strip": {
 					"enabled": true,
@@ -7769,6 +7901,13 @@
 				"_doc": "A SLIDE'S ADDRESS ON A LOGIN WALL IS THE DEVELOPER'S RECORD, NOT A LEARNER FRAME. A carousel cell whose address is a SharePoint draft ('[Video 1] …/:v:/…') or a document the writer links in the slide ('[embed] … [LINK: …/:b:/…]', twenty PDF slides on one page) was framed as a video slide — a sign-in wall inside the slideshow; the human pages never frame it. The carousel's video embed asks the body path's login-wall reading first (elements.video_login_wall and its document_hosts — MediaBuilder.LoginWallFrame) and ships the red flag naming the slide's words and the address over the empty frame shell, inside the slide. Env CARLOGINWALL_OFF restores the generic frame in the slide."
 			},
 			"rich_slides": {
+				"rollover_text": {
+					"_doc": "A SLIDE'S ROLLOVER STAYS IN ITS SENTENCE. «… they could add to your kete [rollover text: basket] of knowledge …» (CEDR203, slide 4) came in three pieces, so the slide's sentence was three paragraphs and the definition one of them; the published page keeps the sentence whole with «kete» as the hover word. The red marker opened and not closed, its definition and the closing bracket after it become the hover of the word before. Env CARROLLOVER_OFF.",
+					"enabled": true,
+					"env": "CARROLLOVER_OFF",
+					"open_pattern": "^\\s*\\[\\s*(?:rollover|hover)\\s+(?:text|definition)\\s*:\\s*$",
+					"close_pattern": "^[\\]\\s]*\\][\\]\\s]*$"
+				},
 				"member_vocabulary": {
 					"enabled": true,
 					"note_asset_requests": true,
@@ -7974,6 +8113,35 @@
 				"line": "<p>{text}</p>",
 				"content_open": "<div class=\"clickDropContent\">",
 				"content_close": "</div>"
+			},
+			"picture_label": {
+				"_doc": "CLK-CAP-E: A BUTTON WHOSE LABEL IS A PICTURE'S ADDRESS IS THAT PICTURE. SCES401 lesson 7 types «[click drop][image] <iStock page>»: the button held the red note about the picture's source; the published page's picture is itself clicked (knowledge base 04A, picture triggers). Words beside the address are the caption above it (XDLS908 «Memes»). Env CDPICLABEL_OFF.",
+				"enabled": true,
+				"env": "CDPICLABEL_OFF",
+				"caption": "<h5>{caption}</h5>",
+				"image_class_attr": "class=\"img-fluid clickDrop imgBorder\"",
+				"row_open": "<div class=\"row\">",
+				"col": "<div class=\"col\">{picture}</div>",
+				"col_many": "<div class=\"col-md-4 col-12\">{picture}</div>",
+				"row_close": "</div>",
+				"row_max": 4
+			},
+			"picture_table": {
+				"_doc": "CLK-CAP-E: A TABLE OF PICTURES AND THE WORDS BEHIND THEM. XDLS912, XFUN02 and TWHA902 type a picture and its words on each row, XTAS103 a row of pictures over a row of words, OSSM401 the same under «front» and «drop»: the whole set went to the hand-off page. Each picture is now clicked to show its words. Only iStock pictures and plain words; anything else keeps its hand-off box. Env CDPICTABLE_OFF.",
+				"enabled": true,
+				"env": "CDPICTABLE_OFF",
+				"face_pattern": "^(front|drop|back|reveal|image|text)$",
+				"header_pattern": "^(images?|captions?|pictures?|text|words|front|back|drop)$",
+				"image_tag_pattern": "\\u{1F534}\\[RED TEXT\\]\\s*\\[?\\s*(?:insert\\s+)?images?\\s*\\d*\\s*\\]?\\s*\\[/RED TEXT\\]\\u{1F534}",
+				"caption": "<h5>{caption}</h5>",
+				"caption_max_words": 8,
+				"name_max_words": 12,
+				"image_class_attr": "class=\"img-fluid clickDrop imgBorder\"",
+				"row_open": "<div class=\"row\">",
+				"col": "<div class=\"col\">{picture}</div>",
+				"col_many": "<div class=\"col-md-4 col-12\">{picture}</div>",
+				"row_close": "</div>",
+				"row_max": 4
 			},
 			"general_items": {
 				"label_colon": {
@@ -8998,7 +9166,41 @@
 				"_answer_key_note": "A highlighted ANSWER-KEY line — `✅Correct Answer: B` (ARFUN04, whose option letters run b–e while its gold reads B as the 2nd option) — is never an option and never a tick; with it set aside the question has no ticked option and guard (a) declines (the key's letter is not guessed)."
 			}
 		},
+		"_show_answer_button": {
+			"_doc": "THE «[Show answer]» TYPED AFTER A BUILT WIDGET IS A BUTTON (CLK-MISS-B). OSGM301, OSGM401 and OSGM501 type «[Show answer] CS can this please appear when ākonga confirm all the sliders» after three sliders, then the words it opens; the published page has a «Show answer» button and the words in its panel. Read only where every captured part after the request is the writer's own text and stands straight after the widget. Env SHOWANSBTN_OFF.",
+			"enabled": true,
+			"env": "SHOWANSBTN_OFF",
+			"types": ["slider"],
+			"pattern": "\\[\\s*(show|reveal)\\s+(?:the\\s+)?(answers?)\\s*\\]",
+			"form": "<div class=\"button clickDrop\">{label}</div>\n<div class=\"clickDropContent\">\n{body}\n</div>"
+		},
 		"typing": {
+			"numbered_list": {
+				"_doc": "TYPING QUESTIONS THE WRITER NUMBERED ARE A NUMBERED LIST (TYP-TAG-B): the published quizzes keep the numbers (a list in 13 containers, typed numbers in 6; MXDB303 alone drops them). The knowledge base's row stays, inside the list item, as BLLR204 and WJFUN304 have it. Read when every question is a numbered line and no other line stands between them. Env TYPNUMLIST_OFF.",
+				"enabled": true,
+				"env": "TYPNUMLIST_OFF",
+				"open": "<ol>",
+				"item": "<li>\n{row}\n</li>",
+				"close": "</ol>"
+			},
+			"answer_label": {
+				"_doc": "THE WRITER'S «Answer:» BEFORE THE RED ANSWER IS A LABEL (TYP-REWORD-A, FRFUN08 «1. Je vais à le cinéma. Answer: au»): the box itself is the answer, so the label is not shown. Env TYPANSLABEL_OFF.",
+				"enabled": true,
+				"env": "TYPANSLABEL_OFF",
+				"pattern": "\\s*\\b(?:correct\\s+)?answers?\\s*:\\s*$"
+			},
+			"answer_full_stop": {
+				"_doc": "AN ANSWER TYPED WITH ITS SENTENCE'S FULL STOP IS RIGHT WITHOUT IT. The quiz compares what the learner types with the answer letter by letter, so «Triangle A is [correct] equilateral.» marked «equilateral» wrong (19 boxes: MXDB303, BLLR202, BLLR203; 53 of 4,822 published answers keep a stop). The box takes both. Env TYPSTOP_OFF.",
+				"enabled": true,
+				"env": "TYPSTOP_OFF",
+				"pattern": "([\\p{L}\\p{N}])\\.$"
+			},
+			"opening_line": {
+				"_doc": "THE LINE THAT NAMES THE WORD A PART ASKS ABOUT STANDS INSIDE THE QUIZ (TYP-STRUCT-C, BLLR202 «Look at the word seasonal.», BLLR201 «Look at the word forming.»), like the later parts' own lines. Read on the last line before the first question. Env TYPOPENLINE_OFF.",
+				"enabled": true,
+				"env": "TYPOPENLINE_OFF",
+				"pattern": "^look\\s+at\\s+(?:the|this)\\s+(?:word|sentence)\\b"
+			},
 			"answer_slider": {
 				"_doc": "THE SELF-CHECK LINES A MATHS PAGE PUBLISHES AS A HINT SLIDER. A run of «[selfCheck] question» lines each with its red «Answer: …» (MXEX401 lesson 5: «What is the scale factor of this enlargement? Answer: 2») is published in these series as one hint slider, the question on the front and the answer on the back (MXEX401, MXEO401); BLL245 publishes the same form as a self-check, so the rule is kept to the listed series. Env TYPANSWERSLIDER_OFF.",
 				"enabled": true,
@@ -9106,6 +9308,22 @@
 				"table_close": "</table>\n</div>",
 				"close": "</div>",
 				"selfcheck_opener_pattern": "\\btyp(?:e|ing)\\b",
+				"question_rows": {
+					"_doc": "A TABLE OF QUESTIONS AND THEIR ANSWERS IS A LIST OF QUESTIONS (TYP-TAG-A): a table of two columns with no heading row, words on the left and nothing but the red answer on the right, is published as typing rows, the question in one column and its box in the other (MXFU402 lesson 2, 186 published columns of this form); the knowledge base's typing quiz has a row for each question and no table. Env TYPROWS_OFF.",
+					"enabled": true,
+					"env": "TYPROWS_OFF",
+					"open": "<div class=\"typing{autocheck}\" layout=\"standardNoBorder\">\n<div class=\"typingContainer\">",
+					"row": "<div class=\"row\">\n<div class=\"col-6 typingCol\">\n<div class=\"typingQuestion\">\n<p>{question}</p>\n</div>\n</div>\n<div class=\"col-6 typingCol\">\n{input}\n</div>\n</div>",
+					"close": "</div>"
+				},
+				"answer_alternatives": {
+					"_doc": "THE WRITER'S SEVERAL ANSWERS TO ONE BOX. ENGI303 types «Began / began» in one red cell, and «Possible answers 10cm», «10», «10 cm» in three cells under one heading: each is one box that takes any of them (KB 03D answer=\"a||b\"), as published. The words «possible answers» are a label; a red tick-box word means the table is no quiz (CEDK501 lesson 4's marking guide was built with «Checkbox» as the answer). Env TYPALTS_OFF.",
+					"enabled": true,
+					"env": "TYPALTS_OFF",
+					"label_pattern": "^\\s*\\(?\\s*possible\\s+answers?\\s*\\)?\\s*:?\\s*",
+					"split_pattern": "\\s+\\/\\s+",
+					"no_quiz_pattern": "^\\s*\\[?\\s*check\\s*-?\\s*box(?:es)?\\s*\\]?\\s*$"
+				},
 				"open_box_cells": {
 					"_doc": "A TABLE WHOSE CELLS ASK FOR A BOX TO TYPE IN. «[interactive] Complete the table to show all the possible genotypes and phenotypes…» over a table whose empty cells hold only «[box to type in]» (CBI1004 lesson 6.0): the human builds a typing table, an input in each of those cells. The bundle of an unnamed interactive (from_types) whose one table has min_cells or more such cells is read as this table form, each such cell an input whose answer is left open («||» — the writer gave none; the developer adds them), every other cell kept as written. The tag words are embeds.open_box.tag_pattern. Env TYPTABLEOPEN_OFF.",
 					"enabled": true,
@@ -9302,6 +9520,21 @@
 				"env": "DDNBUTTONS_OFF",
 				"html": "<div class=\"row\">\n<div class=\"activityButton reset\">Reset</div>\n<div class=\"activityButton checkAnswer hidden\">Check answers</div>\n</div>",
 				"autocheck_html": "<div class=\"row\">\n<div class=\"activityButton reset\">Reset</div>\n</div>"
+			},
+			"list_layout": {
+				"_doc": "KB 03C, the drop-down quiz's LIST layout: standalone questions, each with its own drop-down, stand in a numbered list, the question on the left and the choices on the right. Nine quizzes showed their questions as loose paragraphs, the writer's numbers gone (PHE1007, HES1006, OSAH401, SCCH301). Only where every question is a line of at least min_words words; a picture or a row statement keeps the earlier form. Env DDLIST_OFF.",
+				"enabled": true,
+				"env": "DDLIST_OFF",
+				"min_units": 2,
+				"min_words": 3,
+				"open": "<div class=\"dropQuiz{autocheck}\">\n<ol>",
+				"item": "<li>\n<div class=\"row\">\n<div class=\"col-md-6 offset-md-0 col-12 paddingR\">\n{question}\n</div>\n<div class=\"col-md-6 offset-md-0 col-12 dropQuestion\">\n{unit}\n</div>\n</div>\n</li>",
+				"close": "</ol>\n</div>"
+			},
+			"choice_set": {
+				"_doc": "THE CHOICES OF A QUIZ WHOSE WRITER TYPES ONLY THE RIGHT ANSWERS. The choices are gathered from the answers, so «Environment» and «Environment.» both stood in one list (PHE1007) and the order was the order the answers came up in, where the writer's note gives one: «the same three options to select from – Personal, Interpersonal or Societal» (HES1006). Choices that differ only by a full stop or capitals are one; a set every question shares follows the order of the writer's own red note when it names them all. Env DDCHOICES_OFF.",
+				"enabled": true,
+				"env": "DDCHOICES_OFF"
 			},
 			"container_open": "<div class=\"dropQuiz{autocheck}\">",
 			"container_close": "</div>",
@@ -9574,6 +9807,50 @@
 			"sticky_nav": { "enabled": true, "present": "stickyNav.js", "head_html": "<script src=\"js/stickyNav.js\" type=\"text/javascript\" class=\"stickyNav\"></script>" },
 			"alert_solid": { "enabled": true, "pattern": "<div class=\"alert\">", "replace": "<div class=\"alert solid\">" },
 			"carousel_border": { "enabled": true, "pattern": "(<div class=\"row carousel)(?![^\"]*\\bcarouselBorder\\b)(?=[ \"])", "replace": "$1 carouselBorder" },
+			"answer_free": {
+				"_doc": "KB 14H setting 5: every answer is accepted unless the writer marks a correct one. A quiz with no marked answer is a hand-off box (PageForge builds a quiz only from marked answers): its To Do names the form the knowledge base gives. A built sort, match or ordering activity has no all-answers form: the rule's own To Do beneath it. Env ECHANSWERS_OFF.",
+				"enabled": true,
+				"env": "ECHANSWERS_OFF",
+				"built": {
+					"classes": [
+						"dragAndDrop",
+						"reorder",
+						"wordDrag"
+					],
+					"todo": "ECH default — set this interactive so that every answer is accepted (no correct answer)."
+				},
+				"handoff": {
+					"dropDown": "ECH default — where the writer marks no correct answer, build this dropdown so that every answer is accepted: the dropQuiz with autoCheck, its answer listing every option.",
+					"multiChoiceQuiz": "ECH default — where the writer marks no correct answer, build this multiple choice so that every answer is accepted: the multiChoiceQuiz checkAll form, every option marked correct.",
+					"dragAndDrop": "ECH default — where the writer marks no correct answer, build this drag and drop so that every answer is accepted: the Area layout.",
+					"radioQuiz": "ECH default — set this interactive so that every answer is accepted (no correct answer).",
+					"wordSelect": "ECH default — set this interactive so that every answer is accepted (no correct answer).",
+					"reorder": "ECH default — set this interactive so that every answer is accepted (no correct answer).",
+					"typing": "ECH default — set this interactive so that every answer is accepted (no correct answer).",
+					"wordDrag": "ECH default — set this interactive so that every answer is accepted (no correct answer).",
+					"selfCheck": "ECH default — set this interactive so that every answer is accepted (no correct answer)."
+				}
+			},
+			"overview_tabs": {
+				"_doc": "KB 14H setting 7: the overview's module menu is three fixed bilingual tabs in this order; a tab the writer gives no content for is left out with its pane; a tab that is none of the three is kept after them and named in a To Do. Env ECHTABS_OFF.",
+				"enabled": true,
+				"env": "ECHTABS_OFF",
+				"tabs": [
+					{
+						"label": "Tiro whānui | Overview",
+						"match": "tiro\\s+wh[āa]nui|^\\s*overview"
+					},
+					{
+						"label": "Te Whāriki | Early Childhood Curriculum",
+						"match": "te\\s+wh[āa]riki|early\\s+childhood\\s+curriculum"
+					},
+					{
+						"label": "Ngā Tauira Ako | Learning Examples",
+						"match": "tauira\\s+ako|learning\\s+examples"
+					}
+				],
+				"todo_extra": "The ECH overview menu holds three tabs only (Overview, Early Childhood Curriculum, Learning Examples) — please place the content of: {tabs}."
+			},
 			"titles": {
 				"enabled": true,
 				"separator": "\\s+\\|\\s+",
@@ -9727,6 +10004,13 @@
 			"subjects": [
 				"OSSC"
 			]
+		},
+		"lesson_title_missing_note": {
+			"enabled": true,
+			"env": "LESSONTITLENOTE_OFF",
+			"_doc": "KB constraint 79, source (5): a lesson page whose writer gave no lesson title takes the module's title AND says so in a visible Designer To Do at the top of the page. Not where the module's title on every page is the family's own rule: a reoTranslate module (KB 07D rule 7), the phonics and te reo series of skip_module_pattern, and the activity-table modules (run.lessonTitleRepeatsModule). Env LESSONTITLENOTE_OFF.",
+			"skip_module_pattern": "^(?:BLL|TRR|PNR)",
+			"text": "no lesson title was supplied for this page, so it shows the module's title. Ask the writer for the lesson's own title."
 		},
 		"lesson_te_reo_suppress": {
 			"enabled": true,
@@ -9895,6 +10179,12 @@
 				"pattern": "^\\s*module\\s+\\d+\\s*[-–—:]\\s*(.+)$",
 				"lowercase_span": true,
 				"chip_from_code": true,
+				"no_number": {
+					"_doc": "The same title bar with the number left out («Module  – wh, tch, dge, air, ear, ere, eer», BLL246): the words after the dash are the title, as in its sister modules; read without the number the title was the word «Module». Env MODNONUMBER_OFF.",
+					"enabled": true,
+					"env": "MODNONUMBER_OFF",
+					"pattern": "^\\s*module\\s*[-–—:]\\s*(.+)$"
+				},
 				"note": "The BLL phonics [TITLE BAR] payload is 'Module N - <letter teams>' (e.g. 'Module 2 - oe, ow, ir, ur, ...', as in BLL232). The human SPLITS it: the leading 'Module N <sep>' prefix is stripped from the title h1 (so the title is just the letter-team remainder, wrapped in <span style=\"text-transform:lowercase;\"> so the phonics render lowercase, not Title-Cased by the site CSS), and the OVERVIEW #module-code chip becomes 'Module {moduleNumber}'. Only BLL title bars carry this prefix (the discriminator is self-scoping), and the human always strips it and lowercases the tail. The chip number tracks the MODULE CODE's last digit, NOT the writer's title-bar prefix — where they differ (BLL142/147/154) the writer typo'd the prefix and the human used the code, so chip_from_code derives 'Module {last-digit-of-moduleCode}'. The human's own exceptions (BLL166's copy-paste 'Module 2', and BLL176/177/252 showing the full code instead of 'Module N') are NON-DERIVABLE editorial deviations. All of this is in #header. The strip is gated here (ContentConverter); the flag run.modulePrefix drives the chip + lowercase span in SkeletonBuilder. pattern group 1 = the title remainder. Env MODPREFIX_OFF (or enabled:false) turns off the whole behaviour (no strip → flag stays false → generic 'Module' chip + un-split, un-lowercased title)."
 			},
 			"phonics_overview_split": {
@@ -13863,6 +14153,159 @@
 			},
 			"pattern": "<a (href=\"[^\"]+\"(?: target=\"_blank\")?)>((?:(?!</a>|<a |<div|<img).)*)</a>((?:[^\\S\\n]|&nbsp;|[–—\\-:|.,])*)<a \\1>((?:(?!</a>|<a |<div|<img).)*)</a>"
 		},
+		"click_drop_sets": {
+			"_doc": "SETS OF CLICK DROPS, on the finished body. Each part has its own switch.",
+			"label_lines": {
+				"_doc": "A LABEL IS ONE LINE. «[Clickdrop] Research Material» with a bulleted list typed under it in the same paragraph (WJFUN307) put the whole list inside the button. The first line is the button; the lines after it open the panel, the bulleted ones as a list. Env CDLABELLINES_OFF.",
+				"enabled": true,
+				"env": "CDLABELLINES_OFF",
+				"bullet_pattern": "^[•▪●]\\s*"
+			},
+			"triggers_first": {
+				"_doc": "KB 04A, the critical structure rule: every button of a set stands before every panel. A button, its panel, the next button, its panel … side by side in one column become the buttons, then the panels in the same order. Env CDTRIGFIRST_OFF.",
+				"enabled": true,
+				"env": "CDTRIGFIRST_OFF"
+			},
+			"across": {
+				"_doc": "THE WRITER ASKS FOR THE BUTTONS ACROSS THE PAGE. «[Insert Clickdrops across the page]» (WJFUN307), «[Clickdrops arranged horizontally across the page]» (ENWJ303, ENWJ304): the set that follows the request stands in one row, a column a button (KB 04A, the side-by-side layout), the panels after the row. A set nobody asked to spread stays stacked: the published pages have both (96 sets in a row, 117 stacked). Env CDACROSS_OFF.",
+				"enabled": true,
+				"env": "CDACROSS_OFF",
+				"request_pattern": "\\[[^\\]]*click\\s*-?drops?\\b[^\\]]*\\b(?:across the page|horizontally|side by side|next to each other)[^\\]]*\\]",
+				"col_by_count": { "2": "col-md-6", "3": "col-md-4", "4": "col-md-3" },
+				"col_default": "col-md-4",
+				"col_form": "<div class=\"{col} offset-md-0 col-12\">\n{button}\n</div>"
+			}
+		},
+		"untitled_activity_flag": {
+			"_doc": "KB CL-0129 (05B, 02C): an activity opens with the writer's title, else the matching journal task's title, else no heading and a visible Red Flag, never an invented one. A numbered box on the finished page that holds no heading and does not carry the flag yet gets it as its first line (the sentence-lead rule flags only the boxes that open with a sentence). Env NOTITLEFLAG_OFF.",
+			"enabled": true,
+			"env": "NOTITLEFLAG_OFF",
+			"title_above": {
+				"_doc": "THE TITLE STANDING DIRECTLY ABOVE AN UNTITLED BOX IS ITS TITLE (KB CL-0129). «[self check quiz]», «[H3] Design checkpoint» (TEDC401 lesson 4), «[H3] Finding descriptive words», then the word find (WJFUN212): the heading was left outside, with nothing between it and the box. 15 of the 23 in the pool stand inside the box on the published page. Env TITLEABOVE_OFF.",
+				"enabled": true,
+				"env": "TITLEABOVE_OFF",
+				"tags": "h[34]",
+				"max_words": 12,
+				"not_pattern": "\\bjournal\\b"
+			},
+			"has_flag_pattern": "has no title in the Writers Template|No title was found for this activity",
+			"text": "No title was found for this activity in the Writers Template. Ask the writer for the title, or use the matching journal task's title."
+		},
+		"marked_tab_set": {
+			"_doc": "A TAB SET WHOSE EVERY TAB THE WRITER OPENED AND CLOSED. «[Tab 1]», its heading and content, «[End of tab 1]», «[Tab 2]» … «[End tabs]» (CEDO502 lesson 3's five kinds of lender; ENGC403's Achieved / Merit / Excellence, «[tab 1] [H3] Achieved» … «[close tab]»): the request was cut short at the first mark, a red flag stood at every tab and the content ran down the page. The marks are noted as the page is written and the set is put together on the finished page: numbered from 1 with none missing, the last one closed, each opening with its name. Otherwise nothing changes. Env TABSETMARK_OFF.",
+			"enabled": true,
+			"env": "TABSETMARK_OFF",
+			"open_pattern": "^\\W*(?:open\\s+)?tab\\s*(\\d+)\\b",
+			"close_pattern": "\\[?\\s*(?:end|close)\\s*(?:of\\s*)?(?:the\\s*)?tabs?\\s*\\d*\\s*\\]?",
+			"title_max_words": 9,
+			"min_tabs": 2
+		},
+		"page_mark_tab": {
+			"_doc": "THE MENU'S NAME AT THE TOP OF A PAGE IS NOT A STRAY TAB. FRFUN07, FRFUN08, XGF9003 and XGF9004 open each lesson with «[side tab navigation]» or «[Tab 3] Fairness»: which entry of the module's menu the page is. Nothing is missing, so the red flag «Orphan sub-tag [tab n]» before the page's first words goes, and a first line that only repeats the page's title goes with it. Env TABPAGEMARK_OFF.",
+			"enabled": true,
+			"env": "TABPAGEMARK_OFF"
+		},
+		"answers_behind_button": {
+			"_doc": "THE ANSWERS STAND BEHIND THE «CHECK ANSWERS» BUTTON. The writer types «[Button] Check answers», then «[Answers]» and the answers (HIS1002 eight times, CBI1004, CBI1005). The button did nothing, a red flag stood under it and the answers were printed openly, several of them as red writer's notes. The published page makes the button a click-to-reveal and the answers its panel. The answers run to the next heading, box, callout or the end of the column; a red line among them is the answer's own text. Env ANSBEHIND_OFF.",
+			"enabled": true,
+			"env": "ANSBEHIND_OFF",
+			"button": "(?:check|show|reveal|see)(?: \\w+)? answers?\\.?",
+			"flag": "Red Flag: Orphan sub-tag \\[answers?\\][^<]*",
+			"stop": "<h[2-5]\\b|<div class=\"(?:activity|alert|row speechBubble|accordion|tabs|carousel|button|cv2-interactive)\\b|<div class=\"row\">",
+			"request": "\\b(?:please|dev|designer|insert|cs)\\b"
+		},
+		"answer_box": {
+			"_doc": "A QUESTION WITH A BOX AND ITS MODEL ANSWER IS A SELF-CHECK. «[activity] short answer box» with its question and «Answer: …» on the next line (PHE1005), and a text box whose note says the answer shows when the learner submits (COM1005), printed the model answer openly under the question. Built as the knowledge base's self-check: the question, a box, the answer hidden until the learner has typed. Env ANSWERBOX_OFF.",
+			"enabled": true,
+			"env": "ANSWERBOX_OFF",
+			"short_note": "short answer box",
+			"reveal_note": "answer should (?:be )?reveal",
+			"open": "<div class=\"selfCheck\">\n{question}<div class=\"sCText\" checkOn=\"\">\n<textarea rows=\"2\" placeholder=\"Type here\"></textarea>\n</div>\n<div class=\"sCAnswerContainer\">\n<p>{answer}</p>\n</div>\n</div>",
+			"question": "<p class=\"sCQuestion\">{text}</p>\n"
+		},
+		"supervisor_row_close": {
+			"_doc": "A SUPERVISOR ROW CLOSES BEFORE THE NEXT ROW. On XDLS905 lesson 6 the writer opened the supervisor note with no end tag, and the row it stands in never closed: the next activity sat inside it and the page's footer inside the page's body. The only page of the pool with tags that do not balance. The two missing closing tags go in before the next row. Env SUPROWCLOSE_OFF.",
+			"enabled": true,
+			"env": "SUPROWCLOSE_OFF",
+			"row": "^row supervisor$"
+		},
+		"quiz_box_content": {
+			"_doc": "KB constraint 65 (CL-0082): a box with the «Go to quiz» button holds its title, its instructions, one note and one button; the quiz's own questions never stand on the page. Eleven such boxes still showed a hand-off box for those questions (the questions stay on the hand-off page). Not for a written-response quiz, whose box is something the learner chooses from before writing. A second note and button in one box goes. Env QUIZBOXONLY_OFF.",
+			"enabled": true,
+			"env": "QUIZBOXONLY_OFF",
+			"question_types": "multiChoiceQuiz|radioQuiz|dropDown|dropQuiz|dragAndDrop",
+			"choice_spec": "written response|scenario"
+		},
+		"column_drag_width": {
+			"_doc": "KB 03B (critical), constraints 17 and 63: an activity that holds a drag and drop with columns sits in a full-width column (col-md-12 col-12), its words in a row of their own and the interactive in the next row. 77 sat in the reading column; the published pages of the pool give about half of theirs the full width. Not where a side picture or box stands beside the activity, nor a set of pictures (the images class). Env DRAGWIDE_OFF.",
+			"enabled": true,
+			"env": "DRAGWIDE_OFF",
+			"from_col": "col-md-8 col-12",
+			"to_col": "col-md-12 col-12"
+		},
+		"activity_inner_column": {
+			"_doc": "KB constraint 63 (CL-0077): an activity's inner column is col-12; a col-md-8 inside it narrows the words twice. Only a row with that one column. Env ACTINNERCOL_OFF.",
+			"enabled": true,
+			"env": "ACTINNERCOL_OFF",
+			"from_col": "col-md-8 col-12",
+			"to_col": "col-12"
+		},
+		"website_button_label": {
+			"_doc": "KB 05D, constraint 75: a website button whose words are the writer's own note about the link («External link», «Link to website», «to link to:») or the resource's name the text has just given reads «Go to website». A name that stands nowhere else on the page stays, so no word of the writer's is lost; a stray dash, colon or open bracket at a label's end goes. Env WEBLABEL_OFF.",
+			"enabled": true,
+			"env": "WEBLABEL_OFF",
+			"label": "Go to website",
+			"working_words": "^(?:to\\s+)?(?:(?:external|interactive|web|website)\\s+)?link(?:\\s+to(?:\\s+(?:the\\s+)?web\\s?(?:site|page))?)?\\s*[:.–—-]*\\s*(?:https?:\\S+)?$",
+			"call_to_action": "^(?:go|try|play|watch|read|explore|visit|open|download|view|see|find|learn|listen|use|check|complete|take|click|start|discover|create|make|upload|haere|look|search|access|join|sign|log|launch|meet|practi[sc]e|test|do|get|follow|print|enter|begin|choose|have|add|write|draw|build|select|share|submit|contact|email|register|sort|match|return|yes|no|tirohia|pānuitia|mātakihia)\\b",
+			"trailing": "\\s*[:–—(-]+\\s*$",
+			"near_chars": 900
+		},
+		"video_carousel_slides": {
+			"_doc": "KB 04A, Video Carousel (critical): a slide that holds a video is a plain «item», its title an <h5>, its words straight under the title and ABOVE the video. 228 slides had their words under the video and 329 the class «item video», which the rule keeps for carousels with outside buttons (exSlideBtns). A slide's words keep their order; a red note stays where it is. Env VIDEOSLIDE_OFF.",
+			"enabled": true,
+			"env": "VIDEOSLIDE_OFF",
+			"row_pattern": "^row\\b.*\\bcarousel\\b",
+			"lone_title_pattern": "^<p>((?:<i>)?(?:[^\\s<]+\\s+){0,11}[^\\s<]*[^\\s<.!?:,;](?:</i>)?)</p>$",
+			"title": "h5"
+		},
+		"flip_card_faces": {
+			"_doc": "KB 04A, flip cards: a front that holds a picture carries «flipImage», its picture stands before its title, and a card's title is an <h5>. 627 picture fronts in 93 modules carried the plain class and 675 fronts titled with <h4>; the published pages use <h5> on 870 fronts, <h4> on 467. Env FLIPFACES_OFF.",
+			"enabled": true,
+			"env": "FLIPFACES_OFF",
+			"front_class": "flipImage",
+			"title": "h5"
+		},
+		"bubble_picture_padding": {
+			"_doc": "KB 04C, the speech bubble's picture column: paddingL where the picture stands right of the bubble, paddingR where it stands left. Env BUBBLEPAD_OFF.",
+			"enabled": true,
+			"env": "BUBBLEPAD_OFF",
+			"row_pattern": "\\bspeechBubble\\b",
+			"has_padding_pattern": "\\bpadding[LR]{1,2}\\b",
+			"left": " paddingR",
+			"right": " paddingL"
+		},
+		"beside_padding": {
+			"_doc": "KB CL-0135 / 02B: TEXT AND WHAT STANDS BESIDE IT CARRY THE PADDING PAIR. In a row of exactly two columns, one col-md-8 and one col-md-4, the left one takes paddingR and the right one paddingL when the narrow one holds a picture (and no text but its caption) or a side box; neither column may carry a padding class already, and a speech bubble's row has its own rule. A side box's column takes the phone width 02B gives it (side_box_column). The order the writer chose is kept. Env BESIDEPAD_OFF.",
+			"enabled": true,
+			"env": "BESIDEPAD_OFF",
+			"row_pattern": "^row(?: supervisor)?$",
+			"main_pattern": "\\bcol-md-8\\b",
+			"side_pattern": "\\bcol-md-4\\b",
+			"has_padding_pattern": "\\bpadding(?:L|R|LR)\\b",
+			"side_box_pattern": "^<div class=\"(?:alert\\b|alertActivity\\b)",
+			"caption_pattern": "<p class=\"(?:captionText|caption|cv2-note)\\b[^>]*>[\\s\\S]*?</p>",
+			"side_box_column": "col-md-4 offset-md-0 col-6 offset-3",
+			"left": " paddingR",
+			"right": " paddingL"
+		},
+		"carousel_item_image": {
+			"_doc": "KB 04A IMAGE CAROUSEL: a slide that holds a picture is <div class=\"item image\">. A plain slide with a picture in it takes the class; a slide with no picture, a video slide and a slide already carrying a class of its own are left. The BLL phonics modules (not BLLR) keep the plain slide for a page of a story: KB 14B gives that series' book pages as <div class=\"item\"> with the picture alone. Env CARITEMIMAGE_OFF.",
+			"enabled": true,
+			"env": "CARITEMIMAGE_OFF",
+			"from": "<div class=\"item\">",
+			"to": "<div class=\"item image\">",
+			"plain_story_series_pattern": "^BLL(?!R)"
+		},
 		"adjacent_list_merge": {
 			"_doc": "ONE BULLETED LIST STAYS ONE LIST. Bullets the writer typed as separate paragraphs inside a speech bubble, a modal or another container were rendered one <ul> per bullet — `</ul><ul>` back to back, each list with its own spacing — where the human builds one list (adjacent lists are almost never the human form). A page post-pass joins a plain `</ul>` directly followed (whitespace only) by a plain `<ul>`; a numbered list is never touched (its start attribute is the writer's continuation). Env ADJLISTMERGE_OFF leaves the lists as built.",
 			"enabled": true,
@@ -14580,6 +15023,12 @@
 			"rendered_heading_max_legacy": 3,
 			"heading_closes_only_after_content": true,
 			"side_by_side_headings_stay": true,
+			"title_bar_in_activity": {
+				"_doc": "THE «[Title]» TYPED RIGHT UNDER «[Activity 1A]» IS THE ACTIVITY'S TITLE, NEVER THE PAGE'S (FRFUN06: «[Activity 1A]», «[Title] Click the quiet letter»). The first title tag of a lesson page feeds the page's header; where the lesson had its title from a heading, the first activity's title was taken for it and left the page altogether. Env TITLEINACT_OFF.",
+				"enabled": true,
+				"env": "TITLEINACT_OFF",
+				"opener_tags": ["activity"]
+			},
 			"title_bar_title": {
 				"enabled": true,
 				"env": "ACTTITLEBAR_OFF",
@@ -14663,6 +15112,11 @@
 			"references": {
 				"enabled": true,
 				"env": "LESSONREF_OFF",
+				"handoff": {
+					"_doc": "The hand-off page's previews follow the new number too (PWY1009: «the seven items mentioned in Lesson 2.1» is page 2.0); the writer's raw block is left as typed. Env LESSONREFHAND_OFF.",
+					"enabled": true,
+					"env": "LESSONREFHAND_OFF"
+				},
 				"pattern": "\\b(lessons?\\s+)(\\d+\\.\\d+)(?![\\d.]*\\d)",
 				"other_module_before": "[A-Z]{2,8}\\d{2,5}[\\s,:\u2013\u2014-]*$",
 				"skip_class_pattern": "\\bclass=\"[^\"]*\\b(?:cv2-note|cv2-comment|cv2-interactive)\\b",

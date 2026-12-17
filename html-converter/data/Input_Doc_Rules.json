@@ -71,6 +71,14 @@
 			],
 			"_note": "(As in PMT101, the MTK 'Te Aka Taumatua' template written as ONE table.) PNR107 and the other MTK modules carry the page / lesson boundary markers ([MODULE CONTENT: PAGE 1], [END OF PAGE], [LESSON N CONTENT], [END OF DROP DOWN MENU]) as PARAGRAPHS between one bilingual table per page; PMT101's writer kept the whole module in one English ║ Māori table and typed those markers as ROWS (the left cell holds the red span, the right cell is empty). IsContentStart reads paragraphs only, so without this no content start would be seen and the module would be refused as 'no Writers Template'. DocxExtractor.PromoteTableRowMarkers runs first in ModuleResolver.PrepareRun's classify loop (the ONE shared prep choke point) and splits a table at every row whose non-empty cells are each exactly ONE red span resolving to a promote_tags canonical and nothing else, emitting the marker as a paraBlock between the two table halves — which turns PMT101's block stream into exactly PNR107's shape; recognition, TrimFrontMatter, the drop-down rescue, the page splitter and the bilingual handlers are all unchanged. Marker-only rows of this kind occur only in PMT101; for every other document the block list is returned as the SAME array, a no-op by construction. NOT promoted, deliberately: the [TITLE BAR] ║ [TITLE BAR] rows of the MTK modules (a content row the bilingual path already reads; 'title bar' is absent from promote_tags), and any row carrying a marker beside other text (ENGS202's page-opener table, the layout-table fence). Env ROWMARKER_OFF turns this off."
 		},
+		"later_title_bar": {
+			"_doc": "AN INSTRUCTION THAT MENTIONS THE TITLE IS NOT THE TITLE BAR. A merge table's red instruction «[ Insert instructions under the title]» (CHI1004) reads as the title bar, so the document opened there, in the middle of the front matter, and the sentence after it became the module's title on every page. When the document would open at a red span of this wording and the writer's own [TITLE BAR] stands further on, it opens at the writer's. Env LATERTITLEBAR_OFF.",
+			"enabled": true,
+			"env": "LATERTITLEBAR_OFF",
+			"instruction_pattern": "\\[\\s*(?:insert|add|put|place|keep|delete|replace)\\b[^\\]]*\\btitle\\b",
+			"title_bar_pattern": "\\[\\s*title bar\\s*\\]",
+			"overview_note": "the writer pasted lesson material above the [TITLE BAR] of the Writers Template (with the merge table). It is not on these pages: copy it into its lessons from the document."
+		},
 		"module_intro_rescue": {
 			"_doc": "THE MODULE INTRODUCTION IS NEVER FRONT MATTER. A template with no literal [TITLE BAR] opens at chain step 2's first red span resolving to the 'lesson content' canonical — the Fundamentals [Fundamental 1 code] opener. On a few templates (ART1004, TWHK902, SSFUN02) that span is a LESSON's [Lesson content] lying AFTER the template's own [MODULE INTRODUCTION] — each opening [H1] Tirohanga Whānui | Overview → the overview → [MODULE INTRODUCTION] → the lessons — so the whole overview and introduction would be trimmed as template front matter and appear on no page. Constraint 1 + KB 01B (the [MODULE INTRODUCTION] is the overview page's body): after the drop-down and title-bar-table rescues, when the start is not a title-bar start and a [MODULE INTRODUCTION] paragraph lies before it, the document opens at the first structural red span (content_start_fallback_directives) when that span precedes the [MODULE INTRODUCTION], else at the [MODULE INTRODUCTION]. Env MIRESCUE_OFF.",
 			"enabled": true,
@@ -156,7 +164,16 @@
 			"env": "BARELABELTAG_OFF",
 			"labels": [
 				{ "pattern": "^(?:hoa\\s*ako\\s+note\\b[^\\[\\]]*\\bsupervisor\\s+note\\b[^\\[\\]]*|supervisor\\s+note)\\s*:?\\s*$", "tag": "Supervisor note" }
-			]
+			],
+			"bracketed": {
+				"_doc": "A BOX THAT SPEAKS TO SUPERVISORS IS A SUPERVISOR NOTE. WJFUN106 types «[side alert] Supervisors, you can help by typing for your ākonga (child).» (three boxes) and HPFUN101 «[Alert box] Supervisors have a conversation with your tamariki …»; all three found on their published pages are supervisor boxes, none an alert (the fourth was reworded). XFUN01's second note is tagged «[Hoa ako / Learning Partner Note]», published as «Supervisor note» like its first. A paragraph whose leading red pieces, joined, match a label's pattern, and whose black words match its words pattern when it has one, takes that label's tag. Env SUPALERT_OFF.",
+				"enabled": true,
+				"env": "SUPALERT_OFF",
+				"labels": [
+					{ "pattern": "^\\[\\s*(?:side\\s+)?alert(?:\\s+box)?\\s*\\](?:\\s*\\[\\s*supervisor\\s+button\\s*\\])?$", "words": "^\\W*supervisors?\\b", "tag": "Supervisor note" },
+					{ "pattern": "^\\[\\s*hoa\\s*ako\\s*(?:/\\s*learning\\s+partner\\s*)?note\\s*\\]$", "tag": "Supervisor note" }
+				]
+			}
 		},
 		"bracket_donation": {
 			"enabled": true,
@@ -723,6 +740,11 @@
 		}
 	},
 	"list_numbering": {
+		"cell_count": {
+			"enabled": true,
+			"env": "CELLSTEPNUM_OFF",
+			"_doc": "NUMBERED STEPS INSIDE A TABLE CELL KEEP THEIR NUMBERS. A numbered line in a Word table cell was written «1.» whatever its place, so steps broken by a sentence started again at 1 (XFUN02 lesson 4: «Open the “Reminders” app.», «It looks like a list with coloured dots.», then «1. Tap “New Reminder.”»). Each line now carries its place in its own list within the cell; the list renderer opens the rest at that number (knowledge base constraint 42). Env CELLSTEPNUM_OFF."
+		},
 		"level_format": {
 			"enabled": true,
 			"env": "LISTLEVELFMT_OFF",
@@ -882,6 +904,13 @@
 		},
 		"_table_row_fields_note": "The PNR family's front matter carries its metadata as a TABLE ('Module Name | Nga tau: 1 | Numbers: 1'), not 'Label: value' paragraphs. Only the fields listed here are captured from 2-column table rows (label cell | value cell) — deliberately NOT course/moduleCode, so the Course-is-title-backup path fires only on paragraph front matter. Used as the bilingual title source when the module has no [TITLE BAR] payload (PageAssembler; the value pipe-splits reo|english in payload order). Env REODROPMENU_OFF disables the table capture."
 	},
+	"media_list_choice": {
+		"_doc": "WHICH MEDIA LIST IS READ WHEN A MODULE HAS SEVERAL. The plain Media List first, then the rows of each list named as additions or for a later proof that it does not hold (ENGS404: one main list, two lists of additions); the table inside the Writers Template only when there is no other; the same order on every computer. Env MEDIAORDER_OFF (the first the computer lists).",
+		"enabled": true,
+		"env": "MEDIAORDER_OFF",
+		"add_later": true,
+		"later_pattern": "addition|\\bproof\\b|\\([^)]*\\)"
+	},
 	"paragraph": {
 		"soft_break_newline": true,
 		"no_break_hyphen": {
@@ -921,6 +950,18 @@
 				"min_rows": 3,
 				"min_columns": 3,
 				"red_word_template": "{text}"
+			},
+			"box_pairs": {
+				"_doc": "A LABEL AND A SENTENCE, TYPED IN A TEXT BOX, ARE A TABLE ROW. «… steht ⇥ zwischen dem Schrank und der Lampe.», «… hängt ⇥ neben dem Fenster.» (GER1002 lesson 6, two boxes of four lines): the published page builds each box as a two-column table, the red word («dem», «der») printed red and bold. Read as lines, the red words were taken for a writer's notes, dropped, and each line was cut in two. Three or more such lines in a row, each of two columns, the first opening with label_pattern. Env TABBOXPAIRS_OFF.",
+				"enabled": true,
+				"env": "TABBOXPAIRS_OFF",
+				"min_rows": 3,
+				"min_columns": 2,
+				"max_columns": 2,
+				"keep_spaces": true,
+				"label_pattern": "^(?:…|\\.{3})\\s*\\p{L}",
+				"first_row_data": true,
+				"red_word_template": "<span style=\"color:red;\"><b>{text}</b></span>"
 			}
 		},
 		"textbox_lift": {
@@ -946,6 +987,12 @@
 		"enabled": true,
 		"env": "MATHML_OFF",
 		"body_class_token": "mathJax",
+		"joined_words": {
+			"_doc": "A WORD CUT IN TWO BY A TRACKED CHANGE IS ONE WORD. Word keeps the letter a reviewer changed in a run of its own, so «sum of data» and «sample size» in MXS1004's formula for the mean reached the page as loose letters («s u m of data», «s S ample size»). In a row of a formula that holds prose, runs that touch letter to letter are one text; a letter typed over by the same letter in the other case is kept once. A function's name (sin, log …) is never joined. Env MATHWORDS_OFF.",
+			"enabled": true,
+			"env": "MATHWORDS_OFF",
+			"function_names": ["sin", "cos", "tan", "sec", "csc", "cot", "log", "ln", "exp", "lim", "max", "min", "det", "gcd"]
+		},
 		"rule": "KB 05A 'MathJax / Equations': an equation is emitted as MathML — the gold's form and the one that renders in MTK. A Word equation is not a w:r run — it lives in an <m:oMath> beside the runs of a w:p (in the Writers Templates every equation is inline beside runs; none uses <m:oMathPara>), so a run walk alone never sees it and the equation would vanish from the page. Each <m:oMath> is converted by OmmlMathml (the pageforge-site/js/omml-to-mathml.js port; vocabulary r/t, f, sSup, sSub, d, rad covers the OMML the templates use, the rest of the grammar is implemented anyway and an unknown element is recursed as <mrow>, never dropped) and replaced IN PLACE by a synthetic black run carrying a private-use sentinel (U+E010 <id> U+E011) that flows through every text path — tag classification, coalescing, the emoji strip, the hover sentinels U+E000/E001, the typed-number list — unchanged; PageAssembler's final post-pass swaps the sentinel for the <math xmlns=…> markup (bare — the gold's majority form, inline far more often than block; MathJax renders it either way) and adds body_class_token to the <body> class of every page that carries a <math> (the gold's per-page form); the hand-off .txt gets the same swap. Every page with a <math> carries mathJax, and no sentinel reaches the page. Env MATHML_OFF turns it off (the equations are then dropped).",
 		"typed_fractions": {
 			"enabled": true,
@@ -1554,6 +1601,12 @@
 		"rule": "Content after the final [end page] containing no headings and no interactives is writer-form boilerplate (copyright checklist tables etc.) — emit nothing; record one summary note. Trailing empty tables are always discarded."
 	},
 	"hyperlink_targets": {
+		"mail_wrapper": {
+			"_doc": "An address copied out of an Outlook message is wrapped in Microsoft's mail check («…safelinks.protection.outlook.com/?url=<the address>&data=<who it was sent to>»): a video so wrapped does not play, and the wrapper carries a staff member's e-mail address onto the page. The address inside is read, in a hyperlink's target and in typed text. Env MAILWRAP_OFF.",
+			"enabled": true,
+			"env": "MAILWRAP_OFF",
+			"pattern": "https?://[^/\\s\"<>]*safelinks\\.protection\\.outlook\\.com/[^?\\s\"<>]*\\?url=([^&\\s\"<>]+)(?:&(?:amp;)?[^\\s\"<>\\]]*)?"
+		},
 		"dead_target_plain": {
 			"enabled": true,
 			"env": "DEADHREF_OFF",

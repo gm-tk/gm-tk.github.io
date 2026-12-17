@@ -949,7 +949,8 @@ class TagNormaliser {
 				const qf = mqr.quiz_forms;
 				const qfRe = qf && qf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[qf.env || "QUIZFORM_OFF"])
 					? new RegExp(qf.head_pattern, "i") : null;
-				if ((headRe.test(s) || qfRe?.test(s)) && !exclRe.test(s)
+				const nm = mqr.not_mtk, notMtk = nm && nm.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[nm.env]) && new RegExp(nm.pattern, "i").test(s);   // an on-screen quiz asked for instead of MTK
+				if ((headRe.test(s) || qfRe?.test(s)) && !exclRe.test(s) && !notMtk
 					&& (tags.length || brackets.length
 						|| s.trim().split(/\s+/).length <= (mqr.bracketless_max_words ?? 12))) {
 					const drop = new Set(mqr.drop_tags ?? []);

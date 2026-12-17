@@ -1467,6 +1467,25 @@ class PageAssembler {
 	 * The module's first journal button, in page order, becomes the download block
 	 * (data buttons.go_journal.first_reference; env JOURNALFIRST_OFF). Later references are left as they are.
 	 */
+	static #laterJournalHeadings(pageProducts, run) {
+		const g = DataService.Data.EmitTemplates.buttons?.go_journal, c = g?.later_references;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env])) return;
+		const doc = (u) => String(u ?? "").replace(/[?#].*$/, "").replace(/\/(?:edit|view|copy|preview)$/, "");
+		const re = new RegExp(Utils.FillTemplate(c.match, { code: run.moduleCode ?? "journal" }), "gi");
+		let first = null, at = -1;
+		pageProducts.forEach((product, n) => {
+			const html = String(product.content?.bodyHtml ?? "");
+			if (first === null) {
+				const m = /href="([^"]*)"[^>]*>\s*<div class="button downloadButton">/.exec(html);
+				if (!m) return;
+				first = doc(m[1]); at = m.index;
+			}
+			const from = at; at = -1;
+			const out = html.replace(re, (all, href, i) => (i < from || (href && doc(href) !== first) || PageAssembler.#inHandoffBox(html, i, g.first_reference?.box_open, true) ? all : Utils.FillTemplate(g.form, { label: g.label })));
+			if (out !== html) product.content.bodyHtml = out;
+		});
+	}
+
 	static #firstJournalDownload(pageProducts, run) {
 		const c = DataService.Data.EmitTemplates.buttons?.go_journal?.first_reference;
 		if (!c || c.enabled === false) return;
@@ -1830,6 +1849,7 @@ class PageAssembler {
 			&& !(typeof process !== "undefined" && process.env && process.env.FOOTEREMPTY_OFF);
 		PageAssembler.#pictureBesideBubble(pageProducts, run);   // SBPICPAIR_OFF
 		PageAssembler.#firstJournalDownload(pageProducts, run);   // JOURNALFIRST_OFF
+		PageAssembler.#laterJournalHeadings(pageProducts, run);   // JOURNALLATER_OFF
 		pageProducts.forEach(({ page, content }, i) => {
 			// A lesson's opening Purpose / Key Ideas / Reflective prompt sections fill its empty lesson menu as tabs (MenuBuilder.SectionsToLessonMenu;
 			// menu.sections_to_lesson_menu; env MENUSECTIONS_OFF).
@@ -1974,7 +1994,7 @@ class PageAssembler {
 		});
 		run.outputs.push({
 			filename: ManifestBuilder.FileName(run),
-			content: ManifestBuilder.AsHtml(DocxExtractor.UnderReplace(DocxExtractor.VertReplace(DocxExtractor.MathReplace(ManifestBuilder.Build(run)), true), true), run),   // equation sentinels → MathML in the hand-off too; sup / sub and underline sentinels stripped to plain text
+			content: ListsAndRuns.LessonReferencesHandoff(ManifestBuilder.AsHtml(DocxExtractor.UnderReplace(DocxExtractor.VertReplace(DocxExtractor.MathReplace(ManifestBuilder.Build(run)), true), true), run), run),   // equation sentinels → MathML in the hand-off too; sup / sub and underline sentinels stripped to plain text
 			kind: "manifest",
 		});
 

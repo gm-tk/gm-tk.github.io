@@ -111,6 +111,31 @@ class ManifestBuilder {
 		return h.page.split("{title}").join(title).split("{body}").join(body);
 	}
 
+	/** The rule for the module's own tabs (interactive_placeholder.module_menu_tabs; env MENUTABS_OFF), or null. */
+	static #menuTabs() {
+		const c = DataService.Data.EmitTemplates.interactive_placeholder?.module_menu_tabs;
+		return !c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env]) ? null : c;
+	}
+
+	/** «[Side tabs]» with only short titles under it: the module's lesson menu. */
+	static IsLessonMenu(bundle, it) {
+		const c = this.#menuTabs(), all = bundle?.memberItems ?? [], ms = /^h[1-6]$/.test(all.at(-1)?.parse?.primary?.tag ?? "") ? all.slice(0, -1) : all;
+		if (!c || bundle.type !== "tabs" || (bundle.tables ?? []).length || ms.some((m) => m?.type === "table")) return false;
+		if (!new RegExp(c.side_tabs_pattern, "i").test([it?.text, ...ms.slice(0, 1).map((m) => m?.text)].join(" "))) return false;
+		const lines = ms.flatMap((m) => String((m?.type === "black" ? m.text : m?.blackAfter) ?? "").split("\n")).map((x) => x.trim()).filter(Boolean);
+		return lines.length >= 2 && lines.every((x) => x.split(/\s+/).length <= c.max_title_words && !/https?:/i.test(x))
+			&& ms.every((m) => m?.type !== "tag" || !m.parse?.primary || ["tabs", "tab", "tab n"].includes(m.parse.primary.tag) || /^\W*(?:side\s*)?tabs?\b/i.test(String(m.text ?? "")));
+	}
+
+	/** Does the overview page already show this set of tabs' words? */
+	static #onOverview(b, page, c) {
+		if (b.type !== "tabs" || !b.page?.isOverview) return false;
+		const plain = (s) => String(s ?? "").replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/[^\p{L}\p{N}]+/gu, " ").toLowerCase().trim();
+		const hay = ` ${plain(page)} `;
+		const ls = (b.memberItems ?? []).flatMap((m) => String((m?.type === "black" ? m.text : m?.blackAfter) ?? "").split("\n")).map(plain).filter((x) => x.split(" ").length >= 3);
+		return ls.length >= 2 && ls.filter((x) => hay.includes(` ${x} `)).length / ls.length >= c.on_page_share;
+	}
+
 	static Build(run) {
 		const patterns = DataService.Data.ManifestPatterns;
 		const code = run.moduleCode ?? "MODULE";
@@ -132,7 +157,10 @@ class ManifestBuilder {
 		// Status line restored.
 		const unbuiltOnly = (DataService.Data.EmitTemplates.interactive_placeholder?.manifest_unbuilt_only?.enabled !== false)
 			&& !(typeof process !== "undefined" && process.env && process.env.MANIFESTALL_OFF);
-		const shown = unbuiltOnly ? list.filter((b) => !b.built) : list;
+		const mt = this.#menuTabs(), pagesHtml = new Map(run.outputs.filter((o) => o.kind === "page").map((o) => [o.filename, String(o.content ?? "")]));
+		const noBox = (b) => !!mt && !b.built && ![...pagesHtml.values()].some((h) => h.includes(`data-cv2-index="${b.index}"`));
+		const menu = new Set(list.filter((b) => b._lessonMenu || (noBox(b) && this.#onOverview(b, pagesHtml.get(b.targetFile), mt))));
+		const shown = (unbuiltOnly ? list.filter((b) => !b.built) : list).filter((b) => !menu.has(b));
 
 		// RAW-VERBATIM mode. When on, an un-built entry keeps
 		// only its minimal header (File / Placeholder marker / Activity / Type,
@@ -171,6 +199,7 @@ class ManifestBuilder {
 			out.push(`  NOTE: entries marked "Status: BUILT" are already live on the page;`);
 			out.push(`  entries marked "Status: un-built placeholder" await manual development.`);
 		}
+		if (menu.size) out.push(Utils.FillTemplate(mt.left_out, { n: menu.size }));
 		out.push(`FILES: ${files.join(", ")}`);
 		// EXTRACT mode (the Phase-1 hand-off workflow) is a special conversion mode in which
 		// the generated HTML page OMITS the un-built interactives entirely and marks each spot
@@ -215,7 +244,7 @@ class ManifestBuilder {
 				out.push("");
 			}
 			out.push(`File: ${b.targetFile}`);
-			out.push(`Placeholder marker: data-cv2-index="${b.index}" (the placeholder div to replace)`);
+			out.push(noBox(b) ? mt.no_box : `Placeholder marker: data-cv2-index="${b.index}" (the placeholder div to replace)`);
 			out.push(`Activity: ${b.activityId ?? "(none — inline component)"}`);
 			out.push(`Type: ${[b.type, ...(b.extraTypes ?? [])].join(" + ")}`);
 

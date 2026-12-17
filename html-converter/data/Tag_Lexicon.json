@@ -426,6 +426,12 @@
 			},
 			"exclude_pattern": "^\\s*\\[?\\s*end\\b",
 			"bracketless_max_words": 12,
+			"not_mtk": {
+				"_doc": "A writer who asks for an on-screen quiz «as opposed to using MTK quiz functionality» (COM1006, two quizzes) asked for NO MTK quiz: the request built the MTK note and button, and the quiz's questions were left off the page. Such a request keeps the quiz tags it names. Env QUIZBOXONLY_OFF (the quiz box's content rule, the same round).",
+				"enabled": true,
+				"env": "QUIZBOXONLY_OFF",
+				"pattern": "\\b(?:as opposed to|instead of|rather than)\\s+(?:using\\s+)?(?:an?\\s+|the\\s+)?mtk\\b"
+			},
 			"omit_quiz_content_drop": {
 				"_doc": "KB constraint 65 / CL-0082. Extra co-tags dropped by the retag, under the MTKQUIZOMIT_OFF toggle: a callout tag resolved from the marker's PROSE (SCCH301 '[MTK quiz. Trigger engagement. Automarked. Alert teachers …]' would keep `alert` as the survivor primary, so the marker would open an alert box and neither the MTK-quiz emit nor its shell would see it). `alert` is the only such survivor; no marker legitimately co-tags a callout. Env MTKQUIZOMIT_OFF keeps the co-tags (MTKQUIZ_OFF turns the whole retag off).",
 				"enabled": true,

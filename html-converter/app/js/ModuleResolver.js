@@ -525,6 +525,7 @@ class ModuleResolver {
 		// ---- classify the inputs (WT = content opener; media list = table) --
 		let wt = null;
 		let mediaSource = null;
+		const medias = [];
 		for (const d of docs) {
 			// A page-boundary marker typed as a table ROW (PMT101's
 			// one-table MTK template) becomes the paragraph the recogniser and
@@ -537,8 +538,21 @@ class ModuleResolver {
 			if (!isWt) DocxExtractor.StripPastedTokens(d.doc.blocks);
 			const mediaTable = MediaListParser.FindMediaTable(d.doc.blocks);
 			if (isWt && !wt) wt = d;
-			if (mediaTable && !mediaSource) mediaSource = { ...d, mediaTable };
+			if (mediaTable) medias.push({ ...d, mediaTable, isWt });
 		}
+		// Several documents hold a media table (ENGS404: «Media List», «Media List (additions)» and a 2nd-proof one): the one read was the
+		// first the computer listed, which differs between Windows, Linux and the browser. The plain Media List is read, then an
+		// additions list, then the Writers Template's own, by name. Data Input_Doc_Rules.media_list_choice; env MEDIAORDER_OFF.
+		const mc = DataService.Data.InputDocRules.media_list_choice;
+		if (mc && mc.enabled !== false && medias.length > 1 && !(typeof process !== "undefined" && process.env && process.env[mc.env ?? "MEDIAORDER_OFF"])) {
+			const later = new RegExp(mc.later_pattern, "i");
+			const rank = (d) => (d.isWt ? 2 : later.test(d.name) ? 1 : 0);
+			medias.sort((a, b) => rank(a) - rank(b) || (String(a.name) < String(b.name) ? -1 : 1));
+			// an additions list holds only what the main list lacks: its rows follow the main list's
+			if (mc.add_later !== false) medias[0].more = medias.slice(1).filter((d) => rank(d) === 1).map((d) => d.mediaTable);
+			run.AddNote("info", "ModuleResolver", `${medias.length} documents hold a media table; read first: ${medias[0].name}.`);
+		}
+		mediaSource = medias[0] ?? null;
 		// The ACTIVITY-TABLE dialect (the XOTP reader family: no red
 		// tags, the structure in a "Section heading | Text/Activity" table). When
 		// the standard chain found no Writers Template, such a document IS the
@@ -702,6 +716,11 @@ class ModuleResolver {
 		// ---- media list ------------------------------------------------------
 		if (mediaSource) {
 			run.mediaItems = MediaListParser.ParseItems(mediaSource.mediaTable);
+			for (const t of mediaSource.more ?? []) {
+				const key = (x) => String(x?.url ?? "").trim() || String(x?.rowText ?? "").trim();
+				const have = new Set(run.mediaItems.map(key));
+				run.mediaItems.push(...MediaListParser.ParseItems(t).filter((x) => !key(x) || !have.has(key(x))));
+			}
 			run.mediaListFound = true;
 		} else {
 			run.AddNote("warn", "ModuleResolver",

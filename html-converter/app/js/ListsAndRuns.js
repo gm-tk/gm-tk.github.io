@@ -2097,6 +2097,13 @@ class ListsAndRuns {
 	 * @param {ConversionRun} run - the run (its writer-label → new-label map; the note form)
 	 * @returns {string} the page with its lesson mentions renumbered
 	 */
+	/** The same on the hand-off page's previews; the writer's raw block (<pre>) is left as typed. Data …references.handoff; env LESSONREFHAND_OFF. */
+	static LessonReferencesHandoff(html, run) {
+		const c = DataService.Data.EmitTemplates.page_split_rules?.lesson_numbering?.references?.handoff;
+		if (!run?._lessonRenumber || !c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "LESSONREFHAND_OFF"])) return html;
+		return String(html).split(/(<pre\b[\s\S]*?<\/pre>)/).map((x, i) => (i % 2 ? x : ListsAndRuns.LessonReferences(x, run))).join("");
+	}
+
 	static LessonReferences(html, run) {
 		const map = run?._lessonRenumber;
 		const cfg = DataService.Data.EmitTemplates.page_split_rules?.lesson_numbering?.references;

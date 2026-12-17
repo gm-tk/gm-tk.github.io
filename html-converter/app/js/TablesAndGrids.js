@@ -712,7 +712,23 @@ class TablesAndGrids {
 		if (!Array.isArray(nums) || !nums.length) return parts;
 		const unred = (x) => String(x ?? "").replace(/\u{1f534}\[RED TEXT\]/gu, "").replace(/\[\/RED TEXT\]\u{1f534}/gu, "").trim();
 		const set = new Set(nums.map(unred));
-		return parts.map((p) => (set.has(p) ? p.replace(/^•\s+/, "1. ") : p));
+		const numberOf = this.cellStepNumbers(nums, unred);
+		return parts.map((p) => (set.has(p) ? p.replace(/^•\s+/, () => `${numberOf(p)}. `) : p));
+	};
+
+	/**
+	 * A cell's numbered lines, each asked for once in document order: the number its own list gives it inside the cell, so steps a
+	 * sentence interrupts go on 2, 3 … instead of every line reading «1.» (Input_Doc_Rules.list_numbering.cell_count, recorded by the
+	 * extractor as the list's `counts`). Without that record every line is 1.
+	 */
+	static cellStepNumbers(nums, clean) {
+		const counts = Array.isArray(nums?.counts) && nums.counts.length === nums.length ? nums.counts : null;
+		if (!counts) return () => 1;
+		const left = nums.map((t, i) => ({ t: clean(t), n: counts[i] }));
+		return (text) => {
+			const at = left.findIndex((x) => x.t === clean(text));
+			return at < 0 ? 1 : left.splice(at, 1)[0].n;
+		};
 	};
 
 	/**

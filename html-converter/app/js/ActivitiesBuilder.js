@@ -326,6 +326,7 @@ class ActivitiesBuilder {
 		}
 		const flags = leftover.length >= 2 && !(it?._innerTitleOwner && this.insideTagTitle(it))
 			? [NotesAndComments.redFlag(`${it.parse.primary.tag} note: ${this.#asTyped(this.#noteWords(it, leftover, map), it)}`, run, "cs")] : [];
+		if (it?._fileNote) flags.push(NotesAndComments.redFlag(it._fileNote, run, "todo"));   // BOXFILEFIRST_OFF: the file the box's tag links
 		return { modifiers, flags };
 	};
 

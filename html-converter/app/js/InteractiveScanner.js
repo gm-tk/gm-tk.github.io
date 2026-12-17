@@ -120,7 +120,13 @@ class InteractiveScanner {
 		// opener and its numbered panels, re-tagged in place. Data: BoundaryBank._meta.opener_rule.count_led_accordion   Env: ACCCOUNTLED_OFF
 		this.#bodyThenHeadingTags(items, normaliser, run);
 		this.#countLedAccordions(items, normaliser, run);
+		// «[Accordion – Tab 3]» is panel 3's tag.  Data: opener_rule.accordion_dash_number   Env: ACCDASHNUM_OFF
+		this.#accordionDashNumbers(items, normaliser, run);
 		this.#tableCellAccordions(items, normaliser, run);
+		// A quiz typed in a table after an accordion's last panel ends it.  Data: opener_rule.quiz_table_ends_accordion   Env: ACCQUIZEND_OFF
+		this.#quizTableEndsAccordion(items, normaliser, run);
+		this.#fileAfterName(items, normaliser, run);
+		this.#linkedPictures(items, normaliser, run);
 
 		// rolling context: the most recent heading/element text, so each
 		// bundle can say where it sits ("After heading …") for the manifest
@@ -2606,6 +2612,168 @@ class InteractiveScanner {
 		return n;
 	}
 
+	/**
+	 * Inside panel N of a numbered set the writer closes with «[end accordion]» further on (only panels N+1, N+2 … between): the line is panel N's own (a sub-heading, the paragraph after
+	 * its table), never the start of a new section (member_rule.numbered_panel_ahead; env ACCPANELAHEAD_OFF).
+	 */
+	static #numberedPanelAhead(items, j, bundle, mr) {
+		const cfg = mr?.numbered_panel_ahead;
+		if (!cfg || cfg.enabled === false || !(cfg.types ?? []).includes(bundle.type)) return false;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "ACCPANELAHEAD_OFF"]) return false;
+		const re = new RegExp(cfg.number_pattern, "i");
+		const numOf = (x) => (x?.type === "tag" && x.parse?.primary?.tag === bundle.type
+			? parseInt(String(x.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").trim().match(re)?.[1] ?? "", 10) : NaN);
+		let cur = NaN;
+		for (const m of [...(bundle.openerItems ?? []), ...(bundle.memberItems ?? [])]) { const v = numOf(m); if (!Number.isNaN(v)) cur = v; }
+		if (Number.isNaN(cur)) return false;
+		const stop = new Set((cfg.stop_tags ?? []).map((t) => String(t).toLowerCase()));
+		for (let k = j + 1; k < items.length; k++) {
+			const it = items[k];
+			if (it.type !== "tag") continue;
+			const p = it.parse?.primary;
+			if (!p) continue;
+			if (p.tag === bundle.type) { if (numOf(it) !== cur + 1) return false; cur += 1; continue; }
+			if (cfg.other_interactive_stops && p.directive === "INTERACTIVE") return false;   // a carousel in the set keeps its own placeholder
+			if (p.directive === "CONTAINER_CLOSE") return (cfg.closer_tags ?? []).includes(String(p.tag).toLowerCase());   // the writer closes the set
+			if (stop.has(String(p.tag).toLowerCase()) || p.directive === "PAGE_BOUNDARY") return false;
+		}
+		return false;
+	}
+
+	/** «[Accordion – Tab 3]» / «[accordion – 2]»: the panel number after a dash, re-read as «[accordion 3]» (opener_rule.accordion_dash_number; env ACCDASHNUM_OFF). */
+	static #accordionDashNumbers(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.accordion_dash_number;
+		if (!cfg || cfg.enabled === false || !normaliser) return 0;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "ACCDASHNUM_OFF"]) return 0;
+		const re = new RegExp(cfg.pattern, "i");
+		let n = 0;
+		for (const it of items) {
+			if (it.type !== "tag" || it.consumedBy !== undefined) continue;
+			const m = String(it.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").trim().match(re);
+			if (!m) continue;
+			const p = normaliser.Parse(`[accordion ${parseInt(m[1], 10)}] `);
+			if (p?.primary?.tag !== "accordion") continue;
+			it.text = `[accordion ${parseInt(m[1], 10)}]`;
+			it.parse = p;
+			n++;
+		}
+		if (n) run?.AddNote?.("info", "InteractiveScanner", `${n} accordion tag(s) numbered after a dash read as numbered panels (accordion_dash_number).`);
+		return n;
+	}
+
+	/**
+	 * A QUIZ TYPED IN A TABLE AFTER THE ACCORDION IS NOT IN IT: «[Accordion] Tips for answering the questions:», three bullets, then a
+	 * table opening «[MTK Quiz – engagement trigger] 1C Teamwork». The accordion's capture took the quiz table and neither was built.
+	 * An «[end accordion]» goes before the table unless the writer's own closer or another accordion tag follows it
+	 * (opener_rule.quiz_table_ends_accordion; env ACCQUIZEND_OFF).
+	 */
+	static #quizTableEndsAccordion(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.quiz_table_ends_accordion;
+		if (!cfg || cfg.enabled === false || !normaliser) return 0;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "ACCQUIZEND_OFF"]) return 0;
+		const cellRe = new RegExp(cfg.table_open_pattern, "i");
+		const stops = new Set((cfg.stop_tags ?? []).map((t) => String(t).toLowerCase()));
+		const tagOf = (x) => (x?.type === "tag" ? String(x.parse?.primary?.tag || "").toLowerCase() : "");
+		const bare = (t) => String(t ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").replace(/\s+/g, " ").trim();
+		const ends = (x) => x?.type === "tag" && x.parse?.primary?.directive === "CONTAINER_CLOSE";
+		let n = 0;
+		for (let i = 0; i < items.length; i++) {
+			if (tagOf(items[i]) !== "accordion" || ends(items[i]) || items[i].consumedBy !== undefined) continue;
+			let t = i + 1, body = 0;
+			while (t < items.length && items[t].type !== "table" && !ends(items[t]) && tagOf(items[t]) !== "accordion" && !stops.has(tagOf(items[t]))) {
+				if (bare(items[t].text) || bare(items[t].blackAfter)) body++;
+				t++;
+			}
+			const tbl = items[t];
+			if (!body || tbl?.type !== "table" || !cellRe.test(bare(tbl.block?.rows?.[0]?.[0]))) continue;
+			let a = t + 1;
+			while (a < items.length && !ends(items[a]) && tagOf(items[a]) !== "accordion" && !stops.has(tagOf(items[a]))) a++;
+			if (a < items.length && !stops.has(tagOf(items[a]))) continue;   // the writer's closer or a later panel: the table is inside
+			const cl = normaliser.Parse("[end accordion] ");
+			if (cl?.primary?.directive !== "CONTAINER_CLOSE") continue;
+			items.splice(t, 0, { type: "tag", text: "[end accordion]", parse: cl, blackAfter: "", block: tbl.block, _tableCell: true });
+			run?.AddNote?.("info", "InteractiveScanner", "an accordion ends before the quiz typed in a table after it (quiz_table_ends_accordion).");
+			n++; i = t;
+		}
+		return n;
+	}
+
+	/**
+	 * A FILE REQUEST AFTER ITS NAME: «[body] Assessment Task US 29302 [insert file] [dev - from folder …]» is the button «Assessment Task
+	 * US 29302», as «[insert file] NAME» already is. The rest of the red words stay a note (opener_rule.file_after_name; env FILEAFTERNAME_OFF).
+	 */
+	static #fileAfterName(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.file_after_name;
+		if (!cfg || cfg.enabled === false || !normaliser) return 0;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "FILEAFTERNAME_OFF"]) return 0;
+		const re = new RegExp(cfg.request_pattern, "i"), hosts = new Set(cfg.name_tags ?? []);
+		const bare = (t) => String(t ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").replace(/\s+/g, " ").trim();
+		let n = 0;
+		for (let i = 0; i + 1 < items.length; i++) {
+			const it = items[i], nx = items[i + 1];
+			if (it.type !== "tag" || nx.type !== "tag" || it.block !== nx.block || it.consumedBy !== undefined || nx.consumedBy !== undefined) continue;
+			if (!hosts.has(String(it.parse?.primary?.tag || "").toLowerCase()) || bare(nx.blackAfter)) continue;
+			const name = bare(it.blackAfter), m = bare(nx.text).match(re);
+			if (!name || name.length > (cfg.name_max ?? 90) || /[.?!:]$/.test(name) || !m) continue;
+			const b = normaliser.Parse("[button] ");
+			if (b?.primary?.tag !== "button") continue;
+			const rest = bare(nx.text).slice(m[0].length).trim();
+			it.text = "[button]"; it.parse = b;
+			if (rest) { nx.text = rest.startsWith("[") ? rest : "[" + rest; nx.parse = normaliser.Parse(nx.text); } else items.splice(i + 1, 1);
+			n++;
+		}
+		if (n) run?.AddNote?.("info", "InteractiveScanner", n + " file request(s) typed after the file's name read as buttons (file_after_name).");
+		return n;
+	}
+
+	/**
+	 * A PICTURE THAT IS A LINK, TYPED IN FOUR LINES: «[Image to link: Left]», «Image: <stock picture>», «Link: <address>», «[Label: Left] Try the
+	 * Te Papa activity book.» → the picture, then its label carrying the address (opener_rule.linked_picture; env LINKEDPIC_OFF).
+	 */
+	static #linkedPictures(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.linked_picture;
+		if (!cfg || cfg.enabled === false || !normaliser) return 0;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "LINKEDPIC_OFF"]) return 0;
+		const R = (k) => new RegExp(cfg[k], "i");
+		const open = R("opener_pattern"), pic = R("picture_pattern"), link = R("link_pattern"), label = R("label_pattern");
+		const bare = (t) => String(t ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").replace(/\s+/g, " ").trim();
+		const is = (x, re) => x?.type === "tag" && x.consumedBy === undefined && re.test(bare(x.text));
+		let n = 0;
+		for (let i = 0; i + 2 < items.length; i++) {
+			if (!is(items[i], open) || bare(items[i].blackAfter) || !is(items[i + 1], pic) || !is(items[i + 2], link)) continue;
+			const p = items[i + 1], l = items[i + 2], target = l.block?.links?.[0]?.target;
+			if (!target || !p.block) continue;
+			const named = is(items[i + 3], label) && bare(items[i + 3].blackAfter);
+			const host = named ? items[i + 3] : l;
+			const words = bare(host.blackAfter).replace(/^:\s*/, "");
+			const img = normaliser.Parse("[image] "), bod = normaliser.Parse("[body] ");
+			p.text = "[image]"; p.parse = img;
+			host.text = "[body]"; host.parse = bod; host.blackAfter = words;
+			host.block = { ...host.block, text: words, links: [{ text: words, target }] };
+			items.splice(i, 4 - (named ? 0 : 1), p, host);
+			n++; i++;
+		}
+		if (n) run?.AddNote?.("info", "InteractiveScanner", n + " picture(s) typed as a link read as the picture and its linked label (linked_picture).");
+		return n;
+	}
+
+	/** The address a writer types in a red link tag inside a cell («YouthLaw [hyperlink https://…] can …») → the words before it carry it. */
+	static #cellLinkTags(seg, cfg) {
+		const re = new RegExp(cfg.pattern, "giu"), lab = new RegExp(cfg.label_pattern, "u");
+		const links = [];
+		let out = "", last = 0, m;
+		while ((m = re.exec(seg)) !== null) {
+			const before = seg.slice(last, m.index).replace(/\s+$/, "");
+			const l = before.replace(/\*\*/g, "").match(lab);
+			if (!l) return null;                                       // no name before the address: the line is left as typed
+			links.push({ text: l[1], target: m[1] });
+			const rest = seg.slice(m.index + m[0].length);
+			out += before + (/^\s*[\p{L}\p{N}(]/u.test(rest) ? " " : "");
+			last = m.index + m[0].length + (rest.length - rest.replace(/^\s+/, "").length);
+		}
+		return links.length ? { text: out + seg.slice(last), links } : null;
+	}
+
 	static #tableCellAccordions(items, normaliser, run) {
 		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.table_cell_accordion;
 		if (!cfg || cfg.enabled === false || !normaliser) return 0;
@@ -2629,14 +2797,23 @@ class InteractiveScanner {
 			if (!tbl || tbl.type !== "table" || tbl.consumedBy !== undefined) continue;
 			const panels = new Map();
 			let ok = true;
+			// a row of titles («[accordion tab 1] / Where it is ║ …») over a row of untagged texts: each text is the panel of the title above it
+			const tr = cfg.title_row_over_texts;
+			const trOn = tr && tr.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tr.env || "ACCTITLEROW_OFF"]);
+			let above = [];
 			for (const row of (tbl.block?.rows ?? [])) {
-				for (const cell of (row ?? [])) {
+				const here = [];
+				for (const [ci, cell] of (row ?? []).entries()) {
 					const raw = String(cell ?? "");
 					if (!clean(raw.replace(/\u{1f534}|\[\/?RED TEXT\]/gu, ""))) continue;
 					const m = raw.match(RED);
 					const tag = m ? clean(m[1]) : "";
 					const tm = tag.match(textRe), hm = tm ? null : tag.match(titleRe);
-					if (!tm && !hm) { ok = false; break; }
+					if (!tm && !hm) {
+						const up = trOn && !m ? panels.get(above[ci]) : null;
+						if (up && up.title && !up.body.length) { up.body.push(...raw.split(brk).map((s) => s.trim()).filter((s) => s)); continue; }
+						ok = false; break;
+					}
 					const num = parseInt(tm ? (tm[1] ?? tm[2]) : hm[1], 10);
 					const segs = raw.slice(m[0].length).replace(/^\/\s*/, "").split(brk).map((s) => s.trim()).filter((s) => s);
 					const p = panels.get(num) ?? { title: null, body: [] };
@@ -2644,10 +2821,12 @@ class InteractiveScanner {
 						if (p.title !== null) { ok = false; break; }
 						p.title = (segs.shift() ?? "").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
 						p.body.push(...segs);
+						if (p.title && !p.body.length) here[ci] = num;
 					} else p.body.push(...segs);
 					panels.set(num, p);
 				}
 				if (!ok) break;
+				above = here;
 			}
 			if (!ok || panels.size < (cfg.min_panels ?? 1)) continue;
 			const nums = [...panels.keys()].sort((a, b) => a - b);
@@ -2659,7 +2838,12 @@ class InteractiveScanner {
 				if (parsed?.primary?.tag !== "accordion") { ok = false; break; }
 				const p = panels.get(v);
 				out.push({ type: "tag", text: `[accordion ${v}]`, parse: parsed, blackAfter: p.title, block: tbl.block, _tableCell: true });
-				const made = PageSplitter.BuildItemStream(p.body.map((s) => ({ kind: "para", text: s, links: (tbl.block?.links ?? []).slice(), wtPage: tbl.block?.wtPage, list: "", listLevel: 0 })), normaliser);
+				const lt = cfg.cell_link_tags;
+				const ltOn = lt && lt.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[lt.env || "ACCCELLURL_OFF"]);
+				const made = PageSplitter.BuildItemStream(p.body.map((s) => {
+					const w = ltOn ? this.#cellLinkTags(s, lt) : null;
+					return { kind: "para", text: w ? w.text : s, links: [...(tbl.block?.links ?? []), ...(w ? w.links : [])], wtPage: tbl.block?.wtPage, list: "", listLevel: 0 };
+				}), normaliser);
 				// CLEAN PANELS ONLY: a writer's note or instruction inside a panel («[Audioplayer] for [Audiovisual item 76]») is
 				// read by the panel walk as a note it does not show — such a table stays whole on the hand-off page
 				const allowedT = new Set((cfg.panel_tags ?? []).map((s) => String(s).toLowerCase()));
@@ -3891,7 +4075,7 @@ class InteractiveScanner {
 				// through _postTableResume); a carousel that owns no box leaves it free.
 				if (_cbeLifted && entry?.uses_data_table && isBreak && tableInPanel && bundle.activityOwner
 					&& p?.tag === "body" && _cbe.owned_box_stays_open !== false) bundle._postTableResume = true;
-				if (entry?.uses_data_table && isBreak && tableInPanel) break;   // section break resumes after the data table
+				if (entry?.uses_data_table && isBreak && tableInPanel && !this.#numberedPanelAhead(items, j, bundle, _mrB)) break;   // section break resumes after the data table
 				// THE UNCLASSIFIED ACTIVITY RESUMES FREE BODY AT THE [Body] AFTER ITS TABLE. The
 				// unclassified activity (an `[Activity N]` with a data table and no widget keyword — the BLL
 				// phonics form) has no boundary-bank entry, so the rule above never reaches it and its walk
@@ -4145,7 +4329,7 @@ class InteractiveScanner {
 							}
 						}
 					}
-					if (lone && followSection && !isPanelLabel && !panelCluster) break;   // lone heading starts a new section → terminate the widget here (unless a same-type panel LABEL / an in-panel cluster member)
+					if (lone && followSection && !isPanelLabel && !panelCluster && !this.#numberedPanelAhead(items, j, bundle, _mrB)) break;   // lone heading starts a new section → terminate the widget here (unless a same-type panel LABEL / an in-panel cluster member)
 				}
 			}
 

@@ -92,8 +92,36 @@ class OmmlMathml {
 		return root;
 	}
 
+	/** The row's runs, a word cut in two by a tracked change made one run again (Input_Doc_Rules math.joined_words; env MATHWORDS_OFF). */
+	_joinedRuns(kids) {
+		const c = DataService.Data.InputDocRules?.math?.joined_words;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "MATHWORDS_OFF"])) return kids;
+		const flat = [];
+		const open = (el) => {
+			if (el.localName === "sdt" || el.localName === "sdtContent" || el.localName === "ins") for (const k of this._elementChildren(el)) open(k);
+			else if (el.localName !== "del" && el.localName !== "sdtPr") flat.push(el);
+		};
+		for (const k of kids) open(k);
+		const textOf = (el) => el.localName === "r" && !(this._childByName(el, "rPr") && this._childByName(this._childByName(el, "rPr"), "nor"))
+			? this._childrenByName(el, "t").map((t) => t.textContent).join("") : null;
+		const L = /\p{L}/u, names = c.function_names ?? [], out = [];
+		let joined = false;
+		for (const el of flat) {
+			const prev = out[out.length - 1], a = prev ? (prev.joinedText ?? textOf(prev)) : null, b = textOf(el);
+			const word = a && b ? (/\p{L}+$/u.exec(a)?.[0] ?? "") + (/^\p{L}+/u.exec(b)?.[0] ?? "") : "";
+			const next = flat[flat.indexOf(el) + 1], ahead = b + (next ? textOf(next) ?? "" : "");
+			if (a && b && L.test(a.slice(-1)) && L.test(b[0]) && /\p{L}{3,}/u.test(`${a} ${ahead}`) && word.length + (ahead.length - b.length) >= 3
+				&& !names.some((n) => a.endsWith(n) || b.startsWith(n))) {
+				const twice = a.slice(-1) !== b[0] && a.slice(-1).toLowerCase() === b[0].toLowerCase();
+				out[out.length - 1] = { nodeType: 1, localName: "r", childNodes: [], joinedText: a + (twice ? b.slice(1) : b) };
+				joined = true;
+			} else out.push(el);
+		}
+		return joined ? out : kids;
+	}
+
 	_seq(node) {
-		const kids = this._elementChildren(node); let out = "";
+		const kids = this._joinedRuns(this._elementChildren(node)); let out = "";
 		for (let i = 0; i < kids.length; i++) out += this._element(kids[i]);
 		return out;
 	}
@@ -136,6 +164,7 @@ class OmmlMathml {
 	}
 
 	_run(rEl) {
+		if (rEl.joinedText !== undefined) return this._tokensToMathml(this._tokenise(rEl.joinedText));
 		let text = "";
 		const kids = this._elementChildren(rEl);
 		for (let i = 0; i < kids.length; i++) {
@@ -520,11 +549,11 @@ class DocxExtractor {
 		// element; every property below is read by matching the element anywhere in the run or paragraph, so those old
 		// properties are removed first — the writer's document is its current formatting.
 		// Data: Input_Doc_Rules.tracked_format_changes   Env toggle: TRACKEDFMT_OFF
-		const documentXml = this.#bracketBareOpener(this.#dropStruckCorrection(this.#dropTrackedFormatting(await zip.ReadText("word/document.xml"), rules), rules), rules);
+		const documentXml = this.#unwrapMailLinks(this.#bracketBareOpener(this.#dropStruckCorrection(this.#dropTrackedFormatting(await zip.ReadText("word/document.xml"), rules), rules), rules), rules);
 		// hyperlink targets live in the rels part, NOT the visible text —
 		// the single most important extraction rule for the media list
-		const relsXml = zip.Has("word/_rels/document.xml.rels")
-			? await zip.ReadText("word/_rels/document.xml.rels") : "";
+		const relsXml = this.#unwrapMailLinks(zip.Has("word/_rels/document.xml.rels")
+			? await zip.ReadText("word/_rels/document.xml.rels") : "", rules);
 		// numbering.xml tells bullet vs numbered lists (optional part)
 		const numberingXml = zip.Has("word/numbering.xml")
 			? await zip.ReadText("word/numbering.xml") : "";
@@ -1299,6 +1328,22 @@ class DocxExtractor {
 	static TrimFrontMatter(blocks, normaliser = null, run = null) {
 		let result = null;
 		let start = blocks.findIndex((b) => this.IsContentStart(b, normaliser));
+
+		// an instruction that only mentions the title does not open the document when the writer's own [TITLE BAR] follows
+		// (content_start.later_title_bar; env LATERTITLEBAR_OFF)
+		const ltb = DataService.Data.InputDocRules.content_start?.later_title_bar;
+		if (start >= 0 && ltb && ltb.enabled !== false
+			&& !(typeof process !== "undefined" && process.env && process.env[ltb.env ?? "LATERTITLEBAR_OFF"])) {
+			const tb = new RegExp(ltb.title_bar_pattern, "i"), at = Utils.Fold(blocks[start].text);
+			if (!tb.test(at) && new RegExp(ltb.instruction_pattern, "i").test(at)) {
+				const later = blocks.findIndex((b, k) => k > start && b.kind === "para" && tb.test(Utils.Fold(b.text)));
+				if (later >= 0) {
+					run?.AddNote("info", "DocxExtractor", "Content opened at the writer's own [TITLE BAR]; an earlier instruction that mentions the title was not one.");
+					if (run) run.titleBarNote = ltb.overview_note;   // the overview page says so (SkeletonBuilder)
+					start = later;
+				}
+			}
+		}
 
 		// DROP-DOWN-MENU OPENER RESCUE (the MTK "Te Aka Taumatua"
 		// bilingual template, the PNR101/102/104 family). That template has NO
@@ -2866,6 +2911,7 @@ class DocxExtractor {
 	 * @returns {Map<string,string>}
 	 */
 	static #parseRels(xml) {
+		// (an address wrapped by Outlook's mail check is unwrapped before this: #unwrapMailLinks)
 		const rels = new Map();
 		// one regex per Relationship element; attribute order can vary, so
 		// capture the whole tag then pick attributes out of it
@@ -2878,6 +2924,18 @@ class DocxExtractor {
 		}
 		return rels;
 	};
+
+	/** An address wrapped by Outlook's mail check gives the address inside it (Input_Doc_Rules hyperlink_targets.mail_wrapper; env MAILWRAP_OFF). */
+	static #unwrapMailLinks(xml, rules) {
+		const c = rules?.hyperlink_targets?.mail_wrapper;
+		if (!c || c.enabled === false || !xml || (typeof process !== "undefined" && process.env && process.env[c.env])) return xml;
+		return String(xml).replace(new RegExp(c.pattern, "gi"), (all, enc) => {
+			try {
+				const u = decodeURIComponent(enc);
+				return /^https?:\/\//i.test(u) ? u.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;") : all;
+			} catch { return all; }
+		});
+	}
 
 	/**
 	 * THE WRITER'S PASTED PICTURES, read once per document (Input_Doc_Rules.pasted_pictures; env PASTEDPIC_OFF): every
@@ -3323,7 +3381,7 @@ class DocxExtractor {
 		{
 			const _tr = rules.paragraph?.tab_run_table, _bc = _tr?.box_columns;
 			const _on = (c, e) => !!c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env ?? e]);
-			DocxExtractor.#txbxMark = !!_tr && _tr.enabled !== false && _on(_bc, "TABBOXCOLS_OFF");   // each form has its own switch
+			DocxExtractor.#txbxMark = !!_tr && _tr.enabled !== false && (_on(_bc, "TABBOXCOLS_OFF") || _on(_tr?.box_pairs, "TABBOXPAIRS_OFF"));   // each form has its own switch
 		}
 		const _liftedBody = _tbl && _tbl.enabled !== false
 			&& !(typeof process !== "undefined" && process.env && process.env[_tbl.env ?? "TXBXLIFT_OFF"])
@@ -3743,20 +3801,23 @@ class DocxExtractor {
 		// each cut by tab runs into the same number (at least min_columns) of non-empty columns. A red run there is plain lesson text
 		// (box_columns.red_word_template; the published heading prints «2nd idea» plain). Data paragraph.tab_run_table.box_columns;
 		// env TABBOXCOLS_OFF.
-		if (DocxExtractor.#txbxMark && body.startsWith("<w:p w:pfTxbx=\"1\"", at)) {
-			const bc = c.box_columns;
+		// THE THIRD FORM — A LABEL AND A SENTENCE IN A TEXT BOX: «… steht ⇥ zwischen dem Schrank und der Lampe.» (GER1002 lesson 6), two columns
+		// a line, the first opened by label_pattern; a red word there is printed red and bold, as published (box_pairs; env TABBOXPAIRS_OFF).
+		const boxForm = (bc) => {
+			if (!bc || bc.enabled === false || (typeof process !== "undefined" && process.env && process.env[bc.env])) return null;
+			const labelRe = bc.label_pattern ? new RegExp(bc.label_pattern, "u") : null;
 			const colsOf = (px) => {
 				const out = [[]];
-				let pendingTab = false;
+				let pendingTab = false, gap = false;   // gap: a run of spaces alone, between two words of one column
 				for (const run of runsOf(px)) {
 					const rPr = run.match(/<w:rPr>[\s\S]*?<\/w:rPr>/)?.[0] ?? "";
 					const red = redHex.includes(rPr.match(/<w:color w:val="([0-9A-Fa-f]{6})"/)?.[1]?.toLowerCase());
 					for (const tk of toks(run)) {
 						if (tk.tab) { pendingTab = true; continue; }
-						if (!tk.t.trim()) { continue; }
+						if (!tk.t.trim()) { gap = !!bc.keep_spaces && !!tk.t; continue; }
 						if (pendingTab && out[out.length - 1].length) out.push([]);
-						pendingTab = false;
-						out[out.length - 1].push({ t: tk.t, rPr, red });
+						out[out.length - 1].push({ t: (gap && !pendingTab ? " " : "") + tk.t, rPr, red });
+						pendingTab = gap = false;
 					}
 				}
 				return out.filter((cell) => cell.length);
@@ -3766,7 +3827,8 @@ class DocxExtractor {
 			while (curB < body.length && body.startsWith("<w:p w:pfTxbx=\"1\"", curB)) {
 				const end = this.#findClose(body, curB, "w:p");
 				const cl = colsOf(body.slice(curB, end));
-				if (cl.length < (bc.min_columns ?? 3) || (n && cl.length !== n)) break;
+				if (cl.length < (bc.min_columns ?? 3) || cl.length > (bc.max_columns ?? Infinity) || (n && cl.length !== n)) break;
+				if (labelRe && !labelRe.test(cl[0].map((x) => x.t).join("").trim())) break;
 				n = cl.length;
 				rowsC.push({ cl, pPr: body.slice(curB, end).match(/<w:pPr>[\s\S]*?<\/w:pPr>/)?.[0] ?? "" });
 				curB = end;
@@ -3780,14 +3842,21 @@ class DocxExtractor {
 						const t = i === 0 ? x.t.replace(/^\s+/, "") : x.t;
 						if (x.red && tplB !== "{text}") {
 							const id = DocxExtractor.MathRegister(Utils.FillTemplate(tplB, { text: esc(t.trim()) }));
-							return `<w:r><w:t xml:space="preserve">${DocxExtractor.MathSentinel(id)}</w:t></w:r>`;
+							return `<w:r><w:t xml:space="preserve">${t.match(/^\s*/)[0]}${DocxExtractor.MathSentinel(id)}${t.match(/\s*$/)[0]}</w:t></w:r>`;
 						}
 						return `<w:r>${x.rPr.replace(/<w:color [^>]*\/>/g, "")}<w:t xml:space="preserve">${t}</w:t></w:r>`;
 					}).join("");
 					return `<w:tc><w:p>${pPr}${rs}</w:p></w:tc>`;
 				}).join("") + "</w:tr>").join("") + "</w:tbl>";
-				return { block: this.#parseTable(xml, rels, page, rules, numFormats), end: curB };
+				const block = this.#parseTable(xml, rels, page, rules, numFormats);
+				if (bc.first_row_data) block.firstRowData = true;
+				return { block, end: curB };
 			}
+			return null;
+		};
+		if (DocxExtractor.#txbxMark && body.startsWith("<w:p w:pfTxbx=\"1\"", at)) {
+			const hit = boxForm(c.box_columns) ?? boxForm(c.box_pairs);
+			if (hit) return hit;
 		}
 		if (!firstOn) return null;
 		const lines = [];
@@ -4365,6 +4434,18 @@ class DocxExtractor {
 				const hit = !/[\[\]]/.test(t0) && (_bl.labels ?? []).find((x) => new RegExp(x.pattern, "iu").test(t0));
 				if (hit && pieces.slice(1).some((x) => !x.red && String(x.text).trim())) pieces[0] = { ...pieces[0], text: `[${hit.tag}] ` };
 			}
+			// the same for a bracketed label: a box whose own words speak to supervisors, a learning partner note
+			// (bare_label_tags.bracketed; env SUPALERT_OFF)
+			const _br = _bl?.bracketed;
+			if (_br && _br.enabled !== false && pieces.length > 1 && pieces[0].red
+				&& !(typeof process !== "undefined" && process.env && process.env[_br.env ?? "SUPALERT_OFF"])) {
+				let st = 0, lab = "";
+				while (st < pieces.length && (pieces[st].red || !String(pieces[st].text ?? "").trim())) { lab += pieces[st].text ?? ""; st++; }
+				lab = lab.replace(/\s+/g, " ").trim();
+				const words = pieces.slice(st).map((x) => (x.red ? "" : String(x.text ?? ""))).join("").trim();
+				const hit = lab && words && (_br.labels ?? []).find((x) => new RegExp(x.pattern, "iu").test(lab) && (!x.words || new RegExp(x.words, "iu").test(words)));
+				if (hit) pieces.splice(0, st, { ...pieces[0], text: `[${hit.tag}] ` });
+			}
 		}
 
 		// THE HOVER WORD TYPED BEFORE ITS MARKER. The writer types the word in red, then a bare red «[hover trigger]», then the
@@ -4884,6 +4965,10 @@ class DocxExtractor {
 				// line-break marker (corpus convention: " / ")
 				const paras = [];
 				const numbered = [];
+				// each numbered line's place in its own list within the cell (list_numbering.cell_count; env CELLSTEPNUM_OFF)
+				const ccfg = rules.list_numbering?.cell_count, cellCount = ccfg && ccfg.enabled !== false
+					&& !(typeof process !== "undefined" && process.env && process.env[ccfg.env]) ? new Map() : null;
+				if (cellCount) numbered.counts = [];
 				const cm = [];
 				const pics = [];
 				for (const pm of cellMatch[0].matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)) {
@@ -4902,7 +4987,16 @@ class DocxExtractor {
 					const nid = numFormats ? pm[0].match(/<w:numId w:val="(\d+)"/)?.[1] : null;
 					const nlv = parseInt(pm[0].match(/<w:ilvl w:val="(\d+)"/)?.[1] ?? "0", 10);
 					const nkind = nid ? (this.#levelKind(numFormats, nid, nlv, rules) ?? numFormats.get(nid)) : null;
-					if (nid && nid !== "0" && nkind === "number" && block.text.trim()) numbered.push(block.text.trim());
+					if (nid && nid !== "0" && nkind === "number" && block.text.trim()) {
+						numbered.push(block.text.trim());
+						if (cellCount) {
+							const levels = cellCount.get(nid) ?? [];
+							levels.length = nlv + 1;
+							levels[nlv] = (levels[nlv] ?? 0) + 1;
+							cellCount.set(nid, levels);
+							numbered.counts.push(levels[nlv]);
+						}
+					}
 					links.push(...block.links);
 					thisRowLinks.push(...block.links);
 					if (block.marks) cm.push(...block.marks.map((mk) => (typeof mk.nth === "number" && before
