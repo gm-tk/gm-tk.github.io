@@ -404,6 +404,16 @@
 				"min_videos": 2,
 				"url_pattern": "youtu\\.?be|youtube\\.com|vimeo\\.com"
 			},
+			"drop_text_ends": {
+				"_doc": "WHAT DROPS DOWN ENDS AT THE NEXT [BODY], OR AT THE PICTURE THAT LEADS INTO THE NEXT BOX. TEFUN06 types a picture, its caption, «[Clickdrop] Compare your ideas with ours», «[Dropdown text]» and the text, three times over: the second picture belongs to the second box's question, not inside the first box. A [Body] typed after the text is the page's own (TEFUN08, CEDR401).",
+				"enabled": true,
+				"aliases": ["dropdown text", "drop down text", "drop-down text"],
+				"types": ["accordion", "clickDrop"],
+				"opener_tags": ["accordion", "click drop"],
+				"picture_tags": ["image", "caption"],
+				"look_ahead": 8,
+				"env": "FOLDTEXT_OFF"
+			},
 			"noted_content_title_ends_at_body": {
 				"_doc": "A POP-UP WHOSE CONTENT IS ONLY A NOTE ENDS AT THE NEXT [BODY]. ENGI103 lesson 2 types «[modal] [button] *The Boys in Waka Ama* (video from previous lesson)» — the button's words, then a red note naming content the writer did not type — and then «[body] This story shows how proud the boys are …», the lesson going on. The pop-up took the paragraph as its content; the human page holds the video in the pop-up and the paragraph after it as page text. When the widget's opener line carries black words followed by a red note (note_pattern) and nothing has been captured since, a following [body] tag is the writer resuming the page. A pop-up whose opener carries no such note keeps its [body] as content (SMFUN01's «[Modal 1] … [Body] …»). Env NOTEDTITLEBODY_OFF.",
 				"enabled": true,
@@ -558,12 +568,37 @@
 			"_trailing_media_note": "TRAILING MEDIA: a tag listed here, when it is the LAST member of an interactive block, is trimmed back out of the block so it renders as its OWN standalone element. Writers often place an explainer [video] AFTER a widget's content (e.g. OSBY301's video after the last accordion panel); the boundary scan swallows it, but the human renders it separately. Add/remove tags here to tune. (image is deliberately NOT listed: an image at the end of a block is usually the last panel's own image, not a separate element.)",
 			"same_activity_note": "When a NEW interactive tag appears while a bundle that belongs to an [Activity N] is open — and no new [Activity] wrapper has appeared — the human developers build it as part of the SAME activity block (as in BLL155 1A: carousel + [self check] = one activity). The engine therefore absorbs it into the open bundle as an additional widget type instead of splitting (extraTypes on the bundle/manifest). Openerless INLINE bundles still split.",
 			"same_activity_display_terminates": true,
+			"quiz_headed_questions": {
+				"_doc": "A quiz whose questions each stand under a heading is one quiz (WJFUN304 activity 4A, XGF9002 lesson 4): the heading belongs to the capture when lettered choices and an answer mark or a pop-out stand under it.",
+				"enabled": true,
+				"env": "QUIZHEADED_OFF",
+				"open_types": [
+					"multiChoiceQuiz"
+				],
+				"choice_pattern": "^\\s*(?:\\*\\*)?\\(?([a-h]|\\d{1,2})[.)]\\s",
+				"not_openers": "short\\s+answer|free\\s+text|mtk|button|drop\\s*-?\\s*down",
+				"sign_pattern": "correct|pop\\s*-?\\s*outs?\\b|answer",
+				"inner_tags": [
+					"correct",
+					"modal",
+					"body",
+					"answer",
+					"question"
+				]
+			},
 			"task_follower_terminates": {
 				"_doc": "A task the writer types straight after a self-contained quiz, inside the same activity, is its own activity on the human page: BLLR206 Activity 4A types «[multichoice + autocheck]», the question and its three choices, then «[typing self check] Write one detail …» with its possible answers; the human builds 4A as the multiple-choice quiz alone and 4B as the self check. Absorbed as a second widget of the open request, the quiz builder declined the pair and both went to the hand-off page as one placeholder. A follower of follower_types after a request of open_types closes that request, and the follower opens its own. Env TASKFOLLOWSPLIT_OFF.",
 				"enabled": true,
 				"env": "TASKFOLLOWSPLIT_OFF",
 				"open_types": ["multiChoiceQuiz"],
-				"follower_types": ["typing", "selfCheck"]
+				"follower_types": ["typing", "selfCheck"],
+				"quiz_after_request": {
+					"_doc": "CEDO502 Activity 3D types «[Frame these boxes with this lending information.]» over a two-cell table, then «[multi choice questions – answers in yellow]» and three lettered questions. The table and the quiz stood in one capture, so neither was built; the published page has the two framed boxes and then the quiz. A quiz request after a request of no known kind opens a capture of its own.",
+					"enabled": true,
+					"env": "QUIZAFTERASK_OFF",
+					"open_types": ["unclassified"],
+					"follower_types": ["multiChoiceQuiz"]
+				}
 			},
 			"display_terminator_types": [
 				"speechBubble",

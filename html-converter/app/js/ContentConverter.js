@@ -3408,6 +3408,18 @@ class ContentConverter {
 			// Env toggle: DEFWEAVE_OFF
 			if (it._defWeaveConsumed) continue;
 
+			// a tab set the request could not build, marked out in the page's own flow (marked_tab_set.open_set; env OPENTABSET_OFF)
+			if (it._tabEnd) { it._tabEnd = false; emit("<!--cv2tab:end-->"); }
+			if (it._tabDrop) continue;
+			if (it._tabMarks) {
+				for (const m of it._tabMarks) {
+					emit(`<!--cv2tab:${m.n}|${m.name ? "~" + m.name : "#"}-->`);
+					if (m.rest) emit(...ListsAndRuns.renderBlackText(m.rest, run, it.block?.links));
+				}
+				markContent();
+				if (!it._tabMarks[0].before) continue;
+			}
+
 			// ---- interactive ranges → ONE placeholder at range start -----
 			if (it.consumedBy !== undefined) {
 				// A supervisor note that was already hoisted into its activity's panel at the
@@ -4230,8 +4242,13 @@ class ContentConverter {
 									&& (_lfCfg.require_remaining_member === false || rest.some((m) => m && m.type !== "black"))) {
 									const _paras = String(m0.text).split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean);
 									const _first = _paras[0] ?? "";
+									// the first of a numbered run («1. Rotating crops …», then «2. …»), or a line whose answer stands beside it, is the widget's own
+									const _lfOwn = _lfCfg.own_first_line, _nx = rest.find(Boolean);
+									const _own = !!_lfOwn && _lfOwn.enabled !== false && (_lfOwn.types ?? []).includes(bundle.type) && !(typeof process !== "undefined" && process.env && process.env[_lfOwn.env])
+										&& ((/^\W*1[.)]\s/.test(_first) && /^\W*2[.)]\s/.test(_paras[1] ?? String(_nx?.text ?? "")))
+											|| (_paras.length === 1 && _nx?.type === "tag" && new RegExp(_lfOwn.answer_pattern).test(String(_nx.text ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, ""))));
 									const _minW = _lfCfg.min_words ?? 2;
-									if (_first && !_lfUrl(_first) && _first.split(/\s+/).length >= _minW
+									if (_first && !_own && !_lfUrl(_first) && _first.split(/\s+/).length >= _minW
 										&& (_lfCfg.max_first_words == null || _first.split(/\s+/).length <= _lfCfg.max_first_words)) {
 										emit(...actDeBold(ListsAndRuns.renderBlackText(_first, run)));
 										const _remainder = _paras.slice(1).join("\n");
@@ -4347,7 +4364,10 @@ class ContentConverter {
 						const mtkShellI = this.#mtkQuizShellBundle(bundle, it);   // see the owned site above ("lead" cannot occur inline)
 						if (mtkShellI === "widget") emit(...this.#mtkQuizShellPre(bundle, it, run, bodyItems, stack, renderedHeading));
 						else if (!this.#mtkQuizBundleThin(bundle)) {
-							const _placeholderHtml = this.#interactivePlaceholder(bundle, run, { reo: reoMode }) + this.#firstTabMark(bundle);
+							const _phHtml = this.#interactivePlaceholder(bundle, run, { reo: reoMode });
+							const _tabSet = bundle.type === "tabs" && !bundle.built && stack.every((x) => x.tag === "activity") && !reoMode ? this.#openTabSet(bodyItems, i, bundle, run) : null;
+							if (_tabSet !== null) { if (_tabSet) emit(_tabSet); markContent(); continue; }
+							const _placeholderHtml = _phHtml + this.#firstTabMark(bundle);
 							// A built widget whose template OWNS its row (interactive_builders.<type>.own_row — the Pathways persona
 							// pair's two side-by-side columns) and whose HTML is a whole grid row is placed at the top level, outside
 							// the section's content column, as the callouts' own_row form is; inside an activity box it flows as usual.
@@ -7589,6 +7609,8 @@ class ContentConverter {
 		const bare = (h) => h.replace(/<div class="row">\s*<div class="col-[^"]*">\s*<\/div>\s*<\/div>\s*/g, "");
 		const c = this.#bodyRule("marked_tab_set"), pm = this.#bodyRule("page_mark_tab");
 		if (c && html.includes("<!--cv2tab:")) {
+			// inside a set marked out from its request, the tabs' own loose marks say nothing more
+			html = html.replace(/<!--cv2tab:1\|[~#][\s\S]*?<!--cv2tab:end-->/g, (m) => m.replace(/<!--cv2tab:\d+(?:\|(?![~#])[^>]*?)?-->/g, ""));
 			for (let guard = 0; guard < 20; guard++) {
 				const marks = [...html.matchAll(/<!--cv2tab:(\w+)(?:\|([^>]*?))?-->/g)].map((m) => ({ at: m.index, end: m.index + m[0].length, name: m[2] ?? "", n: m[1] === "end" ? 0 : +m[1] }));
 				let built = null;
@@ -7608,6 +7630,12 @@ class ContentConverter {
 				if (!built) break;
 				html = built;
 			}
+			// a set that could not be put together keeps its names as headings, under a note to the designer
+			html = html.replace(/<!--cv2tab:1\|[~#][\s\S]*?<!--cv2tab:end-->/g, (m) => {
+				const names = [...m.matchAll(/<!--cv2tab:(\d+)\|([~#])([^>]*?)-->/g)].map((x) => x[3].trim() || x[1]);
+				return `<p class="cv2-note" style="color: red; font-weight: bold;">Designer To Do: The writer asks for tabs here (${names.join(", ")}). Build them from the lines below.</p>\n` + m;
+			});
+			html = html.replace(/<!--cv2tab:\d+\|~([^>]*?)-->/g, "<h4>$1</h4>");
 			html = html.replace(/<div class="row">\s*<div class="col-[^"]*">\s*(?:<!--cv2tab:\w+(?:\|[^>]*)?-->\s*)+<\/div>\s*<\/div>\s*/g, "").replace(/<!--cv2tab:\w+(?:\|[^>]*)?-->\n?/g, "");
 		}
 		if (pm && html.includes("Orphan sub-tag [tab n]")) {
@@ -7633,6 +7661,183 @@ class ContentConverter {
 		if (tail.length > 2 || tail.some((m, i) => m.type !== "tag" || (i && !/^h[1-6]$/.test(m.parse?.primary?.tag ?? "")))) return "";
 		const name = tail.map((m) => String(m.blackAfter ?? "")).join(" ").replace(/\*+/g, "").replace(/[<>|]|--/g, " ").replace(/\s+/g, " ").trim();
 		return `<!--cv2tab:1|${name}-->`;
+	}
+
+	/**
+	 * A TAB SET THE REQUEST COULD NOT BUILD, MARKED OUT IN THE PAGE'S OWN FLOW (marked_tab_set.open_set; env OPENTABSET_OFF). The
+	 * capture ends at the first video or activity in a tab, so «[Tab 2]» onwards stood loose; and a set typed as headings, bold
+	 * lines or a list had no reader. Its members go back to the page, each tab's start and the set's end are marked, and #tabMarks
+	 * puts the set together from the finished page. Returns the request's own words to show, or null when no set is read.
+	 */
+	static #openTabSet(items, i, bundle, run) {
+		const c = this.#bodyRule("marked_tab_set")?.open_set;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		const own = items[i].consumedBy, sets = [];
+		for (let at = i; at >= 0;) {
+			const s = this.#tabSetRead(items, at, own, c);
+			if (!s) return null;
+			sets.push(s);
+			at = items.findIndex((x, k) => k >= s.end && x.consumedBy === own && x.parse?.primary?.tag === "tabs" && !s.drop.includes(k));
+		}
+		const clean = (s) => String(s ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").replace(/\s+/g, " ").trim();
+		for (const x of items) if (x.consumedBy === own) x.consumedBy = undefined;
+		const said = [];
+		for (const s of sets) {
+			const op = items[s.at], more = clean(op.text).replace(/\[[^\]]*\btabs?\b[^\]]*\]?/i, "").trim();
+			if (s.at !== i) op._tabDrop = true;
+			if (more) said.push(NotesAndComments.redFlag(more, run, "cs"));
+			if (clean(op.blackAfter) && !s.ownLead) said.push(...ListsAndRuns.renderBlackText(op.blackAfter, run, op.block?.links));
+			for (const k of s.drop) items[k]._tabDrop = true;
+			s.starts.forEach((t, n) => (items[t.at]._tabMarks ??= []).push({ n: n + 1, name: t.name.replace(/\*+/g, "").replace(/[<>|]|--/g, " ").replace(/\s+/g, " ").replace(/[\s:.–-]+$/, "").trim(), rest: t.rest, before: t.before }));
+			// a line that only opens a tab stops whatever gathers the lines before it, as a tag does
+			for (const t of s.starts) if (!t.before && items[t.at].type === "black") { items[t.at].type = "tag"; items[t.at].parse ??= { primary: null, tags: [] }; }
+			if (s.end < items.length) {
+				const z = items[s.end], like = items.find((x) => x.type === "tag" && x.parse?.primary?.tag === "body");
+				z._tabEnd = true;
+				// an untagged line after the set is read as the body text it is, so nothing before it gathers it in
+				if (z.type === "black" && like && !z._tabMarks && clean(z.text)) { z.type = "tag"; z.blackAfter = z.text; z.text = like.text; z.parse = like.parse; }
+			} else items.push({ type: "black", text: "", _tabEnd: true });
+		}
+		bundle.built = true;
+		const k = (run.interactives ?? []).indexOf(bundle);
+		if (k >= 0) run.interactives.splice(k, 1);
+		run.AddNote("info", "ContentConverter", `A tab set of ${sets.map((s) => s.starts.length).join(" + ")} marked out in the page's own flow (marked_tab_set.open_set).`);
+		return said.join("\n");
+	}
+
+	/** One set from its request: { at, starts: [{ at, name, rest, before }], end, drop } — tabs the writer marked, else headings / bold
+	 *  lines, else a numbered or bulleted list of «name: text» lines. */
+	static #tabSetRead(items, at, own, c) {
+		const clean = (s) => String(s ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").trim();
+		const words = (s) => s.split(/\s+/).filter(Boolean).length, max = c.title_max_words;
+		const tabRe = new RegExp(c.tab_pattern, "i"), closeRe = new RegExp(c.close_pattern, "i"), stopRe = new RegExp(c.stop_tags, "i");
+		const tagOf = (x) => x.type === "tag" ? String(x.parse?.primary?.tag ?? "") : "";
+		const isClose = (x) => x.type === "tag" && closeRe.test(clean(x.text));
+		const isTab = (x) => x.type === "tag" && !isClose(x) && tabRe.test(clean(x.text));
+		const other = (x) => x.consumedBy !== undefined && x.consumedBy !== own;
+		const hard = (x) => !other(x) && (stopRe.test(tagOf(x)) || (tagOf(x) === "tabs" && !isClose(x)));
+		let far = at + 1;
+		while (far < items.length && !hard(items[far])) far++;
+		const starts = [], drop = [];
+		let end = -1, closed = false, lined = false;
+		const tabs = [];
+		for (let k = at + 1; k < far; k++) if (isTab(items[k])) tabs.push(k); else if (isClose(items[k])) drop.push(k);
+		if (tabs.length) {
+			if (tabs.some((k) => other(items[k]))) return null;
+			const num = (k) => tabRe.exec(clean(items[k].text))?.[1] ?? null;
+			// a first tab with no mark of its own: «[Tabs]», its content, «[Tab]», the second's
+			if (!num(tabs[0]) && tabs[0] > at + 1 && items.slice(at + 1, tabs[0]).some((x) => clean(x.blackAfter || (x.type === "black" ? x.text : "")))) starts.push({ at: at + 1, name: "", rest: "", before: true });
+			else if (items.slice(at + 1, tabs[0]).some((x) => x.type === "table" || other(x) || words(clean(x.blackAfter || x.text)) > c.lead_max_words)) return null;
+			for (const k of tabs) {
+				const n = num(k);
+				if (n && +n !== starts.length + 1) { if (starts.length < 2 || +n !== 1) return null; far = k; break; }
+				// a tab that opens a page section of its own ([H2]) where the first did not is the page's, not the set's
+				if (starts.length > 1 && /^h[12]$/.test(tagOf(items[k + 1] ?? {})) && !/^h[12]$/.test(tagOf(items[starts[0].at + 1] ?? {}))) { far = k; break; }
+				const within = /\b(?:title|heading)\s*:\s*([^\]]+)/i.exec(clean(items[k].text))?.[1]?.trim();
+				const lines = clean(items[k].blackAfter).split(/\n+/).map((x) => x.trim()).filter(Boolean);
+				const titled = /title|heading/i.test(clean(items[k].text)), named = lines.length && words(lines[0]) <= max && (titled || !/[.!;,]$/.test(lines[0])) && !/^\S+\?\s|https?:|\.(?:docx?|pdf|pptx?)\b/i.test(lines[0]);
+				if (lines.length && /https?:|\.(?:docx?|pdf|pptx?)\b/i.test(lines[0])) return null;
+				starts.push(within && words(within) <= max ? { at: k, name: within, rest: lines.join("\n"), before: false } : { at: k, name: named ? lines[0] : "", rest: (named ? lines.slice(1) : lines).join("\n"), before: false });
+			}
+		} else {
+			const label = (x) => {
+				const tg = tagOf(x) || (x.type === "tag" && /^[\[{(]\s*(h[2-5])\s*[\]})]$/i.exec(clean(x.text))?.[1]?.toLowerCase()) || "";
+				if (/^h[2-5]$/.test(tg)) { const n = clean(x.blackAfter).replace(/\*+/g, "").trim(); return n && !/\n/.test(n) && words(n) <= max ? { kind: tg, name: n, rest: "" } : null; }
+				if (x.type !== "black") return null;
+				const t = clean(x.text);
+				let m = /^(?:\d+[.)]|•)\s*\*\*([^*\n]+)\*\*\s*:?\s*([\s\S]+)$/.exec(t);
+				if (m && words(m[1]) <= max) return { kind: "list", name: m[1], rest: m[2].replace(/^:\s*/, "") };
+				m = /^•\s*([^:–\n]{2,60}?)(?::\s+|\s+–\s+)([\s\S]+)$/.exec(t);
+				if (m && words(m[1]) <= max) return { kind: "list", name: m[1].replace(/\*+/g, ""), rest: m[2] };
+				m = /^\*\*([^*\n]+)\*\*\s*(?:\n+([\s\S]+))?$/.exec(t);
+				return m && words(m[1]) <= max && !/[.!?;,]$/.test(m[1].trim()) ? { kind: "bold", name: m[1], rest: m[2] ?? "" } : null;
+			};
+			let a = at + 1;
+			while (a < far && items[a].type === "black" && !clean(items[a].text)) a++;
+			const first = a < far && items[a].consumedBy === own ? label(items[a]) : null;
+			if (!first) return null;
+			const ser = /^(\w+)\s+1\b/.exec(first.name)?.[1], lv = [];
+			for (let k = a; k < far; k++) {
+				const x = items[k], l = other(x) ? null : label(x);
+				if (first.kind === "list") { if (l?.kind !== "list") { if (k > a && !other(x) && x.block && x.block === items[k - 1].block) continue; end = k; break; } starts.push({ at: k, name: l.name, rest: l.rest, before: false }); continue; }
+				if (!l || l.kind === "list") { if (/^h[1-3]$/.test(tagOf(x)) && !other(x)) { end = k; break; } continue; }
+				if (ser && !new RegExp("^" + ser + "\\s+" + (starts.length + 1) + "\\b", "i").test(l.name)) continue;
+				// a set of headings is of one level; a bold line after a heading opener is the same writer's next name
+				if (/^h/.test(l.kind) && /^h/.test(first.kind) && l.kind !== first.kind) { if (l.kind < first.kind) { end = k; break; } continue; }
+				if (/^h/.test(l.kind) && first.kind === "bold") { end = k; break; }
+				if (l.kind === "bold" && first.kind !== "bold" && lv.filter((z) => z === first.kind).length > 1) continue;
+				if (l.kind !== "bold" && lv.includes("bold")) { end = k; break; }
+				lv.push(l.kind);
+				// one line of the page may hold the next names too (a hover woven in joins its paragraphs)
+				const bits = l.kind === "bold" ? l.rest.split(/(?:^|\n)\s*\*\*([^*\n]{2,60})\*\*[ \t]*\n+/) : [l.rest];
+				if (bits.some((b, n) => n % 2 && (words(b) > max || /[.!?;,:]\s*$/.test(b)))) bits.splice(0, bits.length, l.rest);
+				starts.push({ at: k, name: l.name, rest: bits[0].trim(), before: false });
+				for (let n = 1; n < bits.length; n += 2) starts.push({ at: k, name: bits[n], rest: bits[n + 1].trim(), before: false });
+			}
+			if (end < 0) end = far;
+			if (first.kind === "list") lined = true;
+		}
+		if (starts.length < c.min_tabs) return null;
+		// a list of the tabs' names and nothing more is a menu, not a set
+		const bare = (s) => !starts[s].rest && !items.slice(starts[s].at + 1, s + 1 < starts.length ? starts[s + 1].at : far).some((x) => x.type === "table" || clean(x.blackAfter || x.text));
+		if (tabs.length && starts.slice(0, -1).every((t, s) => bare(s))) return null;
+		// a mark whose own line is all the tab holds names nothing: the line is the tab's content
+		for (let s = 0; s < starts.length; s++) if (tabs.length && starts[s].name && !starts[s].rest && !items.slice(starts[s].at + 1, s + 1 < starts.length ? starts[s + 1].at : far).some((x) => x.type === "table" || clean(x.blackAfter || x.text))) Object.assign(starts[s], { rest: starts[s].name, name: "" });
+		if (end < 0) end = far;
+		// the last tab: to the writer's own close, else no more blocks than the fullest tab before it, and no heading those have not
+		const lastAt = starts[starts.length - 1].at, shut = drop.filter((k) => k > lastAt && k < end)[0];
+		if (shut !== undefined) { end = shut + 1; closed = true; }
+		const heads = new Set(), count = (from, to, own0) => {
+			let text = own0 ? 1 : 0, more = 0, bul = false;
+			for (let k = from; k < to; k++) {
+				const x = items[k], g = tagOf(x);
+				if (drop.includes(k)) continue;
+				const t = clean(x.type === "black" ? x.text : x.blackAfter), b = x.type === "black" && /^\s*(?:•|\d+[.)])/.test(t);
+				if (x.type === "black" && !t) continue;
+				if (b && bul) continue;
+				bul = b;
+				// the rest of a line already counted is no block of its own
+				if (x.type === "black" || /^(?:body|h[1-6]|list)$/.test(g)) { if (!(k > from && items[k - 1].block && items[k - 1].block === x.block && !/^(?:body|h[1-6])$/.test(g))) text++; }
+				else if (g || x.type === "table") more++;
+			}
+			return { text, more, all: text + more };
+		};
+		const headsIn = (from, to) => { for (let k = from + 1; k < to; k++) if (/^h[1-6]$/.test(tagOf(items[k])) && (k > from + 1 || starts.find((s) => s.at === from)?.name)) heads.add(tagOf(items[k])); };
+		let most = 0, mostMore = 0;
+		for (let s = 0; s < starts.length - 1; s++) { const z = starts[s + 1].at; const q = count(starts[s].at + (starts[s].before ? 0 : 1), z, !!starts[s].rest); most = Math.max(most, q.text); mostMore = Math.max(mostMore, q.more); headsIn(starts[s].at, z); }
+		if (!closed && !lined) {
+			let e = lastAt + 1, free = false;
+			for (; e < end; e++) {
+				const g = tagOf(items[e]);
+				// a sub-heading of the tab's own (h5 and below, or a level an earlier tab has) carries its section in with it
+				if (/^h[56]$/.test(g) || (g === "h4" && heads.has(g))) { free = true; continue; }
+				if (/^h[1-4]$/.test(g) && !heads.has(g) && (e > lastAt + 1 || starts[starts.length - 1].name)) break;
+				if (free) continue;
+				// a note to the developer on a line of its own opens what comes next
+				if (items[e].type === "tag" && !g && /[a-z]{3}/i.test(clean(items[e].text)) && items[e].block !== items[e - 1].block) break;
+				const q = count(lastAt + 1, e + 1, !!starts[starts.length - 1].rest);
+				if (q.text > Math.max(1, most) || q.more > mostMore) {
+					// one more untagged line straight before a new tag still belongs to the tab's own text
+					if (q.more <= mostMore && items[e].type === "black" && items[e - 1].type !== "table" && starts[starts.length - 1].name && q.text === Math.max(1, most) + 1 && items[e + 1]?.type === "tag") e++;
+					break;
+				}
+			}
+			end = e;
+		}
+		// what stands on the last line goes with it
+		while (!closed && end < far && items[end].block && items[end].block === items[end - 1].block && !other(items[end])) end++;
+		while (end < items.length && other(items[end]) && items[end - 1].consumedBy === items[end].consumedBy) end++;
+		// every tab holds something, and no widget runs across two tabs
+		for (let s = 0; s < starts.length; s++) {
+			const z = s + 1 < starts.length ? starts[s + 1].at : end;
+			if (!count(starts[s].at + (starts[s].before ? 0 : 1), z, !!starts[s].rest).all) return null;
+			if (other(items[z] ?? {}) && items[z].consumedBy === items[z - 1].consumedBy) return null;
+		}
+		// so is an unnamed tab whose own tag asks for something more («[tab 1] [Audio visual item: 1]»)
+		if (starts.some((t) => !t.name && !t.before && items[t.at].type === "tag" && /\[(?!\s*(?:tab|body|bold|h[1-6])\b)[^\]]*[a-z]{3}/i.test(clean(items[t.at].text)))) return null;
+		// an unnamed tab that is a table is left to the hand-off
+		if (starts.some((t) => !t.name && !t.rest && items.slice(t.at + (t.before ? 0 : 1), t.at + 3).find((x) => x.type !== "black" || clean(x.text))?.type === "table")) return null;
+		return { at, starts, end, drop: drop.filter((k) => k < end) };
 	}
 
 	/** One marked tab set as the knowledge base's tabs, or null when a tab has no name or its markup does not close on itself. */
@@ -7672,13 +7877,18 @@ class ContentConverter {
 			}
 			const t = /^\s*<(h[2-5]|p)\b[^>]*>((?:(?!<\/\1>)[\s\S])*)<\/\1>\s*/.exec(p);
 			const name = t && !/cv2-note/.test(t[0].slice(0, t[0].indexOf(">"))) ? t[2].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").replace(/:\s*$/, "").trim() : "";
+			const open = /^[#~]/.test(set[i].name), titled = open && set[i].name[0] === "~" ? set[i].name.slice(1) : "";
+			if (open && !titled && !(t && name && (t[1][0] === "h" || !/[.!?;,]$/.test(name)) && name.split(" ").length <= c.title_max_words)) { names.push(String(i + 1)); panes.push(p.trim()); continue; }
+			if (open) { names.push(titled || name); panes.push((titled ? p : p.slice(t[0].length)).trim()); continue; }
 			const given = set[i].name || name;
 			if (!given || given.split(" ").length > c.title_max_words) return null;
 			names.push(given); panes.push((set[i].name ? p : p.slice(t[0].length)).trim());
 		}
 		if (panes.some((p) => !p)) return null;
 		const inside = boxed || whole.lost.length === 0;
-		const tabs = `<div class="row">\n<div class="tabs ${inside ? "col-12" : "col-md-8 col-12"}">\n<ul class="nav nav-tabs">\n${names.map((n) => `<li><a>${n}</a></li>`).join("\n")}\n</ul>\n<div class="tab-content">\n${panes.map((p) => `<div class="tab-pane">\n${p}\n</div>`).join("\n")}\n</div>\n</div>\n</div>\n`;
+		// an open set in the middle of a column is the plain tabs box there, with no row of its own
+		const plain = !boxed && whole.lost.length === 0 && /^[#~]/.test(set[0].name);
+		const tabs = `${plain ? "" : '<div class="row">\n'}<div class="tabs${plain ? "" : " "}${plain ? "" : inside ? "col-12" : "col-md-8 col-12"}">\n<ul class="nav nav-tabs">\n${names.map((n) => `<li><a>${n}</a></li>`).join("\n")}\n</ul>\n<div class="tab-content">\n${panes.map((p) => `<div class="tab-pane">\n${p}\n</div>`).join("\n")}\n</div>\n</div>\n${plain ? "" : "</div>\n"}`;
 		return bare(unflagBefore(html.slice(0, set[0].at)) + (boxed ? tabs : "") + whole.lost.map((m) => m[0]).join("\n") + "\n" + (boxed ? "" : tabs) + whole.open.map((m) => m[0]).join("\n") + html.slice(last.end));
 		// the «[Tabs]» flag standing just before the first mark goes with the set
 		function unflagBefore(h) {
@@ -7689,7 +7899,7 @@ class ContentConverter {
 	}
 
 	/** Answers behind their «Check answers» button (answers_behind_button; env ANSBEHIND_OFF); a question with its model answer as a
-	 *  self-check (answer_box; env ANSWERBOX_OFF). */
+	 *  self-check (answer_box; env MODELANSWERBOX_OFF). */
 	static #answerPanels(html) {
 		const b = this.#bodyRule("answers_behind_button"), q = this.#bodyRule("answer_box");
 		if (!html) return html;
@@ -11353,6 +11563,19 @@ class ContentConverter {
 			return idx;
 		};
 
+		// the definition on its own line: its word and its meaning, or null where the marker does not open its paragraph
+		const line = cfg.own_line, lineOn = !!line && line.enabled !== false
+			&& !(typeof process !== "undefined" && process.env && process.env[line.env ?? "DEFLINE_OFF"]);
+		const innerOpen = (s) => s.replace(/\]\s*$/, "");
+		const lineTerm = (it, def, inside) => {
+			if (String(inside ?? "").trim() || bodyItems.find((x) => x?.block && x.block === it.block) !== it) return null;
+			for (const pat of line.patterns ?? []) {
+				const m = new RegExp(pat, "iu").exec(def);
+				if (m && /\p{L}/u.test(m[1]) && m[1].trim().split(/\s+/).length <= (line.max_term_words ?? 4)) return { term: m[1].trim(), def: m[2].trim(), max: line.max_back ?? 12 };
+			}
+			return null;
+		};
+
 		let woven = 0;
 		for (let i = 0; i < bodyItems.length; i++) {
 			const it = bodyItems[i];
@@ -11423,8 +11646,9 @@ class ContentConverter {
 
 			// ---- (b) THE ANCHOR ----------------------------------------------------
 			const cars = carriersBehind(i, cfg.max_named_lookback ?? 3);
-			if (!cars.length) continue;
 			let target = null, at = -1;
+			const own = lineOn && isDef && lineTerm(it, def, closed ? inner : innerOpen(afterHead));
+			if (!cars.length && !own) continue;
 
 			// SHAPE B / the quoted form — the writer NAMED the anchor.
 			const qm = quotedRe.exec(between || raw);
@@ -11436,6 +11660,22 @@ class ContentConverter {
 					if (idx >= 0) { target = p; at = idx + namedTerm.length; break; }
 				}
 				if (target && nm && !qm) def = nm[2].trim();              // "word: definition" -> the definition
+			}
+
+			// THE DEFINITION ON ITS OWN LINE (data own_line; env DEFLINE_OFF): «[definition] legends: Stories about …» names its word, which
+			// stands in an earlier paragraph of the page, past the other definitions and a table
+			if (!target && own) {
+				for (let k = i - 1, n = own.max; k >= 0 && n > 0 && !target; k--) {
+					const p = bodyItems[k];
+					if (!p) break;
+					if (!live(p) || p.type === "table") continue;
+					const s = String(textOf(p) ?? ""); if (!s.trim()) continue;
+					n--;
+					const bare = s.replace(new RegExp(IT0 + "[^" + IT1 + "]*" + IT1, "g"), (m) => "\u0001".repeat(m.length));
+					const idx = lastWordIndex(bare, own.term);
+					if (idx >= 0 && bare[idx + own.term.length] !== "\u0001") { target = p; at = idx + own.term.length; def = own.def; }
+				}
+				if (!target) continue;
 			}
 
 			// SHAPE A — the marker interrupts a sentence: the anchor is the last word behind.

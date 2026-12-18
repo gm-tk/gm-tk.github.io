@@ -74,7 +74,20 @@
 			{
 				"tag": "radio quiz",
 				"aliases": ["radioquiz"],
-				"env": "SPELLALIAS_OFF"
+				"env": "SPELLALIAS_OFF",
+				"over_condition": {
+					"_doc": "«[radioquiz [autocheck]] 1E: Suitable or not?» (PWY1008, PWY1009, PWY1011): «autocheck» is an alias of «typing quiz», a listed spelling, so the one-word «radioquiz» gave way to it and the quiz was held as a typing activity. «Autocheck» is the quiz’s condition (condition_primary_demote.aliases): it no longer outranks this spelling. Env RADIOQUIZAUTO_OFF.",
+					"env": "RADIOQUIZAUTO_OFF"
+				}
+			},
+			{
+				"_doc": "THE TEXT THAT DROPS DOWN. «[Accordion] A view of leadership» then «[Dropdown text]» and its paragraphs (CEDR401, TEFUN06, TEFUN08) names what the fold-out box holds, never a drop-down quiz: read as a quiz, it took the box's text away and both stood on the hand-off page. The text is the box's body. The same words before a [Body] tag, «[Dropdown box] [Body]» (ENGI202), are read so too (box_pattern).",
+				"tag": "body",
+				"aliases": ["dropdown text", "drop down text", "drop-down text"],
+				"whole_bracket": true,
+				"_note_whole_bracket": "Only a bracket that says nothing else: «[Include the dropdown text below + an audio recording]» (PWY1001) and «[image with basic label on each moon with drop down text]» (SCES401) are requests to the developer.",
+				"box_pattern": "^\\s*\\[\\s*drop\\W*down\\s+box\\s*\\]\\s*\\[\\s*body\\s*\\]",
+				"env": "FOLDTEXT_OFF"
 			},
 			{
 				"tag": "carousel",
@@ -362,6 +375,20 @@
 					"from": "shape n",
 					"to": "alert",
 					"to_directive": "CONTAINER_OPEN",
+					"when_match": "^\\s*\\[\\s*box\\s*\\]\\s*$",
+					"clear_remainder": true,
+					"mark": "summary_box",
+					"env": "LONEBOX_OFF",
+					"choice_guard": {
+						"pattern": "tick|select|check\\s*box",
+						"reach": 6
+					},
+					"_doc": "THE WRITER'S PLAIN «[BOX]» IS THE ALERT BOX. «[box] Key Points» over the lesson's closing list (GEO1005, GEO1006), «[Box] THINK – PIENSA» (SPNO901): the published pages build an alert at every one of the 10 sites the words can be followed to. 'box' otherwise resolves to the widget sub-part shape n, and the words shipped as loose lines under an orphan flag. The mark summary_box is the empty-box guard (callouts.promoted_box_empty_guard): where the next thing is another tag there is nothing to box, so no box is opened. Where several stand on one line, or a tick-box or select request stands just above (choice_guard: CEDT501's «[Tick boxes]» «[BOX] Disability [BOX] Beliefs»), each is a choice and keeps its old reading. Env LONEBOX_OFF."
+				},
+				{
+					"from": "shape n",
+					"to": "alert",
+					"to_directive": "CONTAINER_OPEN",
 					"when_match": "^\\s*\\[\\s*(?:insert\\s+|lesson\\s+)?summary\\s*box\\s*:?\\s*\\]",
 					"clear_remainder": true,
 					"mark": "summary_box",
@@ -427,9 +454,9 @@
 			"exclude_pattern": "^\\s*\\[?\\s*end\\b",
 			"bracketless_max_words": 12,
 			"not_mtk": {
-				"_doc": "A writer who asks for an on-screen quiz «as opposed to using MTK quiz functionality» (COM1006, two quizzes) asked for NO MTK quiz: the request built the MTK note and button, and the quiz's questions were left off the page. Such a request keeps the quiz tags it names. Env QUIZBOXONLY_OFF (the quiz box's content rule, the same round).",
+				"_doc": "A writer who asks for an on-screen quiz «as opposed to using MTK quiz functionality» (COM1006, two quizzes) asked for NO MTK quiz: the request built the MTK note and button, and the quiz's questions were left off the page. Such a request keeps the quiz tags it names. Env ONSCREENQUIZ_OFF.",
 				"enabled": true,
-				"env": "QUIZBOXONLY_OFF",
+				"env": "ONSCREENQUIZ_OFF",
 				"pattern": "\\b(?:as opposed to|instead of|rather than)\\s+(?:using\\s+)?(?:an?\\s+|the\\s+)?mtk\\b"
 			},
 			"omit_quiz_content_drop": {

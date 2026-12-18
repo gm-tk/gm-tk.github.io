@@ -78,6 +78,7 @@ class InteractiveScanner {
 		}
 		const items = page.items;
 		const bundles = [];
+		InteractiveScanner.#choiceBoxes(items);
 
 		// BILINGUAL reoMode flag (mirrors the equivalent check in ContentConverter's own setup:
 		// dual_language enabled + reoTranslate body_class / mtkFlag / TRR|PNR code prefix). Used by
@@ -162,6 +163,39 @@ class InteractiveScanner {
 						i = end - 1;
 						continue;
 					}
+				}
+			}
+			// THE LOOSE QUESTION RUN (data multiChoiceQuiz.loose_question_run; env LOOSEQUIZ_OFF): questions and their numbered, lettered,
+			// circled or bulleted choices, each question with its right answer marked, that no widget tag opened
+			if (it.consumedBy === undefined && (it.type === "black" || it.parse?.primary?.tag === "body")) {
+				const run2 = InteractiveScanner.#looseQuestionRun(items, i);
+				if (run2) {
+					for (const n of run2.asked) items[n].consumedBy = bundles.length;
+					const from = run2.from;
+					const bundle = {
+						type: "multiChoiceQuiz", canonTag: "mcq", modifier: "", activityId: null, headingText: "",
+						openerItems: items.slice(from, i), memberItems: items.slice(i, run2.end), tables: [], instructions: [], media: [],
+						redFlags: bank.interactives.multiChoiceQuiz ? [] : ["Widget type \"multiChoiceQuiz\" has no boundary-bank entry."],
+						positionContext: lastContext, startIndex: from, endIndex: run2.end, _looseQuiz: run2,
+					};
+					for (let k = from; k < run2.end; k++) items[k].consumedBy = bundles.length;
+					run?.AddNote?.("info", "InteractiveScanner", `multiChoiceQuiz: ${run2.questions.length} question(s) with marked choices and no opener read as one quiz (loose_question_run).`);
+					bundles.push(bundle);
+					i = run2.end - 1;
+					continue;
+				}
+			}
+
+			// FLIP CARDS WITH NO OPENER (flipCard.face_run): a second set of «[Front] … [Back] …» lines under its own heading
+			if (it.consumedBy === undefined && it.type === "tag") {
+				const fr = InteractiveScanner.#faceRun(items, i);
+				if (fr) {
+					for (let k = i; k < fr.end; k++) items[k].consumedBy = bundles.length;
+					bundles.push({ type: "flipCard", canonTag: "flip card", modifier: "", activityId: null, headingText: "", openerItems: [],
+						memberItems: items.slice(i, fr.end), tables: [], instructions: [], media: [], redFlags: [], positionContext: lastContext,
+						startIndex: i, endIndex: fr.end, _faceRun: fr });
+					i = fr.end - 1;
+					continue;
 				}
 			}
 
@@ -1328,6 +1362,11 @@ class InteractiveScanner {
 					run?.AddNote?.("info", "InteractiveScanner", "the side-tabs label list is the inquiry page's crumb list, not a tabs widget — released to the page (its labels read as crumbs, nothing rendered).");
 					continue;
 				}
+			}
+			// FLIP CARDS TYPED AS FRONT AND BACK LINES (data flipCard.face_run; env FACERUN_OFF): the capture above stopped inside the set
+			if (bundle.type === "flipCard" && !(bundle.tables ?? []).length) {
+				const fr = InteractiveScanner.#faceRun(items, i + 1);
+				if (fr && fr.end > bundle.endIndex) { bundle._faceRun = fr; bundle.memberItems = items.slice(i + 1, fr.end); bundle.endIndex = fr.end; }
 			}
 			// mark ownership so the converter and later scans skip the range
 			for (let k = bundle.startIndex; k < bundle.endIndex; k++) {
@@ -3693,6 +3732,20 @@ class InteractiveScanner {
 				if (recentFace && !faceKeepsBody) break;   // [Body] resumes free body after a CONTENT-carrying face member
 			}
 
+			// «[Dropdown text]» and its words end at the next [Body], or at the picture that leads into the next box (member_rule.drop_text_ends; env FOLDTEXT_OFF)
+			const dte = _mrB.drop_text_ends;
+			if (dte?.enabled && (dte.types ?? []).includes(bundle.type) && (p?.tag === "body" || p?.tag === "image") && !dte.aliases.includes(p.alias)
+				&& !(typeof process !== "undefined" && process.env && process.env[dte.env])) {
+				const at = bundle.memberItems.findLastIndex((m) => m.type === "tag" && dte.aliases.includes(m.parse?.primary?.alias));
+				const said = at >= 0 && (String(bundle.memberItems[at].blackAfter ?? "").trim() || bundle.memberItems.slice(at + 1).some((m) => m.type === "table" || String(m.text ?? "").trim()));
+				if (said && p.tag === "body") break;
+				if (said) {
+					let k = j + 1;
+					while (k < items.length && k < j + dte.look_ahead && (items[k].type === "black" ? !/^\s*(?:[•●]|\d{1,2}[.)])/.test(String(items[k].text ?? "")) : items[k].type === "tag" && [items[k].parse?.primary?.tag, items[k].parse?.primary?.alias].some((t) => dte.picture_tags.includes(t)))) k++;
+					if (items[k]?.type === "tag" && dte.opener_tags.includes(items[k].parse?.primary?.tag)) break;
+				}
+			}
+
 			// a title-only widget whose content is a red note ends at the next [body] (member_rule.noted_content_title_ends_at_body; env NOTEDTITLEBODY_OFF)
 			if (p?.tag === "body" && p?.directive !== "INTERACTIVE") {
 				const nct = _mrB.noted_content_title_ends_at_body;
@@ -4640,6 +4693,13 @@ class InteractiveScanner {
 					run.AddNote("info", "InteractiveScanner", `${bundle.activityId ? "Activity " + bundle.activityId : bundle.type}: the task follower [${p.tag}] (${extra}) closes the ${bundle.type} capture (task_follower_terminates).`);
 					break;
 				}
+				// a quiz typed after a request no builder knows (�[Frame these boxes &]� and its table) is its own capture (quiz_after_request; env QUIZAFTERASK_OFF)
+				const qar = tft?.quiz_after_request;
+				if (qar && qar.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[qar.env || "QUIZAFTERASK_OFF"])
+					&& extra !== null && (qar.open_types ?? []).includes(bundle.type) && (qar.follower_types ?? []).includes(extra)) {
+					run.AddNote("info", "InteractiveScanner", `${bundle.activityId ? "Activity " + bundle.activityId : bundle.type}: the quiz request [${p.tag}] closes the capture before it (quiz_after_request).`);
+					break;
+				}
 				if (meta.same_activity_multi_widget && normaliser && !displayTerminates
 					&& (sameType || bundle.activityId)) {
 					(bundle.extraTypes ??= []).push(extra);
@@ -4747,6 +4807,14 @@ class InteractiveScanner {
 			// own content heading: see #modalHeadingMember. (The modal CLOSER
 			// walk-stop lives at the top of the INTERACTIVE-member block above — a
 			// same-type member never reaches this far down.)
+			if (p && ["h2", "h3", "h4", "h5"].includes(p.tag) && this.#headedQuestion(bundle, items, j, absolute)) {
+				// the first question's own heading, typed over the request, goes into the quiz with the others
+				const led = bundle.activityLeadItems ?? [], first = led[led.length - 1];
+				if (!bundle._headed && first?.type === "tag" && first.parse?.primary?.tag === p.tag && /^\W*\d{1,2}[.)]\s/.test(String(first.blackAfter ?? "")) && /^\W*\d{1,2}[.)]\s/.test(String(next.blackAfter ?? ""))) { bundle.activityLeadItems = led.slice(0, -1); bundle.memberItems.splice(1, 0, first); }
+				bundle._headed = true;
+				this.#collectMember(bundle, next, run);
+				continue;
+			}
 			if (p && ["h2", "h3", "h4", "h5"].includes(p.tag) && headingTerminates) {
 				if (!this.#modalHeadingMember(bundle, items, j, p, absolute)) break;
 				this.#collectMember(bundle, next, run);
@@ -4758,6 +4826,29 @@ class InteractiveScanner {
 		}
 		return j;
 	};
+
+	/**
+	 * Is the heading at items[j] a quiz question's own («[H5] Participle (describing a noun)» over its question, or the question itself:
+	 * «[H3] 2. What matters most …?»)? What stands under it, up to the next heading, request or section tag, holds lettered choices from
+	 * A and an answer mark or a pop-out. Data member_rule.quiz_headed_questions {enabled, env QUIZHEADED_OFF, open_types, choice_pattern, sign_pattern, inner_tags}.
+	 */
+	static #headedQuestion(bundle, items, j, absolute) {
+		const c = DataService.Data.BoundaryBank?._meta?.member_rule?.quiz_headed_questions;
+		if (!c || c.enabled === false || !(c.open_types ?? []).includes(bundle.type) || (typeof process !== "undefined" && process.env && process.env[c.env ?? "QUIZHEADED_OFF"])) return false;
+		if (c.not_openers && [...(bundle.openerItems ?? []), ...(bundle.memberItems ?? []).slice(0, 1)].some((m) => new RegExp(c.not_openers, "i").test(String(m?.text ?? "")))) return false;
+		const choice = new RegExp(c.choice_pattern, "i"), sign = new RegExp(c.sign_pattern, "i"), letters = []; let signed = false;
+		for (let k = j + 1; k < items.length; k++) {
+			const it = items[k];
+			if (it.type === "table") return false;
+			if (it.type === "tag") {
+				const t = it.parse?.primary?.tag;
+				if (t && !(c.inner_tags ?? []).includes(t)) break;
+				if (sign.test(String(it.text ?? ""))) signed = true;
+			}
+			for (const ln of String((it.type === "tag" ? it.blackAfter : it.text) ?? "").split("\n")) { const m = choice.exec(ln); if (m) letters.push(m[1].toLowerCase()); }
+		}
+		return signed && letters.length >= 2 && (letters[0] === "a" ? letters[1] === "b" : letters[0] === "1" && /^\W*\d{1,2}[.)]\s/.test(String(items[j].blackAfter ?? "")));
+	}
 
 	/** Does this modal bundle already hold a NUMBERED same-type member?
 	 *  The numbered-series discriminator the gathering rules fence on: EXPFUN04/05's
@@ -6338,6 +6429,167 @@ class InteractiveScanner {
 			if (re.test(t)) return true;
 		}
 		return false;
+	}
+
+	/**
+	 * THE LOOSE QUESTION RUN (data multiChoiceQuiz.loose_question_run; env LOOSEQUIZ_OFF). From item i: a question of one or more
+	 * lines, then its choices in one style — numbers from 1, letters from A, circles or bullets — with the right answer marked by a
+	 * «[Correct answer]» after the choice, or before it where the choice's own line is only its bullet. Where the questions are
+	 * numbered as the choices are, a number that does not follow on, or one whose own choices start again at 1, is the next question.
+	 * Returns { end, questions: [{ stem: [line], options: [{ text, correct }] }], auto, some } or null.
+	 */
+	static #looseQuestionRun(items, i) {
+		const c = DataService.Data.EmitTemplates?.interactive_builders?.multiChoiceQuiz?.loose_question_run;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		const clean = (s) => String(s ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").replace(/\s+/g, " ").trim();
+		const tagOf = (x) => String(x?.parse?.primary?.tag ?? "");
+		const styles = c.styles.map((s) => ({ kind: s.kind, re: new RegExp(s.pattern, "u") }));
+		const styleOf = (t) => {
+			for (const s of styles) { const m = s.re.exec(t); if (m) return { kind: s.kind, val: s.kind === "number" ? Number(m[1]) : s.kind === "letter" ? m[1].toUpperCase().charCodeAt(0) - 64 : 0, rest: t.slice(m[0].length).trim() }; }
+			return null;
+		};
+		// the lines from item i on, each with its mark; the run stops at the first item that is not a line or a mark
+		const L = [];
+		const add = (raw, q) => String(raw ?? "").split(/\n/).forEach((r) => { const t = clean(r); if (t) L.push({ t, q, marks: 0 }); });
+		if (items[i].type === "black") add(items[i].text, i);
+		else {
+			const own = String(items[i].blackAfter ?? "").split(/\n/).map(clean).filter(Boolean);
+			if (own.length !== 1 || !/\?\s*(?:\([^()]*\)\s*)?(?:\*\*)?$/.test(own[0])) return null;
+			add(own[0], i);
+		}
+		if (!L.length) return null;
+		let q = i + 1;
+		for (; q < items.length && L.length < 400; q++) {
+			const x = items[q];
+			if (x.consumedBy !== undefined) break;
+			if (x.type === "black") { add(x.text, q); continue; }
+			if (x.type !== "tag" || tagOf(x) !== "correct" || !new RegExp(c.mark_pattern, "i").test(clean(x.text))) break;
+			const after = String(x.blackAfter ?? "").split(/\n/), last = L[L.length - 1], st = last && styleOf(last.t);
+			if (clean(after[0])) {
+				// a mark typed before its choice: the line above holds only the bullet
+				if (!st || st.rest) break;
+				last.t += " " + clean(after[0]); last.q = q; last.marks++;
+			} else last.marks++;
+			last.q = q;
+			add(after.slice(1).join("\n"), q);
+		}
+		if (!L.some((l) => l.marks)) return null;
+		for (const l of L) l.s = styleOf(l.t);
+		const opens = (k) => !!L[k]?.s && (L[k].s.val === 1 || L[k].s.val === 0) && !!L[k + 1]?.s && L[k + 1].s.kind === L[k].s.kind && (L[k].s.val === 0 || L[k + 1].s.val === 2);
+		// line k is a question: nothing but question lines stand between it and the choices that start again
+		const isStem = (k) => { for (let j = k + 1; j < L.length && j <= k + (c.max_stem_lines ?? 4); j++) { if (opens(j)) return true; if (L[j].s || L[j].marks) return false; } return false; };
+		const words = (t) => t.split(" ").length;
+		const questions = []; let end = -1, p = 0, numbered = null;
+		while (p < L.length) {
+			const stem = []; let k = p;
+			while (k < L.length && stem.length < (c.max_stem_lines ?? 4) && !(stem.length && opens(k))) {
+				if (L[k].marks || (L[k].s && (stem.length || L[k].s.kind !== "number"))) { k = -1; break; }
+				stem.push(L[k++].t);
+			}
+			if (k < 0 || k >= L.length || !opens(k) || words(stem.join(" ")) > (c.max_stem_words ?? 80)) break;
+			const st0 = L[p].s?.kind === "number"; if (numbered === null) numbered = st0;
+			const kind = L[k].s.kind, options = []; let want = L[k].s.val;
+			if (kind === "bullet" && !/\?\s*(?:\([^()]*\)\s*)?(?:\*\*)?$/.test(stem[stem.length - 1])) break;
+			// Word's own numbering may take the first choices and leave the rest typed: «1.», «2.», «c.», «d.»
+			const same = (z) => z && (z.kind === kind || (want > 2 && /^(?:number|letter)$/.test(z.kind) && /^(?:number|letter)$/.test(kind)));
+			while (k < L.length && same(L[k].s) && L[k].s.val === want) {
+				if (options.length >= (c.min_options ?? 2) && numbered && kind === "number" && !L[k].marks && isStem(k)) break;
+				options.push({ text: L[k].s.rest, correct: L[k].marks > 0 }); k++; if (want) want++;
+			}
+			const marks = options.filter((o) => o.correct).length;
+			if (options.length < (c.min_options ?? 2) || options.length > (c.max_options ?? 8) || !marks || marks === options.length
+				|| options.some((o) => !o.text || words(o.text) > (c.max_option_words ?? 40) || /https?:|\[/.test(o.text))) break;
+			if (k < L.length && L[k].q === L[k - 1].q && !isStem(k)) break;   // the choice's own paragraph goes on
+			questions.push({ stem, options });
+			p = k;
+			if (k >= L.length || L[k].q !== L[k - 1].q) { end = L[k - 1].q + 1; questions.done = questions.length; }
+		}
+		if (end < 0 || (questions.done ?? 0) < (c.min_questions ?? 1)) return null;
+		// the writer's own words over the quiz: the quiz built in D2L is left off the page; «auto-marked» and «mcqSomeSelected» set the quiz's class
+		let seen = 0, said = "";
+		for (let b = i - 1; b >= 0 && seen < (c.lookback_tags ?? 4); b--) {
+			if (items[b].type !== "tag" || tagOf(items[b]) === "correct") continue;
+			seen++;
+			const t = clean(items[b].text);
+			if (tagOf(items[b]) === "mtkquiz" || new RegExp(c.skip_after_pattern, "i").test(t)) return null;
+			said += " " + t;
+			if (tagOf(items[b]) === "activity") break;
+		}
+		// the request itself («[Insert interactive, correct answer in red]», «[mcqSomeSelected]») is answered by the quiz, so it is not printed
+		const asks = (x) => x?.type === "tag" && x.consumedBy === undefined && !clean(x.blackAfter) && new RegExp(c.request_pattern, "i").test(clean(x.text));
+		let from = i; const asked = [];
+		while (from > 0 && asks(items[from - 1])) from--;
+		for (let b = from - 1, n = 0; b >= 0 && n < (c.lookback_tags ?? 4) && tagOf(items[b]) !== "activity"; b--, n++) if (asks(items[b]) && new RegExp(c.some_pattern, "i").test(clean(items[b].text))) asked.push(b);
+		return { end, from, asked, questions: questions.slice(0, questions.done), auto: new RegExp(c.auto_pattern, "i").test(said), some: new RegExp(c.some_pattern, "i").test(said) };
+	}
+
+	/** A «[BOX]» that is one of a tick list's choices is no alert box: it goes back to its old reading (tag_promote's choice_guard;
+	 *  env LONEBOX_OFF). */
+	static #choiceBoxes(items) {
+		const g = (DataService.Data.TagLexicon?._meta?.tag_promote?.rules ?? []).find((r) => r.choice_guard)?.choice_guard;
+		const box = (x) => x?.type === "tag" && x.parse?.primary?.promotedFrom ? x.parse.primary : null;
+		if (!g || !items.some(box)) return;
+		const ask = new RegExp(g.pattern, "i"), back = new Set();
+		items.forEach((x, k) => {
+			if (!box(x)) return;
+			const line = items.slice(Math.max(0, k - 4), k + 5).filter((y) => y !== x && box(y) && y.block && y.block === x.block).length;
+			const above = items.slice(Math.max(0, k - g.reach), k).some((y) => back.has(y) || (y.type === "tag" && !box(y) && ask.test(String(y.text ?? ""))));
+			if (line || above) back.add(x);
+		});
+		for (const x of back) { const p = x.parse.primary; Object.assign(p, p.promotedFrom); delete p.promotedFrom; x.parse.promoted = null; }
+	}
+
+	/**
+	 * A SET OF FLIP CARDS TYPED AS LINES (data interactive_builders.flipCard.face_run; env FACERUN_OFF): «[Front text] Newspapers»,
+	 * «[Front image] …», «[Back] Printed newspapers …», or «[card 2 front caption]» / «[card 2 back text]». A front line after a
+	 * back opens the next card; plain lines after a back are the back's; anything else ends the set. The last back keeps no more
+	 * plain lines than the longest back before it unless the writer closed the set.
+	 * Returns { end, cards: [{ title, img, back: [line] }], notes } or null.
+	 */
+	static #faceRun(items, i) {
+		const c = DataService.Data.EmitTemplates?.interactive_builders?.flipCard?.face_run;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "FACERUN_OFF"])) return null;
+		const clean = (s) => String(s ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").replace(/[ \t]+/g, " ").trim();
+		const faceRe = new RegExp(c.face_pattern, "i"), endRe = new RegExp(c.end_pattern, "i"), capRe = new RegExp(c.caption_pattern, "i"), inRe = new RegExp(c.inline_pattern, "i");
+		const faceOf = (x) => { const m = x?.type === "tag" ? faceRe.exec(clean(x.text)) : null; return m ? { n: m[1] ?? null, face: m[2].toLowerCase() } : null; };
+		if (faceOf(items[i])?.face !== "front") return null;
+		const cards = [], notes = []; let cur = null, face = null, k = i, closed = false;
+		const lines = (s) => String(s ?? "").split(/\n/).map(clean).filter(Boolean);
+		for (; k < items.length; k++) {
+			const x = items[k], tag = String(x?.parse?.primary?.tag ?? ""), f = faceOf(x);
+			if (x.consumedBy !== undefined || x.type === "table") break;
+			if (f) {
+				if (f.face === "front" && (!cur || cur.back.length || (f.n && cur.n && f.n !== cur.n))) { cur = { n: f.n, title: [], img: "", back: [], at: k }; cards.push(cur); }
+				if (!cur) break;
+				face = f.face;
+				if (f.face === "front" && tag === "image") {
+					const link = (x.block?.links ?? []).find((l) => /istock|\.(?:jpe?g|png|webp)\b/i.test(String(l?.target ?? "")));
+					cur.img += " " + clean(x.blackAfter) + (link && !/https?:/i.test(String(x.blackAfter)) ? " " + link.target : "");
+				} else if (f.face === "front") cur.title.push(...lines(x.blackAfter)); else { cur.back.push(...lines(x.blackAfter)); cur.backEnd = k + 1; }
+				continue;
+			}
+			if (x.type === "tag" && endRe.test(clean(x.text))) { k++; closed = true; break; }
+			if (!cur) break;
+			if (x.type === "black") { if (face === "back") { cur.back.push(...lines(x.text)); cur.backEnd ??= k; } else cur.title.push(...lines(x.text)); continue; }
+			// a line typed under a formatting request («[Highlight] A geyser erupts …») is the face's own line
+			if (x.type === "tag" && inRe.test(clean(x.text)) && lines(x.blackAfter).length) { (face === "back" ? cur.back : cur.title).push(...lines(x.blackAfter)); continue; }
+			if (face === "front" && capRe.test(clean(x.text))) { cur.title.push(...lines(x.blackAfter)); continue; }
+			// the developer's red note beside a card, and a recording asked for on a back, are kept for the developer under the cards
+			if (x.type === "tag" && !tag) { notes.push(clean(x.text)); if (clean(x.blackAfter)) break; continue; }
+			if (face === "back" && tag === "audio" && clean(x.blackAfter)) { notes.push(clean(x.text) + " " + clean(x.blackAfter)); cur.back.push(...lines(x.blackAfter)); continue; }
+			break;
+		}
+		if (cards.length < (c.min_cards ?? 2) || cards.some((d) => (!d.title.length && !d.img.trim()) || !d.back.length)) return null;
+		if (cards.some((d) => d.title.join(" ").split(" ").length > (c.max_front_words ?? 30) || d.title.concat(d.back).some((t) => /\[|https?:/.test(t)))) return null;
+		let end = k;
+		const last = cards[cards.length - 1], most = Math.max(...cards.slice(0, -1).map((d) => d.back.length));
+		if (!closed && last.back.length > most && last.backEnd !== undefined) {
+			// the lines past the longest back are the page's own
+			let own = lines(items[last.backEnd - 1]?.blackAfter).length, e = last.backEnd;
+			while (e < end && own < most) { own += items[e].type === "black" ? lines(items[e].text).length : 0; e++; }
+			last.back = last.back.slice(0, own); end = e;
+		}
+		return { end, cards: cards.map((d) => ({ title: d.title, img: d.img.trim(), back: d.back })), notes };
 	}
 
 	static #freeQuestionRun(items, i, fr) {

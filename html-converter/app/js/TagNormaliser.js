@@ -97,7 +97,7 @@ class TagNormaliser {
 			if (typeof process !== "undefined" && process.env && process.env[grp.env || "SPELLALIAS_OFF"]) continue;
 			for (const alias of grp.aliases ?? []) {
 				const folded = Utils.Fold(alias);
-				if (!this.#aliasMap.has(folded)) this.#aliasMap.set(folded, { canon: grp.tag, directive: lexicon.tags[grp.tag].directive, toggled: true, ...(grp.free_pattern ? { freePattern: String(grp.free_pattern) } : {}) });
+				if (!this.#aliasMap.has(folded)) this.#aliasMap.set(folded, { canon: grp.tag, directive: lexicon.tags[grp.tag].directive, toggled: true, ...(grp.over_condition && !(typeof process !== "undefined" && process.env && process.env[grp.over_condition.env]) ? { overCondition: true } : {}), ...(grp.free_pattern ? { freePattern: String(grp.free_pattern) } : {}), ...(grp.whole_bracket ? { wholeBracket: true } : {}) });
 			}
 		}
 
@@ -247,7 +247,7 @@ class TagNormaliser {
 		for (const [cand, how] of candidates) {
 			if (cand && this.#aliasMap.has(cand)) {
 				const hit = this.#aliasMap.get(cand);
-				return { canon: hit.canon, directive: hit.directive, how, alias: cand, toggled: hit.toggled, freePattern: hit.freePattern };
+				return { canon: hit.canon, directive: hit.directive, how, alias: cand, toggled: hit.toggled, overCondition: hit.overCondition, freePattern: hit.freePattern };
 			}
 		}
 
@@ -260,6 +260,7 @@ class TagNormaliser {
 			// short aliases must match exactly (h1–h5 excepted) to stop
 			// e.g. 'p' or 'h' matching inside ordinary words
 			if (alias.length < 3 && !/^h\d$/.test(alias)) continue;
+			if (this.#aliasMap.get(alias).wholeBracket) continue;   // a spelling that is a tag only as the whole bracket (toggled_aliases[].whole_bracket)
 			if (!this.#aliasRegex.get(alias).test(padded)) continue;
 
 			const pos = f.endsWith(alias) ? 2 : (f.startsWith(alias) ? 1 : 0);
@@ -269,7 +270,7 @@ class TagNormaliser {
 				|| (lenPos[0] === best.lenPos[0] && lenPos[1] > best.lenPos[1]);
 			if (better) {
 				const hit = this.#aliasMap.get(alias);
-				best = { lenPos, result: { canon: hit.canon, directive: hit.directive, how: "embedded", alias, toggled: hit.toggled, freePattern: hit.freePattern } };
+				best = { lenPos, result: { canon: hit.canon, directive: hit.directive, how: "embedded", alias, toggled: hit.toggled, overCondition: hit.overCondition, freePattern: hit.freePattern } };
 			}
 		}
 		return best ? best.result : null;
@@ -409,7 +410,7 @@ class TagNormaliser {
 		for (let pass = 0; pass < 3; pass++) {
 			const r = this.#matchOne(remaining);
 			if (!r) break;
-			tags.push({ tag: r.canon, directive: r.directive, how: r.how, fragment, alias: r.alias, ...(r.toggled ? { toggled: true } : {}), ...(r.freePattern ? { freePattern: r.freePattern } : {}) });
+			tags.push({ tag: r.canon, directive: r.directive, how: r.how, fragment, alias: r.alias, ...(r.toggled ? { toggled: true } : {}), ...(r.overCondition ? { overCondition: true } : {}), ...(r.freePattern ? { freePattern: r.freePattern } : {}) });
 			if (hspOn && pass === 0 && r.how === "head" && r.directive === "SECTION_MARKER") {
 				const colon = remaining.indexOf(":");
 				remaining = colon >= 0 ? Utils.StripChars(remaining.slice(colon + 1).replace(/\s+/g, " ").trim(), " .;,:|-") : "";
@@ -561,9 +562,23 @@ class TagNormaliser {
 			if (tags[k].toggled && tags[k].freePattern && !new RegExp(tags[k].freePattern, "i").test(String(free ?? ""))) tags.splice(k, 1);
 		}
 
+		// «[Dropdown box] [Body]»: the text a fold-out box holds, not a drop-down quiz (_meta.toggled_aliases[].box_pattern)
+		const fold = (this.#lexicon?._meta?.toggled_aliases ?? []).find((g) => g.box_pattern);
+		if (fold && tags.length > 1 && !(typeof process !== "undefined" && process.env && process.env[fold.env]) && new RegExp(fold.box_pattern, "i").test(s)) {
+			for (let k = tags.length - 1; k >= 0; k--) if (tags[k].tag === "dropdown") tags.splice(k, 1);
+		}
+
 		// A TOGGLED spelling (_meta.toggled_aliases) only FILLS a span that resolved to no widget
 		// and no closer — it never competes with one: `[click drops end here]` stays a closer, `[Clickdrops or Tabs]`
 		// stays tabs, `[radioquiz [autocheck]]` keeps its nested-bracket reading (competing would open runaway captures).
+		// «[radioquiz [autocheck]]»: «autocheck» is the quiz's condition, not a widget — a spelling whose group says over_condition
+		// keeps its place beside it and the condition's own reading goes (_meta.toggled_aliases[].over_condition)
+		const cd = this.#lexicon?._meta?.condition_primary_demote;
+		const isCond = (t) => !!cd && !t.toggled && t.tag === cd.tag && (cd.aliases ?? []).includes(t.alias);
+		if (tags.some((t) => t.toggled && t.overCondition) && tags.some(isCond)
+			&& !tags.some((t) => !t.toggled && !isCond(t) && (t.directive === "INTERACTIVE" || t.directive === "CONTAINER_CLOSE"))) {
+			for (let k = tags.length - 1; k >= 0; k--) if (isCond(tags[k])) tags.splice(k, 1);
+		}
 		if (tags.some((t) => t.toggled)
 			&& tags.some((t) => !t.toggled && (t.directive === "INTERACTIVE" || t.directive === "CONTAINER_CLOSE"))) {
 			for (let k = tags.length - 1; k >= 0; k--) if (tags[k].toggled) tags.splice(k, 1);
@@ -845,6 +860,7 @@ class TagNormaliser {
 					let changed = false;
 					for (const t of tags) {
 						if (t.tag === rule.from) {
+							if (rule.choice_guard) t.promotedFrom = { tag: t.tag, directive: t.directive, remainder: t.remainder };
 							t.tag = rule.to;
 							if (rule.to_directive) t.directive = rule.to_directive;
 							// `clear_remainder` — the bracket words left over
