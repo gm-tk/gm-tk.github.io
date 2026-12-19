@@ -113,6 +113,21 @@
 					"env": "DIMENSIONID_OFF",
 					"ids": ["2D", "3D"]
 				},
+				"numbered_quiz": {
+					"_doc": "THE ACTIVITY NUMBER TYPED BESIDE A QUIZ TAG. «[MTK quiz, …] 3C», «4D [MTK quiz …]», «[MTK quiz] 7E Quiz de révision» with no activity tag: the published page gives the quiz a numbered box of its own, headed by the words after the number or «Quiz». in_tag_pattern: the number in the red text before the first bracket (group 1) or after the last (group 2). after_tag_pattern: the number (group 1) and title (group 2) typed in black after the tag. Env QUIZNUMBOX_OFF.",
+					"enabled": true,
+					"env": "QUIZNUMBOX_OFF",
+					"lead_tags": ["body", "image", "engagement quiz button"],
+					"question_pattern": "^\\(?\\d{1,2}[a-z]?[.)]",
+					"in_tag_pattern": "^[^\\[\\w]*(\\d{1,2}[A-Z])\\s*(?=\\[)|\\]\\s*(\\d{1,2}[A-Z])\\s*$",
+					"after_tag_pattern": "^(\\d{1,2}[A-Z])(?:\\s*[:.–—-]\\s*|\\s+|(?=[A-Z][a-z]))(\\S.{1,90})$"
+				},
+				"red_id": {
+					"_doc": "THE NUMBER TYPED INSIDE THE HEADING'S RED TAG. «[H3] 1D» followed by the title in black, with no activity tag: the published page builds box 1D headed by the title (ARTP406 1D, 2C, 2D, 3C). Straight after an activity tag the heading is that box's title; with an activity tag of the same number before the next heading («[H3] 3D» … «[Activity]3D») the title is a plain heading and the later tag opens the box. The bare number is never printed. Env REDIDHEAD_OFF.",
+					"enabled": true,
+					"env": "REDIDHEAD_OFF",
+					"pattern": "^\\W*\\[\\s*h[2-5]\\s*\\]\\s*(?:\\[\\s*optional\\s*\\]\\s*)?(\\d{1,2}[A-Z])\\s*[:.–—-]?\\s*$"
+				},
 				"heading_tags": ["h2", "h3", "h4", "h5"],
 				"id_pattern": "^\\**\\s*(\\d{1,2}[A-Z])\\b[\\s.:–—-]*\\**\\s*(\\S.*)$",
 				"min_title_chars": 2,
@@ -198,7 +213,8 @@
 					"no_table": {
 						"_doc": "THE OWNED HEADING-LED BUNDLE WITH NO TABLE: a writer-owned typed-widget box whose walk ended at once on the heading after the invocation, with NO table following (the quiz written as paragraphs — `[Activity 1A] [Dropdown Quiz – Auto Check]` + `[H3] Synonym strength` + `[body]` + the questions and options as lines; WJFUN307, ENGJ403, ENFUN03, ENGS404, TEFUN05). The heading-then-table rule takes the heading + prose only when a TABLE follows; without this the box would be EMPTY with the whole section free after it, where the gold's same-numbered box usually holds text or media. Rule: when the table scan finds none, the heading becomes the FIRST lead item and the member walk RESUMES right after it — the standard capture (its own terminators: the next heading, an activity opener, a section marker) takes the section as members and the lead_free rule frees the first paragraph. Owned bundles only — the gold boxes the unowned no-table shape less than half the time, so it stays free. Env NOTABLEOWNED_OFF turns this off.",
 						"enabled": true,
-						"env": "NOTABLEOWNED_OFF"
+						"env": "NOTABLEOWNED_OFF",
+						"upload_prose": { "_doc": "An activity tag that also names a dropbox ([Activity] 3E [Dropbox]), a heading, then paragraphs: the paragraphs are the activity's text, printed in the box in the writer's order. As the upload area's members they vanished when the writer's own dropbox button stood further down. Env DBXPROSE_OFF.", "enabled": true, "env": "DBXPROSE_OFF", "opener_pattern": "drop\\s*box", "not_pattern": "drop[\\s-]*down|drop\\s*quiz", "prose_tags": ["body", "list"] }
 					}
 				}
 			},
@@ -296,6 +312,14 @@
 					"enabled": true,
 					"env": "UNTYPEDTABLE_OFF",
 					"code_pattern": "^(?:MXDB|MXFU\\d|ENGC|ENGI|ENGR|ENGS|CEDT)",
+					"any_family": {
+						"_doc": "A PLAIN TABLE IN AN ACTIVITY IS A TABLE, IN EVERY MODULE FAMILY. «[Activity 1C] … each suffix has a meaning / table Suffix ║ Meaning ║ Examples», «Read the incident timelines below» with two tables: no interactive tag stands in the box and the activity's own words ask for nothing to drag, match, select or arrange. Such a table went to the hand-off page as an unclassified interactive; the published pages show it as a table inside its activity box (of the tables of this form, 19 of 23 shown as a table carry no such word, and 25 of 31 built as something else do). Holds outside code_pattern and extra_families; min_rows: one row of boxes is a set of choices; ignore_pattern: the quiz the box opens in MTK is its own button, not a widget in the page. Env UNTYPEDANY_OFF.",
+						"enabled": true,
+						"env": "UNTYPEDANY_OFF",
+						"min_rows": 2,
+						"ignore_pattern": "\\[?\\s*MTK\\s*Quiz(?:\\s*content)?\\s*\\]?|\\bgo\\s+to\\s+(?:the\\s+)?quiz\\b|\\[?\\s*written\\s+response\\s*\\]?",
+						"deny_pattern": "\\b(?:arrang\\w+|match\\w*|plac(?:e|ing)\\s+(?:the|each|these|them|it)|put\\s+(?:the|each|these|them)|emojis?|select\\w*|complete\\s+the\\s+(?:chart|table|sentences?)|correct\\s+(?:column|place|order|answers?)|embedded|dev|developer|cs|designer)\\b|_{3,}"
+					},
 					"extra_families": {
 						"_doc": "THE FAMILIES MEASURED SINCE: further module families whose human build shows an untyped activity's table as plain content (a Spanish internal-assessment practice table, SPA1004 12A: «You will interact in spoken Spanish …» typed as a one-cell table). Env UNTYPEDEXTRA_OFF.",
 						"enabled": true,
@@ -390,6 +414,29 @@
 				"numbered_pattern": "^\\s*\\d+[.)]\\s+\\S",
 				"button_pattern": "button|journal|dropbox",
 				"lookahead": 30
+			},
+			"plain_text_resumes": {
+				"_doc": "THE WRITER'S PLAIN TEXT AFTER AN UNNAMED ACTIVITY'S TABLE IS PAGE TEXT. An activity whose widget is never named holds its data table; the writer then goes on in untagged text («Instructions:», «Can you think of your own if … then idea …»). No tag ends the capture there, so every step went to the hand-off page and the learner saw only the placeholder. The walk ends before the first plain paragraph straight after the table and the activity's box stays open. A numbered, lettered or bulleted line, a question / answer label and a line carrying a bracket are the widget's own data; so is text with another widget or another data table ahead in the same activity (a table straight after a picture tag is page layout, not data).",
+				"enabled": true,
+				"env": "PLAINRESUME_OFF",
+				"types": [
+					"unclassified"
+				],
+				"min_words": 4,
+				"label_pattern": "^[^.!?]{2,60}:$",
+				"data_line_pattern": "^\\s*(?:\\d+\\s*[.)]|[a-z][.)]|[•\\-–*▪◦☐□]\\s)|\\[[^\\]]{1,80}\\]|\\u2705|^\\s*(?:questions?|options?|answers?|answer guide|correct)\\b[^.]{0,20}:",
+				"layout_table_lead": "^[\\s\\[]*images?\\b"
+			},
+			"embed_text_request": {
+				"_doc": "A NOTE THAT ASKS FOR THE TEXT ITSELF TO BE EMBEDDED KEEPS THE TEXT ON THE PAGE. «[Embed text or modal] [Audio] [image] …» (and «[insert modal or embed text]») then addresses, then the poem: the note offers the page as the place for the text, and the published pages print it there. The walk keeps the note and the address lines and ends before the first line of words.",
+				"enabled": true,
+				"env": "PLAINRESUME_OFF",
+				"types": [
+					"modal"
+				],
+				"opener_pattern": "\\bembed\\s+(?:the\\s+)?text\\b",
+				"min_words": 2,
+				"address_pattern": "https?://|www\\.|\\.(?:jpe?g|png|gif|svg|webp|mp3|mp4)\\b"
 			},
 			"video_slides_text_ends": {
 				"_doc": "THE LEARNER'S TEXT AFTER A RUN OF VIDEOS ENDS A VIDEO SLIDESHOW. CEDR101 lesson 6 types «[Carousel of videos]» then five «[Video] <YouTube address>» lines, then the learner's own words «If you would like to try some more warm-ups with these coaches, you can find them here:», a link, a question and a journal button. The capture ran on through all of it, the video walk met words where it wants a video and gave up, and the slideshow went to the hand-off page; the human page builds the five videos as a slideshow with the words after it. When every member captured so far is a video tag carrying a video address (url_pattern) or an empty line, there are at least min_videos, and the next item is a black line of words, the walk ends before it (an owned activity box stays open for it). Env VIDTAILTEXT_OFF.",
@@ -708,6 +755,22 @@
 				"tags": ["button"],
 				"min_words": 3
 			},
+			"trailing_media_before_closer": {
+				"_doc": "r1565 (BUB-01): a video typed right before the writer's own «[End accordion …]» is the last panel's content, not media after the accordion. Env BUBNEXTTAG_OFF.",
+				"enabled": true,
+				"env": "BUBNEXTTAG_OFF",
+				"types": ["accordion"],
+				"media_tags": ["video"],
+				"closer_tags": ["end accordion"]
+			},
+			"text_bubbles_end_before": {
+				"_doc": "r1565 (BUB-01): bubbles that are words alone, each typed on its own tag's line («[Thought bubble] Which influences support wellbeing?»), end before a button; the button is the page's own. A bubble with a picture or audio in its tag keeps its own capture. Env BUBNEXTTAG_OFF.",
+				"enabled": true,
+				"env": "BUBNEXTTAG_OFF",
+				"tags": ["button"],
+				"bubble_pattern": "^\\s*(?:🔴\\[RED TEXT\\])?\\s*\\[\\s*(?:thought|speech)\\s*bubble\\s*\\]\\s*(?:\\[/RED TEXT\\]🔴)?\\s*$",
+				"words_pattern": "^(?![\\s\\S]*https?://)[\\s\\S]*\\p{L}{2}"
+			},
 			"quiz_closing_body_ends": {
 				"_doc": "A [body] paragraph typed after a quiz's marked answers, followed by nothing quiz-like before the next section, is page text: the quiz ends before it. Env QUIZTAILBODY_OFF.",
 				"enabled": true,
@@ -832,6 +895,7 @@
 				"rotateBanner"
 			],
 			"media_series_min_run": 2,
+			"media_series_last_caption": { "_doc": "A [caption] typed after the last picture or video of a slideshow and just before its closing tag stays in the slideshow. Env CARAUDIOWORDS_OFF.", "enabled": true, "env": "CARAUDIOWORDS_OFF", "end_pattern": "^\\W*end\\s+(?:of\\s+)?(?:carr?ousel+|slide\\s*show)" },
 			"media_series_break_note": "(As in ENGS404-00, the new-era WT media-series carousel.) A carousel authored as a back-to-back RUN of [image]/[video] members directly after the invocation ('[insert image carousel] [image 1]..[image 4]') is delimited by the writer's own list: the first following non-media ELEMENT tag ([body]/heading/[button]/data marker…) resumes the SECTION, so the member walk terminates there instead of absorbing the rest of the page into the placeholder. Fires ONLY while the capture is still a PURE media run (no [slide N] marker; every substantive member so far = invocation / media / a video's own link-title black line / writer instructions; run >= media_series_min_run). Interleaved slide dialects (image>body>image captions) fail the pure-run test and are unaffected BY CONSTRUCTION. A heading after the run is the NEXT page section, never a trailing slide (as in EXPFUN02, ENGJ403, XLP04/06, HPRE301, XGF9001). Read by InteractiveScanner.#swallowMembers; env CARSERIES_OFF turns it off.",
 			"instruction_dominant_member": true,
 			"instruction_dominant_min_words": 8,

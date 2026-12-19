@@ -186,8 +186,14 @@ class MediaBuilder {
 			if (cap) out.push(...ListsAndRuns.renderBlackText(cap, run));
 			return out;
 		}
-		const url = this.CanonicalStockUrl(this.ItemOwnLink(it, "image") ?? it.block?.links?.[0]?.target
+		let url = this.CanonicalStockUrl(this.ItemOwnLink(it, "image") ?? it.block?.links?.[0]?.target
 			?? (gathered.match(/https?:\/\/[^\s\]\)"<>]+/)?.[0] ?? ""));
+		// A STOCK PICTURE'S TITLE ON A LINE OF ITS OWN UNDER THE TAG IS A PICTURE (image.title_lines; env PICSLOT_OFF)
+		const titleLines = this.StockTitleLines(bodyItems, i, tpl);
+		// the address typed inside the tag's own red words («[insert image right] [iStock or something similar] https://…», ENWJ303)
+		if (!url && tpl.title_lines?.tag_address && !(typeof process !== "undefined" && process.env && process.env[tpl.title_lines.env ?? "PICSLOT_OFF"]))
+			url = this.CanonicalStockUrl(String(it.text ?? "").match(/https?:\/\/(?:www\.)?istockphoto\.com\/[^\s\]\)"<>]+/)?.[0] ?? "");
+		if (!url && titleLines.size) { const [k, t] = titleLines.entries().next().value; url = this.CanonicalStockUrl(t); titleLines.delete(k); }
 
 		// filename: iStock id when present (data rule), else a slug
 		const istockId = url.match(/gm-?(\d{6,10})/)?.[1] ?? null;
@@ -261,8 +267,47 @@ class MediaBuilder {
 			out.push(Utils.FillTemplate(olc.template, { text: ListsAndRuns.inlineMarkup(caption) }));
 			return out;
 		}
+		if (titleLines.size) {
+			let buf = [];
+			const flush = () => { const t = this.stripMediaResidue(buf.join("\n")); if (t) out.push(...ListsAndRuns.renderBlackText(t, run)); buf = []; };
+			for (const line of keep.split("\n")) {
+				const t = titleLines.get(this.#foldTitle(line));
+				if (!t) { buf.push(line); continue; }
+				flush(); titleLines.delete(this.#foldTitle(line));
+				const u = this.CanonicalStockUrl(t), id = u.match(/gm-?(\d{6,10})/)[1], fn = Utils.FillTemplate(tpl.filename_rules.istock, { id });
+				if (run.imageMode === "P") out.push(this.FinishImg(Utils.FillTemplate(tpl.mode_P.visible, { label: `iStock-${id}` }), u, id, run), this.FinishImg(Utils.FillTemplate(tpl.mode_P.comment, { filename: fn }), u, id, run));
+				else out.push(this.FinishImg(Utils.FillTemplate(tpl.mode_D.visible, { filename: fn }), u, id, run));
+			}
+			flush();
+			return out;
+		}
 		if (caption) out.push(...ListsAndRuns.renderBlackText(caption, run));
 		return out;
+	};
+
+	static #foldTitle(s) { return String(s ?? "").replace(/[*_]/g, "").replace(/\s+/g, " ").trim().toLowerCase(); }
+
+	/**
+	 * The gathered lines after an image tag that are nothing but a stock picture's linked title («[Image]» / «Blackwater Goldmine …
+	 * Stock Photo - Download Image Now - iStock»): folded line → address, in the writer's order. Data image.title_lines {host_pattern,
+	 * min_chars}; env PICSLOT_OFF.
+	 */
+	static StockTitleLines(bodyItems, i, tpl) {
+		const c = tpl?.title_lines, map = new Map();
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "PICSLOT_OFF"])) return map;
+		const host = new RegExp(c.host_pattern, "i");
+		for (let j = i + 1; j < (bodyItems?.length ?? 0); j++) {
+			const nx = bodyItems[j];
+			if (nx.type !== "black" || nx.consumedBy !== undefined) break;
+			const links = nx.block?.links ?? [], by = new Map();
+			for (const l of links) if (host.test(String(l.target ?? ""))) by.set(l.target, (by.get(l.target) ?? "") + String(l.text ?? ""));
+			for (const ln of String(nx.text ?? "").split("\n")) {
+				const line = this.#foldTitle(ln);
+				if (line.length < (c.min_chars ?? 8) || /^https?:/.test(line)) continue;
+				for (const [t, w] of by) if (this.#foldTitle(w) === line) map.set(line, t);
+			}
+		}
+		return map;
 	};
 
 	/**

@@ -668,6 +668,14 @@ class TagNormaliser {
 				const bp = TagNormaliser.#PRECEDENCE[best.directive] ?? 0;
 				return p > bp ? t : best;
 			});
+			// a picture note that mentions a heading («[Image – 3x images … with heading]») is a picture note
+			// (Tag_Lexicon _meta.image_note_names_heading; env PLAINRESUME_OFF)
+			const inh = this.#lexicon?._meta?.image_note_names_heading;
+			if (inh && inh.enabled !== false && primary.tag === "heading" && new RegExp(inh.pattern, "i").test(String(primary.fragment ?? ""))
+				&& !(typeof process !== "undefined" && process.env && process.env[inh.env ?? "PLAINRESUME_OFF"])) {
+				const pic = tags.find((t) => t.tag === "image");
+				if (pic) { primary = pic; tags.splice(0, tags.length, pic, ...tags.filter((t) => t !== pic && t.tag !== "heading")); }
+			}
 			// A "CONDITION" TAG SHOULD NEVER OUTRANK A REAL WIDGET.
 			//
 			// Some tags describe a CONDITION under which a widget should

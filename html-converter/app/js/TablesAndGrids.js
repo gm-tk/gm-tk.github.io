@@ -1008,6 +1008,12 @@ class TablesAndGrids {
 				// the older loose request for the writing-process graphic in a kept cell builds the component
 				const wpc = ContentConverter.WritingProcessCell(part, run);
 				if (wpc) out.push(...wpc); else out.push(...this.cellImage(rest, run, links));
+				// a line typed under the address in the same paragraph is the cell's own text, not the picture's
+				// (image.title_lines.cell_line_under; env PICSLOT_OFF)
+				const tl = DataService.Data.EmitTemplates.image?.title_lines;
+				const under = !wpc && tl?.cell_line_under && !(typeof process !== "undefined" && process.env && process.env[tl.env ?? "PICSLOT_OFF"])
+					? String(rest).match(/^\s*https?:\/\/\S+[ \t]*\n([\s\S]+)$/) : null;
+				if (under && under[1].trim()) buf.push(under[1].trim());
 			} else {
 				let content = canon ? rest : part;
 				// a Word-numbered item reads «1. » so its run is an <ol> (gridCellNumbered; cell_bullets.numbered.grid)

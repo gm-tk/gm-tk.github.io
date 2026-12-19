@@ -1267,7 +1267,14 @@ class SkeletonBuilder {
 				const tab2Pane = leadPanes + (dropT2 ? "" : Utils.FillTemplate(
 					tpl.menu.tab2_pane_template ?? "\n<div class=\"tab-pane\">\n<div class=\"row\">\n{tab2Body}\n</div>\n</div>",
 					{ tab2Body }));
-				parts.push(Utils.FillTemplate(shell, {
+				// every section of a menu the start page's [Overview] tag opened went to a tab of its own: no blank Overview tab before them
+				// (menu.overview_tag_opens_menu.no_blank_first_tab; OVERVIEWGOALS_OFF leaves run._overviewTagMenu unset)
+				const _blankOf = (h) => !String(h ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").trim() && !/<(img|iframe|table|video|audio)\b/i.test(String(h ?? ""));
+				const _noT1 = run._overviewTagMenu && pageType === "overview" && (xt.length || xtLead.length) && tpl.menu.overview_tag_opens_menu?.no_blank_first_tab !== false
+					&& (content.menu.tab1Cols?.length ? content.menu.tab1Cols.every((c) => _blankOf(c.html)) : _blankOf(content.menu.tab1));
+				const _shell = !_noT1 ? shell : shell.replace("\n<li><a>Overview</a></li>", "")
+					.replace(/\n<div class="tab-pane">\n<div class="row">\n(?:<div class="\{tab1Col\}">\n\{tab1Content\}\n<\/div>|\{tab1Cols\})\n<\/div>\n<\/div>/, "");
+				parts.push(Utils.FillTemplate(_shell, {
 					// the reo_tabs / writer_tabs shells' two slots
 					navItems: content.menu.wtNav ?? content.menu.reoNav ?? "",
 					panes: content.menu.wtPanes ?? content.menu.reoPanes ?? "",

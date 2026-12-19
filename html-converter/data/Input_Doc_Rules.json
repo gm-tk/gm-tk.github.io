@@ -131,6 +131,7 @@
 			"enabled": true,
 			"env": "MATHREQ_OFF",
 			"marker_pattern": "\\[\\s*math\\s*\\]",
+			"word_gap": { "_doc": "r1565 (BODY-08): «So» typed straight before the red « [Math] » tag and 104 after it read «So104»: the space the writer left inside the tag stands between the word and the number. Env MATHWORDGAP_OFF.", "enabled": true, "env": "MATHWORDGAP_OFF", "after_pattern": "[\\p{L}\\p{N},;:]$" },
 			"number_pattern": "\\d{1,3}(?:[, ]\\d{3})+(?!\\d)|\\d+(?:\\.\\d+)?",
 			"operators": {
 				"+": "+",
@@ -176,6 +177,7 @@
 			}
 		},
 		"bracket_donation": {
+			"round_address": { "_doc": "r1566 (MED-13): the writer types the picture tag round its address, red «[Image: iStock:», the address in black, red «]» (307 in 43 modules): the close goes back to the tag's red run. In a click-to-reveal cell the pieces reached the learner as «[Image: iStock: … ]» and in a table column as an unnamed picture. Env PICSLOT_OFF.", "enabled": true, "env": "PICSLOT_OFF", "tag_pattern": "\\[[^\\]\\[]*\\bimages?\\b[^\\]\\[]*$", "address_pattern": "^\\s*https?://(?:www\\.|media\\.)?istockphoto\\.com/\\S+\\s*$" },
 			"enabled": true,
 			"env": "BRACKETDONATE_OFF",
 			"postfix_hover": {
@@ -275,6 +277,22 @@
 			"pattern": "^(\\s*)(\\[\\s*(?:lesson\\s*\\d+(?:\\.\\d+)?|end\\s*page)\\s*\\])",
 			"lesson_needs_title": true,
 			"_lesson_needs_title_doc": "A black lesson tag is read only when the writer typed the lesson's title after it («[LESSON 8] Classifying celestial bodies»). A bare black «[LESSON 2]» stands where the template's own red [Lesson Overview] already opens the lesson's page (GEO1006 — PageForge splits there with the gold's titles); read as the tag as well, it moved the lesson's menu off the page."
+		},
+		"numbered_title_line": {
+			"_doc": "A BOX'S TITLE TYPED AFTER ITS QUIZ, GAME OR DROPBOX TAG, WITH THE ACTIVITY'S NUMBER. «[Multiple choice quiz] 1AWhat is the best option?» (GEFUN01), «[Word select] [Title] 4A Respond politely» (FRFUN08), «[Dropbox] 1F Lesson one task» (FRNO901), «[Title] 4D Say the age»: the published page builds box 1A headed by the title. The words went to the hand-off page with the widget, showed as a plain paragraph with the number still on, or were lost. The line is read as the form that already builds: «[Activity 1A]» (unless the same number is opened within near_blocks lines), «[H3] title», then the widget's own tag with any note after the title. lead_pattern: the red text names a quiz, a game, a dropbox or a title (a quiz or game only under its own [Activity 1A] tag: alone, its line already opens the box); lead_deny_pattern: a click-drop's face, a menu, a merge or media request; not_number_pattern: «3D shapes» is a word, not a number. Env TAGNUMTITLE_OFF.",
+			"enabled": true,
+			"env": "TAGNUMTITLE_OFF",
+			"lead_pattern": "\\[[^\\]]*(?:quiz|multi[- ]?choice|drag|reorder|click(?:ing)? (?:in )?order|memory game|bingo|drop ?box|type the answer|\\btitle\\b|activity heading)",
+			"opens_alone_pattern": "\\[\\s*(?:(?:activity )?drop ?box|title|activity heading(?:\\s*h[1-6])?)\\s*\\]",
+			"lead_deny_pattern": "click ?-?drop|word ?select|highlight|merge|embed|media|audio|image|video|https?:|title ?bar|tab\\b|accordion|button|menu|caption|\\[\\s*h[1-6]\\b",
+			"title_pattern": "^[–—-]?\\s*(\\d{1,2}[A-Z])\\s*[:.–—-]?\\s*([\\p{Lu}¿¡][^\\n]{2,110})$",
+			"not_number_pattern": "^[23]D (?:shapes?|objects?|models?|and|printing|prints?)\\b",
+			"title_tag_pattern": "\\[\\s*(?:title|activity heading(?:\\s*h[1-6])?)\\s*\\]",
+			"heading_tag": "H3",
+			"dropbox_tag_pattern": "\\[\\s*(?:activity )?drop ?box\\s*\\]",
+			"upload_blocks": 14,
+			"max_words": 14,
+			"near_blocks": 4
 		},
 		"black_instruction_line": {
 			"_doc": "THE DEVELOPER'S INSTRUCTION TYPED IN BLACK, BY ITS CUE (KB constraint 37 / KB 01C: a writer's instruction to the developer is a red Writers Note, never learner text). A writer types a request to the developer in black, as its own paragraph, opening with a cue no learner line opens with — «BLUE BOX AROUND THE FOLLOWING» (the Fundamentals phase panel PageForge already builds, ANZHFUN01 / ANZHFUN05), «Creative Services: Can we use images on pages 5 to 19 in a carousel …» (ANZHFUN01), «Creative Services, please include audio link as well as text.» (ANZH101), «Check with writer to see if there should be a modal 5 here.» (BLL120): it shipped as learner text, the gold dropping all eleven. A paragraph with no red text whose words (emphasis marks and a leading bullet or number aside) open with `pattern` becomes a red instruction — the Writers Note the developer sees.",
@@ -422,6 +440,24 @@
 					"alert",
 					"side alert"
 				]
+			},
+			"activity_tags": {
+				"_doc": "r1562 (ACT-46): A NUMBERED ACTIVITY TAG TYPED IN BLACK IS THE WRITER'S ACTIVITY TAG. «[Activity 5A] Imagining a future pathway» at the head of a paragraph (HPCH401, six of its sixteen activity tags; MXEO301 «[Activity 1A – self-marking drag and drop] Prime factorisation») was printed as a red writer's note and its numbered box was missing or opened late. A black bracket that reads as the activity tag AND carries a number, with or without a letter, is read as the red tag; any black brackets straight after it on the same line («[Activity 10A] [Dropbox 3]») join its red run and are read as tags too, never as the box's heading. Only numbered activity tags: other black tags keep their own handling. Env BLACKACTTAG_OFF.",
+				"enabled": true,
+				"env": "BLACKACTTAG_OFF",
+				"tag": "activity",
+				"pattern": "^\\s*activity\\s*:?\\s*\\d{1,2}\\s*[a-z]?(?![a-z0-9])",
+				"_doc_silent": "silent_brackets: a bare «[Dropbox 3]» beside the activity tag only names the drop box; the box takes its upload button from the writer's own button line, so the bracket is spent.",
+				"silent_brackets": "^\\s*drop\\s*box\\s*\\d*\\s*$",
+				"_doc_repeat": "repeat_heading: the next line a heading tag holding the same words («[Activity 6A] Find your core values», «[H3] Find your core values») is the same title typed twice; the second goes (the human page prints it once).",
+				"repeat_heading": "^\\s*(?:\\u{1f534}\\[RED TEXT\\]\\s*)?\\[\\s*h[1-6]\\s*\\]\\s*(?:\\[/RED TEXT\\]\\u{1f534})?\\s*(.+)$",
+				"more_brackets": "^(\\s*)\\[([^\\[\\]\\u{1f534}]{1,200})\\]"
+			},
+			"accordion_tags": {
+				"_doc": "r1565 (BUB-01): AN ACCORDION TAG TYPED IN BLACK IS THE WRITER'S TAG. «[Accordion 1] Sleep and teenage wellbeing», «[Accordion] Using positive self-talk» at the head of a paragraph (HPCH401, 11 lines) was printed as a red writer's note and its accordion never built, or ran into the speech bubble above it. Env BUBNEXTTAG_OFF.",
+				"enabled": true,
+				"env": "BUBNEXTTAG_OFF",
+				"pattern": "^\\s*accordion\\s*\\d{0,2}\\s*$"
 			},
 			"structural": {
 				"_doc": "THE BLACK-TYPED STRUCTURAL MARKER IS THE WRITER'S TAG. The black-tag rule promotes a black [Hn] at a paragraph head; a STRUCTURAL marker typed black would otherwise stay text: ANZH104's `__**[MODULE INTRODUCTION]**__` (bold-underline — the black-tag pattern takes one wrapper) would render as the literal <p><b>[MODULE INTRODUCTION]</b></p> with the introduction in the menu and an empty body; HIS1002 / SSCI104 carry a black `[End page]`. [TITLE BAR] is NOT promoted: TEFUN02 / 05's black one is a duplicate inside the front-matter info area (a second title bar would open a sub-document, AR-4). KB constraint 5 (no literal tag) + constraint 1 + the writer's own page / lesson tag: these canonicals are promoted as the black-tag rule does, the head pattern accepting one or two emphasis wrappers; a promoted marker whose remainder is only the closing wrappers drops them. Env BLACKSTRUCT_OFF.",
@@ -665,6 +701,40 @@
 				"_note": "THE SINGLE-CELL LAYOUT TABLE. The speech-bubble rule dissolves a table only when a SPEECH BUBBLE shares it with the [Activity], because that bubble is a reliable proxy for 'one cell holds the character, the other holds the activity'. A ONE-ROW ONE-CELL table needs no proxy: there is no second cell for data to live in, so it cannot be widget data — it is a box the writer drew round an activity, and every builder that meets it would read the whole activity as its data table and decline. The shape is rare: ENGI103 ([Activity 1B]), ENGI400 ([Activity 2A], [Activity 2C]) and TEDC402 ([Activity] 1D, the slider) dissolve; the reo cells (TRR112, TRR113) are held out by the prefix fence, because reoMode routes tables through the bilingual handlers. The human build confirms the shape: ENGI400's gold renders 2A and 2C as plain blocks inside their activity boxes, ENGI103's gold renders 1B as its own activity box carrying the supervisor note as a 'super-content row' (and no <table> in the whole module), and TEDC402's gold renders 1D as heading + body + quote + slider + journal button with no table anywhere. The speech-bubble fences carry over unchanged (a PAGE_BOUNDARY/SECTION_MARKER span still refuses; the dissolve still runs before the missing-bracket repair, which is what heals TEDC402's 'Activity]' typo). The interactive tag is not the discriminator; the SHAPE is: widening interactive_tags to 'any INTERACTIVE invocation' would dissolve DATA tables that must stay — CEDO501's 1x4 quiz tables, ENGI400's 6x2 flipCard fronts/backs, TEDC402's own 4x4 flipCard and 5x3/3x3 drag-and-drop option grids, HPFUN901's 3x1 click-drop column and the TRR English|Te Reo pair tables. REQUIRE_EXPLICIT_ACTIVITY_OPENER: the bracket must open with the word 'activity'. HPFUN903's one-cell table contains no opener the writer typed as an activity at all; what makes it 'an activity' is the WIDGET REQUEST '[interactive tool] quiz — tick box yes or no DEV: answers will vary', which merely aliases to the activity tag. Dissolving it would drop the writer's 'DEV: answers will vary' instruction from the page (which §6 forbids) and promote the first bullet into the box's <h3>, a shape the gold never uses. Requiring the word 'activity' separates that case from ENGI400's '[Activity 2A]' and TEDC402's 'Activity] 1D' structurally rather than per-module. Env SBSINGLECELL_OFF turns this arm off alone; SBLAYOUT_OFF turns off the whole rule."
 			},
 			"_note": "Free the speech bubble from the page-layout table. A table whose red spans resolve to BOTH an ACTIVITY-family CONTAINER_OPEN marker AND a speech-bubble INTERACTIVE invocation is a PAGE-LAYOUT table, not widget data: the writer laid the activity out in one cell and the character+balloon in the other, and the HUMAN'S OWN ANSWER is to dissolve the table — the finished page renders the two cells as ordinary stacked blocks in reading order (TEDC402-1.0). DocxExtractor.DissolveBubbleLayoutTables turns each cell into one paragraph block (in-cell ' / ' line breaks restored to plain newlines — the soft-break form), BEFORE the missing-bracket repair so a cell's 'Activity]' typo heals too; the [Activity] opener then opens its box and the [Image]+[speech bubble] cell rides the no-table avatar dialect this module's free-body bubbles already build through. THE FENCE: an activity marker alone is not enough — many tables with one must STAY tables (bilingual TRR embedded-activity tables, fundamentals accordion/slide tables, CEDO501's quiz tables); only tables with BOTH markers dissolve. A table carrying any PAGE_BOUNDARY/SECTION_MARKER span never dissolves (an in-cell [End page] reaching the page splitter would churn pagination — ENGS202's page-opener table stays exactly as it is, by design). Env SBLAYOUT_OFF turns this off."
+		},
+		"widget_activity_table": {
+			"_doc": "r1562 (ACT-48): THE ACTIVITY TYPED AS A ONE-CELL TABLE THAT OPENS WITH ITS INTERACTIVE'S TAG. «[Typing self-check] 3B: Careful proofreading / [Body] Read the incident reports … / … / [End activity]» (the Pathways writers) is the numbered activity box the published page builds, headed by the typed title, with the interactive inside it. Counted in the pool before the rule: 54 such tables; the published pages build the box with the typed title for 53, PageForge built 15. The first line becomes the box's opener with the writer's own number and title; the table keeps the interactive's tag and its content; the box closes where the table ends. lift_pattern: a «[Body]» line straight under the title is the box's instruction and stands above the interactive. co_tag_pattern: an MTK quiz tag stays on the opener (the box holds the quiz button). skip_pattern: forms with their own rule (journal, drop box). Env WIDGETACTTABLE_OFF.",
+			"enabled": true,
+			"env": "WIDGETACTTABLE_OFF",
+			"opener_pattern": "^\\s*((?:\\u{1f534}\\[RED TEXT\\][^\\u{1f534}]*\\[\\/RED TEXT\\]\\u{1f534}\\s*)+)(?:activity\\s+)?(\\d{1,2}[A-Z])(?:\\s*[:.\\-–]\\s*|\\s+)(\\S.*)$",
+			"skip_pattern": "^\\s*\\[\\s*(?:drop\\s*box|learning\\s+journal|journal|activity|h[1-6]|body|end)\\b",
+			"co_tag_pattern": "\\bmtk\\b",
+			"_doc_no_lift": "no_lift_tags: these interactives read their instruction line as part of their data (a drag and drop's column names), so it stays in the table.",
+			"_doc_own_line": "own_line_tags: over a table of several columns these tags stand on a line of their own above it, as the loose form types them (a radio quiz's first cell is its column heading).",
+			"own_line_tags": "radio",
+			"columns_below": { "_doc": "r1564 (ACT-53): THE LINES TYPED OVER A DRAG AND DROP'S INNER TABLE. «[Drag and drop] 1F: title / [Body] … / Drag and drop the descriptions … / [End activity]» with a table of several columns inside the cell: the title and the lines are the activity's text above the widget, and the inner table keeps its whole first row; read as part of the first cell they were lost with that row. Env DNDCELLWORDS_OFF.", "enabled": true, "env": "DNDCELLWORDS_OFF", "columns": 2, "_doc_second_heads": "a second wholly bold row under a bold first row names the columns of the sort; the rows over it are a table to read (PWY1005 2C), when the instruction names columns (sort_cue)", "second_heads": true, "sort_cue": "\\bcolumns?\\b", "sort_word": "column", "tags": "drag\\s*(?:and|&)\\s*drop", "plain_tags": "\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*(?:body(?:\\s+text)?|end\\s+activity)\\s*\\]?\\s*\\[/RED TEXT\\]\\u{1f534}" },
+			"no_lift_tags": "drag\\s*(?:and|&)\\s*drop",
+			"lift_pattern": "^\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*body(?:\\s+text)?\\s*\\]?\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*\\]?\\s*\\p{L}",
+			"end_pattern": "^\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*end\\s+activity\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*$"
+		},
+		"persona_lines": {
+			"_doc": "r1564 (PERS-01): THE PATHWAYS PERSONA TYPED AS LOOSE LINES. «[Pathways persona: Māia] address», «[Audio item 2] request document», «[Transcript] words …», «[End transcript]», each a line of its own in the body, is the persona the same lines in one table cell build (interactive_builders.pathwaysPersona). The tag may reach the engine in two red pieces; the audio line may leave out «item». Env PERSONALINES_OFF.",
+			"enabled": true,
+			"env": "PERSONALINES_OFF",
+			"persona_pattern": "^\\[\\s*pathways\\s+persona\\s*:?\\s*([\\p{L}\\s]+?)\\s*\\]$",
+			"address_pattern": "^(?:https?:\\/\\/\\S+)?$",
+			"audio_pattern": "^\\[\\s*audio(?:visual)?(?:\\s+item)?\\s*(\\d+)\\s*\\]\\s*:?$",
+			"transcript_pattern": "^\\[\\s*transcript(?:\\s+button)?\\s*\\]\\s*:?$",
+			"end_pattern": "^\\[\\s*end\\s+transcript\\s*\\](?=\\s*(?:\\[|$))",
+			"hover_pattern": "([\\p{L}\\p{M}'’-]+)\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*hover\\s+trigger\\s*:\\s*(?:\\[/RED TEXT\\]\\u{1f534})?([^\\[\\]\\u{1f534}]+)(?:\\u{1f534}\\[RED TEXT\\])?\\s*\\]\\s*\\[/RED TEXT\\]\\u{1f534}",
+			"max_lines": 40
+		},
+		"journal_activity_line": {
+			"_doc": "r1562 (ACT-47): THE JOURNAL ACTIVITY TYPED AS A LOOSE LINE. «[Learning Journal] 3A: My Emotional Wellbeing», alone or with a drop-box or engagement tag in the same red run («{Dropbox] [Learning Journal] [engagement item] 2B: Select the Situation»), outside any table and with no [Activity] tag, is the numbered activity box the published page builds (PWY1013, seven lines: 1G, 1H, 2A, 2B, 3A, 3B, 3E), exactly as the same line typed in a one-cell table is (journal_activity_table). The number is the writer's, the rest of the line is the box's heading; the box ends at the writer's own [End activity]. A journal tag with no number straight after it («[Learning journal] Go to your learning journal and complete 3A.», PES1004) is untouched. Env JOURNALLINEACT_OFF.",
+			"enabled": true,
+			"env": "JOURNALLINEACT_OFF",
+			"opener_pattern": "^\\s*\\u{1f534}\\[RED TEXT\\]((?:\\s*[\\[{(]\\s*(?:learning\\s+journal|drop\\s*box|engagement[^\\]}\\u{1f534}]*)\\s*[\\]})])+)\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*(\\d{1,2}[A-Z])(?:\\s*[:.\\-–]\\s*|\\s+|(?=\\p{Lu}\\p{Ll}))(\\S.*)$",
+			"needs_pattern": "learning\\s+journal"
 		},
 		"journal_activity_table": {
 			"numbered_lines": {

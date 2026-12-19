@@ -55,6 +55,19 @@ class ListsAndRuns {
 	 * @returns {void}
 	 */
 	static coalesceBlackRuns(items) {
+		// A SOFT LINE BREAK INSIDE ONE BULLET OR NUMBERED ITEM: its next lines belong to the item. Read here, before the runs are
+		// joined, because a joined run holds the same "\n" between separate paragraphs. Data body_region.list_nesting.soft_second_line;
+		// env SOFTITEM_OFF.
+		const _ss = DataService.Data.EmitTemplates?.body_region?.list_nesting?.soft_second_line;
+		if (_ss && _ss.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_ss.env || "SOFTITEM_OFF"])) {
+			const item = new RegExp(_ss.item_pattern, "u"), not = new RegExp(_ss.line_deny_pattern, "iu");
+			for (const it of items) {
+				if (it.type !== "black" || it.consumedBy !== undefined || !item.test(String(it.text ?? ""))) continue;
+				const lines = String(it.text).split("\n").map((l) => l.trim()).filter(Boolean);
+				if (lines.length < 2 || lines.length > (_ss.max_lines ?? 3) || lines.slice(1).some((l) => not.test(l))) continue;
+				it.text = /^\s*/.exec(it.text)[0] + lines.join("\uE0A0");
+			}
+		}
 		for (let i = 0; i < items.length - 1; i++) {
 			const a = items[i];
 			const b = items[i + 1];
@@ -434,6 +447,9 @@ class ListsAndRuns {
 			for (const k of idx) { if (dashRe.test(lines[k].trim())) run0.push(k); else close(); }
 			close();
 		}
+		const _tn = cfg.tight_number;
+		const tightRe = _tn && _tn.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_tn.env ?? "PLAINRESUME_OFF"])
+			? new RegExp(_tn.pattern, "u") : null;
 		const nodes = lines.map((raw, li) => {
 			const indent = nestOff ? 0 : (raw.match(/^[ \t]+/)?.[0].length ?? 0);
 			const level = Math.floor(indent / indentPer);
@@ -455,7 +471,8 @@ class ListsAndRuns {
 				bullet = line.match(/^•\s*(.*)$/) ?? (typedBulletRe ? line.match(typedBulletRe) : null) ?? (italicDotRe ? line.match(italicDotRe) : null)
 					?? (dashRun.has(li) ? line.match(dashRe) : null);
 			}
-			const numbered = line.match(/^(\d+)[.)]\s+(.*)$/);
+			// «3.Create …», the number typed with no space: list_nesting.tight_number; env PLAINRESUME_OFF
+			const numbered = line.match(/^(\d+)[.)]\s+(.*)$/) ?? (tightRe ? line.match(tightRe) : null);
 			if (bullet) return { kind: "ul", level, content: bullet[1] };
 			if (numbered) return { kind: "ol", level, content: numbered[2], num: parseInt(numbered[1], 10) };
 			return { kind: "p", level: 0, content: line };

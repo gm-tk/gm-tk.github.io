@@ -261,7 +261,19 @@
     ],
     "note": "Left out of the credit above — the writer's note to the designer: «{notes}»"
   },
-  "title_request_strip": {
+  "designer_request": {
+    "_doc": "r1565 (END-07): A PICTURE ROW THAT IS A REQUEST TO THE DESIGNER («Please create (this one was made on Co-Pilot)» where the address goes, «Use the photo side of the flip cards» as the title, «[Image similar to this on Shutterstock]» as the source, «Season symbols to adapt – select blue symbol») never prints as a finished «Used with permission.» line: it is a visible to-do «[PICTURE DETAILS REQUIRED]» with what the row does name (title, stock number, library), and the request follows as the red note designer_note_strip writes. «Please use this image» is not a request for another picture and stays. Env ACKREQUEST_OFF.",
+    "enabled": true,
+    "env": "ACKREQUEST_OFF",
+    "item_types": "image|photo|picture|illustration|diagram",
+    "request_pattern": "^\\W*(?:use|select|choose)\\s+(?:the|only|one)\\b|\\b(?:image|photo|picture|something|one)s?\\s+similar\\s+to\\s+(?:this|these|the)\\b|\\bor something similar\\b|\\bplease\\s+(?:create|find|source|draw|design)\\b|\\bneeds? to be (?:adapted|changed|redrawn|recreated)\\b|\\bto adapt\\b",
+    "strip_patterns": [
+      "\\s*[\\(\\[][^()\\[\\]]*(?:similar|adapted|changed|redrawn|recreated|please)[^()\\[\\]]*[\\)\\]]?\\s*$",
+      "\\s*[–—-]\\s*select\\b.*$",
+      "\\s*\\bto adapt$"
+    ]
+  },
+ "title_request_strip": {
   "enabled": true,
   "env": "ACKTITLEREQ_OFF",
   "pattern": "^\\s*\\[\\s*(?:insert|embed|add|place|put|please|include|use)\\b[^\\]]*\\]\\s*(?:\\/\\s*)?",
@@ -310,6 +322,7 @@
   "types": {
    "istock-name":    { "when": "iStock ID known, no URL to derive the title from, title not in writer docs", "attrs": ["id", "writer-desc"], "slot": "[OFFICIAL ISTOCK TITLE REQUIRED]" },
    "asset-id":       { "when": "title known, no ID/URL in writer docs", "attrs": ["title"], "slot": "[ASSET ID REQUIRED]" },
+   "picture-details": { "when": "the row holds a request to the designer, not a picture (designer_request)", "attrs": ["title"], "slot": "[PICTURE DETAILS REQUIRED]" },
    "video-meta":     { "when": "YouTube oEmbed fetch failed", "attrs": ["url", "reason"], "slot": "[VIDEO TITLE REQUIRED], [CHANNEL REQUIRED]" },
    "designer-media": { "when": "once per acksLesson group", "attrs": ["lesson"], "slot": "(fixed designer line)" },
    "licence":        { "when": "CC item whose licence name is not in writer docs", "attrs": ["url"], "slot": "[LICENCE NAME REQUIRED]" },

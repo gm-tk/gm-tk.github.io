@@ -173,10 +173,15 @@ class MenuBuilder {
 					const leadRe = new RegExp(c.lead_pattern, "i");
 					const txt = (x) => (x.type === "black" ? String(x.text ?? "") : String(x.blackAfter ?? "")).replace(/[*_]/g, "").trim();
 					const itemRe = c.item_pattern ? new RegExp(c.item_pattern, "u") : null;
+					// a goal typed with the plain dot counts when it is not in italics, the template's own mark of a line left to fill in (OVERVIEWGOALS_OFF)
+					const pd = c.plain_item;
+					const plainRe = pd && pd.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[pd.env ?? "OVERVIEWGOALS_OFF"])
+						? new RegExp(pd.pattern, "u") : null;
 					let _hasItem = !itemRe;
 					for (let j = k + 1; j < Math.min(items.length, k + 1 + (c.window ?? 4)); j++) {
 						if (items[j].type === "tag" && items[j].parse?.primary && !/^(?:body|sub head)$/.test(String(items[j].parse.primary.tag))) break;
 						if (itemRe && txt(items[j]).split("\n").some((l) => itemRe.test(l.trim()))) _hasItem = true;
+						if (plainRe && String((items[j].type === "black" ? items[j].text : items[j].blackAfter) ?? "").split("\n").some((l) => plainRe.test(l.trim()))) _hasItem = true;
 					}
 					for (let j = k + 1; _hasItem && j < Math.min(items.length, k + 1 + (c.window ?? 4)); j++) {
 						if (items[j].type === "tag" && items[j].parse?.primary && !/^(?:body|sub head)$/.test(String(items[j].parse.primary.tag))) break;

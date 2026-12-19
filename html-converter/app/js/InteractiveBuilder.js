@@ -1759,7 +1759,12 @@ class InteractiveBuilder {
 			if (m.type === "tag" && rn.red_tag_line_exempt !== false && !words(m.blackAfter ?? "")) return true;
 			const t = words(raw);
 			if (nWords(t) < (rn.min_words ?? 6)) return true;
-			return shownRatio(t, K, rn.ratio ?? 0.3);
+			if (shownRatio(t, K, rn.ratio ?? 0.3)) return true;
+			// the numbers typed at the head of soft-broken lines («4. Mix well.» / «5. Start investigating.») are the built list's own
+			// counters, not words of it (read_needs_words.typed_numbers; env BUBNEXTTAG_OFF)
+			const tn = rn.typed_numbers;
+			if (!tn || tn.enabled === false || penv[tn.env ?? "BUBNEXTTAG_OFF"] || !/\n\s*\d{1,2}[.)]\s/.test(raw)) return false;
+			return shownRatio(words(raw.replace(/^\s*\d{1,2}[.)]\s+/gm, " ")), 3, rn.ratio ?? 0.3);
 		};
 		const isRead = (m, k) => {
 			if (Number.isInteger(bundle._readEnd) && k > bundle._readEnd) return false;   // carousel.bare_image_slides
@@ -5484,6 +5489,12 @@ class InteractiveBuilder {
 				if (this.#hasRedText(raw) && !this.#cellMediaUrl(raw) && !/https?:\/\//.test(raw)) return null;
 				const idm = String(raw).match(idRe) ?? this.#linkedMediaAddress(m, cfg, "video").match(idRe);
 				if (idm) { parts.push({ role: "video", id: idm[1] }); continue; }
+				// a YouTube Short keeps its square frame in a panel too (interactive_builders.panel_shorts; env BUBNEXTTAG_OFF)
+				const ps = DataService.Data.EmitTemplates.interactive_builders?.panel_shorts;
+				const mtS = DataService.Data.EmitTemplates.interactive_builders?.carousel?.media_table;
+				const sid = ps && ps.enabled !== false && mtS?.shorts_embed && !(typeof process !== "undefined" && process.env && process.env[ps.env ?? "BUBNEXTTAG_OFF"])
+					? `${raw} ${(m.block?.links ?? []).map((l) => l?.target ?? "").join(" ")}`.match(new RegExp(mtS.shorts_id_re)) : null;
+				if (sid) { parts.push({ role: "embed", html: Utils.FillTemplate(mtS.shorts_embed, { videoId: sid[1] }) }); continue; }
 				// NOT YouTube — render the generic iframe, exactly as the body path and the
 				// carousel do, instead of bailing the whole widget on the host.
 				const url = String(raw).match(/https?:\/\/[^\s\]"<>)]+/)?.[0] ?? null;
@@ -6375,7 +6386,13 @@ class InteractiveBuilder {
 		// Mode-P image comment is a real HTML comment and is stripped first, so it never
 		// trips the guard). Deliberately normaliser-free — over-firing merely keeps the
 		// honest hand-off box, which is the conservative direction.
-		const vis = String(html ?? "").replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ");
+		let vis = String(html ?? "").replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ");
+		// the reference code an un-built interactive inside a panel prints on its own box is PageForge's, not a writer's tag
+		// (panel_delimiters.nested_reference_code; env ACCREFCODE_OFF)
+		const rc = cfg?.nested_reference_code;
+		if (rc && rc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[rc.env || "ACCREFCODE_OFF"])) {
+			vis = vis.replace(new RegExp(rc.pattern, "g"), " ");
+		}
 		return /\[\s*[A-Za-z][^\]\n]{0,40}\]/.test(vis);
 	}
 
@@ -7156,12 +7173,55 @@ class InteractiveBuilder {
 		});
 	}
 
+	/**
+	 * THE BUBBLE WITH TWO FACES. The writer types a bubble's words, a hover note, then the words the learner sees on hover
+	 * («Kei te hau te rangi. [hover change] It is windy.»; «Wie geht es dir? [hover translation] How are you?»). The published
+	 * pages build one bubble with two faces, in a row of columns. Only when EVERY bubble of the bundle has exactly that form and
+	 * no phrase is underlined (an underlined phrase is the hover's own anchor: #sbHoverMark). A bubble that shows a character
+	 * keeps its own form. Data flag: speechBubble.two_faces   Env toggle: SBTWOFACE_OFF
+	 */
+	static #sbTwoFaces({ bundle, tpl, renderInline, run }) {
+		const c = tpl?.two_faces;
+		const env = (typeof process !== "undefined" && process.env) ? process.env : {};
+		if (!c || c.enabled === false || env[c.env ?? "SBTWOFACE_OFF"]) return null;
+		const re = new RegExp(c.hover_pattern, "i"), tidy = (t) => String(t ?? "").replace(/\s+/g, " ").trim();
+		const taken = new Set(), members = [], faces = [];
+		let thought = false;
+		for (const m0 of bundle.memberItems ?? []) {
+			const m = this.#peekMember(m0);
+			if (!m) continue;
+			if (m.type === "black") { if (tidy(m.text)) return null; continue; }
+			if (m.type !== "tag") return null;
+			const words = tidy(m.blackAfter), last = faces[faces.length - 1];
+			if (re.test(tidy(m.text))) {
+				if (!last || last.length !== 1 || !/[\p{L}\p{N}]/u.test(words)) return null;
+				last.push(words); taken.add(tidy(m.text)); members.push(m0);
+			} else if (m.parse?.primary?.directive === "INTERACTIVE") {
+				if ((last && last.length !== 2) || !/[\p{L}\p{N}]/u.test(words) || /__|\uE024|https?:/.test(words)) return null;
+				thought = thought || /thought/i.test(tidy(m.text));
+				faces.push([words]); members.push(m0);
+			} else return null;
+		}
+		if (!faces.length || faces[faces.length - 1].length !== 2) return null;
+		if (this.#sbKea(bundle, tpl, run) ?? this.#sbPrevCharacter(bundle, tpl, run) ?? this.#sbPlaceholder(bundle, tpl, run)) return null;
+		for (const m0 of members) { void m0.text; void m0.blackAfter; }   // the bubbles took these words (a read)
+		const inline = renderInline ?? ((t) => t);
+		const cols = faces.map((f, i) => Utils.FillTemplate(c.column, {
+			bubble: faces.length === 2 ? c.pair_bubbles[i] : c.bubble, first: inline(f[0]), second: inline(f[1]) }));
+		this.#sbHoverNotes(bundle, tpl, taken, new Set());
+		return [Utils.FillTemplate(tpl.open, { layout: thought ? (tpl.text_only?.layout_thought ?? "thought") : (tpl.layout_attr ?? "speech") }), ...cols, tpl.close].join("\n");
+	}
+
 	static #speechBubbleTextOnly({ bundle, tpl, renderInline, run }) {
 		const cfg = tpl?.text_only;
 		if (!cfg || cfg.enabled === false || !bundle) return null;
 		const env = (typeof process !== "undefined" && process.env) ? process.env : {};
 		if (env.SBTEXT_OFF) return null;
 		if ((bundle.tables ?? []).length || (bundle.media ?? []).length || bundle.sameBlockImage) return null;
+		{
+			const two = this.#sbTwoFaces({ bundle, tpl, renderInline, run });
+			if (two) return two;
+		}
 		if ((bundle.extraTypes ?? []).some((t) => t !== bundle.type)) return null;   // same-type merge only
 		// strip a dangling invocation's orphan leading "]" (see
 		// NoTableBubbleParagraphs; same SBDANGLE_OFF reversal).
@@ -13284,7 +13344,38 @@ class InteractiveBuilder {
 	 * @param {object} [args.run] - conversion run context (drives Mode P/D image rendering)
 	 * @returns {string|null} the built carousel HTML, or null to keep the orange placeholder
 	 */
+	/**
+	 * THE SLIDE TABLE WHOSE FIRST ROW NAMES ITS COLUMNS IN RED. «[Slide No] ║ [Image] ║ [Caption]» over one row a slide: each
+	 * column is read by its heading, so the number column is dropped, the picture is the stock address its link holds and the
+	 * caption column is the caption. Returns the bundle with the table as plain [address, caption] rows, or null for any other
+	 * table. Data flag: carousel.headed_columns   Env toggle: CARHEADCOLS_OFF
+	 */
+	static #carouselHeadedColumns(bundle, tpl) {
+		const c = tpl?.headed_columns;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "CARHEADCOLS_OFF"])) return null;
+		const t = (bundle?.tables ?? []).length === 1 ? bundle.tables[0] : null;
+		const rows = t?.rows ?? [];
+		if (rows.length < 3 || !Array.isArray(rows[0])) return null;
+		const heads = rows[0].map((x) => String(x ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").replace(/\s+/g, " ").trim());
+		if (!rows[0].every((x) => this.#hasRedText(x))) return null;
+		const role = (h) => Object.keys(c.roles).find((k) => new RegExp(c.roles[k], "i").test(h));
+		const at = heads.map(role), img = at.indexOf("image"), cap = at.indexOf("caption");
+		if (img < 0 || cap < 0 || at.some((x) => !x) || new Set(at).size !== at.length) return null;
+		const links = t.rowLinks ?? t.block?.rowLinks ?? [];
+		const out = rows.slice(1).map((r, i) => {
+			const own = [...String(r[img] ?? "").matchAll(/https?:\/\/[^\s\]"<>]+/g)].map((m) => m[0]);
+			const label = this.#cellText(r[img]).replace(/__|\*\*/g, "").trim();
+			const hit = own[0] ?? (links[i + 1] ?? []).find((l) => l?.target && l.text && label.includes(String(l.text).replace(/__|\*\*/g, "").trim()))?.target;
+			return hit && this.#istockFilename(hit, tpl) ? [hit, r[cap]] : null;
+		});
+		if (!out.every(Boolean)) return null;
+		const now = { rows: out, rowLinks: out.map(() => []) };
+		const memberItems = (bundle.memberItems ?? []).map((m) => (m?.type === "table" ? { ...m, block: { ...m.block, ...now } } : m));
+		return { ...bundle, memberItems, tables: [{ ...t, ...now }] };
+	}
+
 	static #carousel({ bundle, tpl, renderInline, run, renderBlock }) {
+		bundle = this.#carouselHeadedColumns(bundle, tpl) ?? bundle;
 		const members = bundle?.memberItems ?? [];
 		if (!members.length) return null;
 		// extraTypes set = a multi-widget activity merged in (carousel + X) — too
@@ -13876,6 +13967,15 @@ class InteractiveBuilder {
 				mvUsed = true;
 				if (this.#hasRedText(raw)) return null;
 				const au = this.#carAudioHtml(url, raw, mv);
+				// the words typed after a caption tag that shares its bracket run with an audio tag naming no file are the slide's own, read aloud: the caption, then the
+				// player waiting for its recording (member_vocabulary.audio_words; env CARAUDIOWORDS_OFF)
+				const aw = mv.audio_words, awText = String(raw).replace(/https?:\/\/[^\s\]"<>]+/g, " ");
+				if (!au && aw && aw.enabled !== false && !env[aw.env ?? "CARAUDIOWORDS_OFF"] && new RegExp(aw.tag_pattern, "i").test(String(m.text ?? "")) && this.#cellText(awText).trim()) {
+					pending.push(awText.trim());
+					flush();
+					cur.parts.push({ html: Utils.FillTemplate(DataService.Data.EmitTemplates.audio.form, { filename: ".mp3", title: "" }) });   // on the caption's own slide
+					continue;
+				}
 				if (!au) { this.#carNoteAssetRequest(bundle, m, raw, mv); continue; }
 				flush();
 				if (!cur || (mediaOpens && cur.parts.some((pt) => pt.img || pt.video || pt.html))) open();
@@ -17402,7 +17502,7 @@ class InteractiveBuilder {
 			?? this.#ddBullets(toks, tpl, inline, run, ac)
 			?? this.#ddQuestions(toks, tpl, inline, run, ac)
 			?? this.#ddTable(bundle, tpl, inline, ac, kinds)
-			?? this.#ddCellParagraph(bundle, toks, tpl, inline, ac)
+			?? this.#ddCellParagraph(bundle, toks, tpl, inline, ac, run)
 			?? this.#ddOptList(toks, tpl, inline, ac, kinds)
 			?? this.#ddCellOptions(bundle, toks, tpl, inline, run, ac, kinds)
 			?? this.#ddGapParagraph(bundle, toks, tpl, inline, ac, kinds);
@@ -18870,7 +18970,7 @@ class InteractiveBuilder {
 	 *
 	 * Data interactive_builders.dropDown.cell_parens; env DDCELLPARENS_OFF.
 	 */
-	static #ddCellParagraph(bundle, toks, tpl, inline, ac) {
+	static #ddCellParagraph(bundle, toks, tpl, inline, ac, run = null) {
 		if (!tpl || tpl.cell_parens === false) return null;
 		if (typeof process !== "undefined" && process.env && process.env.DDCELLPARENS_OFF) return null;
 		const firstMark = (toks ?? []).findIndex((t) => t.kind === "mark");
@@ -18905,6 +19005,17 @@ class InteractiveBuilder {
 				}
 				if (markedNoLead && statementCell) return null;
 			}
+			// the row's picture cell stands at the head of its question (row_picture; env PICSLOT_OFF)
+			const rp = tpl.row_picture;
+			let pics = [];
+			if (rp && rp.enabled !== false && run && !(typeof process !== "undefined" && process.env && process.env[rp.env ?? "PICSLOT_OFF"])
+				&& row.filter((c) => this.#ddCellMarks(c, tpl).marks.length).length === 1) {
+				const only = new RegExp(rp.cell_pattern, "iu");
+				pics = row.filter((c) => only.test(String(c ?? "").trim())).map((c) => {
+					const id = (rp.id_patterns ?? []).map((p) => String(c).match(new RegExp(p, "i"))?.[1]).find(Boolean);
+					return id ? Utils.FillTemplate(tpl.filename_istock, { id }) : MediaBuilder.OtherStock(String(c), DataService.Data.EmitTemplates.image)?.filename ?? null;
+				}).filter(Boolean);
+			}
 			for (const cell of row) {
 				const { text, marks } = this.#ddCellMarks(cell, tpl);
 				if (!text.trim() || !marks.length) continue;
@@ -18931,7 +19042,7 @@ class InteractiveBuilder {
 					groups.push({ ...g, from, to });
 				}
 				if (!groups.length) continue;
-				const parts = [];
+				const parts = pics.map((fn) => this.#assetImage(fn, tpl, run));
 				let cur = 0;
 				for (const g of groups) {
 					const lead = text.slice(cur, g.from);

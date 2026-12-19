@@ -519,6 +519,69 @@ class ContentConverter {
 	};
 
 	/**
+	 * THE SIDE-TAB REQUEST ON A LESSON PAGE. «[RHS tab navigation]» over «[Tab 1 Title: ] Conventions» / «[Tab 2 Title: ] …» names the
+	 * page's own sections for a navigation the published lesson page does not have (the module's menu leads to the page): the request
+	 * and its label lines leave the page. Data body_region.side_tab_request; env NAVREQLINES_OFF.
+	 */
+	static #sideTabRequest(page, bodyItems, run) {
+		const c = DataService.Data.EmitTemplates.body_region?.side_tab_request;
+		if (!c || c.enabled === false || page.isOverview || (typeof process !== "undefined" && process.env && process.env[c.env ?? "NAVREQLINES_OFF"])) return;
+		const reqRe = new RegExp(c.request_pattern, "i"), tabRe = new RegExp(c.label_pattern, "i");
+		const own = (x) => String((x.type === "black" ? x.text : x.blackAfter) ?? "").trim();
+		for (let i = 0; i < bodyItems.length; i++) {
+			const x = bodyItems[i];
+			if (x.type !== "tag" || x.consumedBy !== undefined || own(x) || !reqRe.test(String(x.text ?? "").trim())) continue;
+			let j = i + 1, n = 0;
+			for (; j < bodyItems.length; j++) {
+				const y = bodyItems[j];
+				if (y.type === "black" && !own(y)) continue;
+				const w = own(y);
+				if (y.type !== "tag" || y.consumedBy !== undefined || !tabRe.test(String(y.text ?? "").trim()) || !w || w.split(/\s+/).length > (c.max_words ?? 8)) break;
+				n++;
+			}
+			if (n < (c.min_labels ?? 2)) continue;
+			bodyItems.splice(i, j - i);
+			run.AddNote("info", "ContentConverter", `The side-tab request and its ${n} label lines are left off the lesson page (body_region.side_tab_request).`);
+		}
+	}
+
+	/**
+	 * THE START PAGE'S «[Overview]» TYPED RIGHT AFTER THE TITLE OPENS THE MENU, it does not end it: nothing stands before it, so
+	 * read as the boundary it leaves an empty tab and prints the goals in the body. The menu runs from the tag to the first page
+	 * heading or the next title-bar alias, small headings and lists only. Moves those items from bodyItems to menuItems; does
+	 * nothing when the menu already has content. Data menu.overview_tag_opens_menu; env OVERVIEWGOALS_OFF.
+	 */
+	static #overviewTagOpensMenu(page, menuType, menuItems, bodyItems, run) {
+		const oo = DataService.Data.EmitTemplates.menu?.overview_tag_opens_menu;
+		if (!oo || oo.enabled === false || (typeof process !== "undefined" && process.env && process.env[oo.env ?? "OVERVIEWGOALS_OFF"])) return;
+		if (!page.isOverview || menuType === "none" || menuItems.length || run._levelMenu) return;
+		const own = (x) => String((x.type === "black" ? x.text : x.blackAfter) ?? "").trim();
+		const at = bodyItems.findIndex((x) => x.type !== "black" && !(x.type === "tag" && !x.parse?.primary) || own(x));
+		const alias = bodyItems[at];
+		if (!(alias?.type === "tag" && alias.parse?.primary?.tag === "title bar" && !own(alias)
+			&& (oo.alias_words ?? ["overview"]).includes(alias.parse.primary.fragment ?? ""))) return;
+		const ends = new Set(oo.end_tags ?? ["title bar", "h1", "h2"]), safe = new Set(oo.member_tags ?? ["h3", "h4", "h5", "body", "list", "sub head"]);
+		const itemRe = new RegExp(oo.item_pattern, "mu"), roundRe = new RegExp(oo.round_heading_pattern, "i");
+		let end = -1, lists = 0;
+		for (let j = at + 1; j < bodyItems.length; j++) {
+			const x = bodyItems[j], t = x.parse?.primary?.tag;
+			if (x.type === "tag" && t && ends.has(t)) { end = j; break; }
+			if ((x.type !== "black" && x.type !== "tag") || (x.type === "tag" && t && !safe.has(t)) || x.consumedBy !== undefined) return;
+			if (itemRe.test(own(x))) lists++;
+		}
+		if (end < 0 || lists < (oo.min_lists ?? 2)) return;
+		const taken = bodyItems.splice(at, end - at).slice(1);
+		run._overviewTagMenu = true;
+		for (const x of taken) {
+			const m = x.type === "tag" && !x.parse?.primary && own(x) && String(x.parse?.folded ?? "").trim().match(roundRe);
+			if (m) x.text = `[${m[1].toUpperCase()}]`;
+			if (m) x.parse = { ...x.parse, class: "tag", primary: { tag: m[1].toLowerCase(), directive: "ELEMENT", how: "round brackets", fragment: m[1].toLowerCase(), alias: m[1].toLowerCase(), remainder: "" } };
+			menuItems.push(x);
+		}
+		run.AddNote("info", "ContentConverter", "The [Overview] tag after the title opens the module menu (menu.overview_tag_opens_menu).");
+	}
+
+	/**
 	 * THE LESSON-PHASE MENU (the «[LESSON] FUNdamental Phase N» family; data body_region.fundamentals_panels.lesson_phases; env
 	 * LESSONPHASEMENU_OFF). The finished overview's module menu is one tab per phase, each pane «We are learning:» with the bullets
 	 * the human wrote from the phase lesson's opening sentence — «In this lesson you are learning how to …. You are learning how to
@@ -661,7 +724,10 @@ class ContentConverter {
 		// Literary Techniques`), and a top-level heading whose text IS one of the tile
 		// names the writer listed (the `Tab N` side-tab list, or the `[Tile title] / X`
 		// cells of the tile-links table) — the "opener by name" pattern.
-		const lessonMarkRe = new RegExp(cfg.lesson_marker_pattern || "^\\[lesson\\s*(\\d+)\\]", "i");
+		// the heading tag may also come first, «[H2] [Lesson 2] Knowing Our Audience» (tile_pages.lesson_marker_after_heading; env OVERVIEWGOALS_OFF)
+		const _lmh = cfg.lesson_marker_after_heading;
+		const _lmhOn = !!_lmh && _lmh.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_lmh.env || "OVERVIEWGOALS_OFF"]);
+		const lessonMarkRe = new RegExp((_lmhOn && _lmh.pattern) || cfg.lesson_marker_pattern || "^\\[lesson\\s*(\\d+)\\]", "i");
 		const tileCellRe = new RegExp(cfg.tile_cell_pattern || "^\\[?tile\\s*(\\d+)\\]?$", "i");
 		const tileTitleCellRe = new RegExp(cfg.tile_title_cell_pattern || "^\\[tile\\s*title\\]\\s*/\\s*(.+)$", "i");
 		const liLeadRe = new RegExp(cfg.li_lead_pattern || "^(we are learning|learning intentions?)\\b", "i");
@@ -1818,6 +1884,8 @@ class ContentConverter {
 		const lvInfo = this.#levelPagesPrepass(bodyItems, run, fundPanelMode, singleFilePage)
 			?? this.#tilePagesPrepass(bodyItems, run, fundPanelMode, singleFilePage, menuItems);
 		this.#lessonPhasesPrepass(bodyItems, run, fundPanelMode, singleFilePage, menuType);   // the lesson-phase menu (LESSONPHASEMENU_OFF) — fills run._levelMenu, returns null
+		this.#sideTabRequest(page, bodyItems, run);
+		this.#overviewTagOpensMenu(page, menuType, menuItems, bodyItems, run);   // after the phase menus: only a menu none of them filled (OVERVIEWGOALS_OFF)
 
 		// INQUIRY TABBED TEMPLATE (the BLL "[Tab N] label-list" family): some modules present
 		// their content as a set of navigable "inquiry" panels labelled by a crumb-trail of
@@ -2878,6 +2946,8 @@ class ContentConverter {
 						&& !(typeof process !== "undefined" && process.env && process.env[_swe.env || "RHSENDSIDE_OFF"])
 						&& this.#rhsWriterEndAhead(bodyItems, bodyItems.indexOf(it), _swe)) { hit = false; it._rhEndSide = true; }
 				}
+				// the writer's own [End activity] still ahead keeps a sub-heading inside the box (writer_end_ahead; env WRITEREND_OFF)
+				if (hit && top.tag === "activity" && !mtk && this.#writerEndAhead(bodyItems, bodyItems.indexOf(it), bundles)) hit = false;
 				if (!hit) return;
 				emit(top.close);
 				stack.pop();
@@ -2915,12 +2985,28 @@ class ContentConverter {
 			}
 			return null;
 		};
+		// A TABLE WRITTEN BEFORE THE «GO TO QUIZ» BUTTON IS WHAT THE LEARNER READS FIRST: the lines up to that button are the page's
+		// own. Returns the button's index when a table stands before it and no question line does, else null.
+		// Data interactive_builders.mtk_quiz.omit_quiz_content.table_before_button; env UNTYPEDANY_OFF.
+		const mtkTableBeforeButton = (marker) => {
+			const c0 = mtkCfg?.table_before_button;
+			if (!c0 || c0.enabled === false || (typeof process !== "undefined" && process.env && process.env[c0.env ?? "UNTYPEDANY_OFF"])) return null;
+			const btn = new RegExp(c0.button_pattern, "i"), q = new RegExp(mtkCfg.question_pattern, "i");
+			let table = false;
+			for (let k = bodyItems.indexOf(marker) + 1; k > 0 && k < bodyItems.length; k++) {
+				const c = bodyItems[k], p = c.type === "tag" ? c.parse?.primary : null;
+				if (c.type === "table") { if (c.consumedBy !== undefined) return null; table = true; continue; }
+				if (p?.tag === "button" && btn.test(`${c.text ?? ""} ${c.blackAfter ?? ""}`)) return table ? k : null;
+				if (c.type === "black" ? q.test(String(c.text ?? "").replace(/\*/g, "").trim()) : !(c0.tags ?? []).includes(p?.tag)) return null;
+			}
+			return null;
+		};
 		const mtkTop = () => (stack.length ? stack[stack.length - 1] : null);
 		const mtkPending = (marker, isOpener = false) => {
 			if (!mtkCfg) return false;
 			if (marker._mtkQuizEmitted) return true;
 			if (mtk && mtk.marker === marker) return true;      // the same marker reached twice (primary + co-tag test)
-			mtk = { phase: "run", marker, frame: mtkTop(), kept: 0, isOpener, keepUntil: mtkInsideMarkerAt(marker) };
+			mtk = { phase: "run", marker, frame: mtkTop(), kept: 0, isOpener, keepUntil: mtkInsideMarkerAt(marker) ?? mtkTableBeforeButton(marker) };
 			return true;
 		};
 		// does an EXPLICIT closer ([end quiz] / [end activity] / [end MTKQuiz] — any
@@ -4145,10 +4231,14 @@ class ContentConverter {
 							if (lp && lp.tag === "button" && _ulbOn) {
 								const _ulbLbl = (String(lead.blackAfter ?? "").trim() || this.#norm.RenderText(lead.text) || "").replace(/\*/g, "").trim();
 								const _ulbMore = _ulbCfg.also_match && !(typeof process !== "undefined" && process.env && process.env[_ulbCfg.also_env || "LEADBTNMORE_OFF"]) && new RegExp(_ulbCfg.also_match, "i").test(_ulbLbl);
-								if (new RegExp(_ulbCfg.label_match, "i").test(_ulbLbl) || _ulbMore) {
+								// a linked download button among the lead lines (upload_lead_button.linked_download; env TAGNUMTITLE_OFF)
+								const _ulbDl = _ulbCfg.linked_download;
+								const _ulbDown = _ulbDl && _ulbDl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_ulbDl.env || "TAGNUMTITLE_OFF"])
+									&& (lead.block?.links ?? []).length === 1 && new RegExp(_ulbDl.label_match, "i").test(_ulbLbl);
+								if (new RegExp(_ulbCfg.label_match, "i").test(_ulbLbl) || _ulbMore || _ulbDown) {
 									flushLead();
 									// the box's own upload widget builds this same button: the lead line is that request, shown once
-									if (!(bundle.type === "dropDown" && InteractiveBuilder.UploadBoxCandidate(bundle, tpl.interactive_builders?.dropDown)))
+									if (_ulbDown || !(bundle.type === "dropDown" && InteractiveBuilder.UploadBoxCandidate(bundle, tpl.interactive_builders?.dropDown)))
 										emit(...this.#elementCore(lead, [lead], 0, null, run));
 									actProse = true;
 									continue;
@@ -4332,7 +4422,7 @@ class ContentConverter {
 							markContent();
 							run.AddNote("info", "ContentConverter",
 								`Page ${page.lessonLabel}: activity box kept open past its widget's own closer for the activity's next widget (widget_closer_keeps_box).`);
-						} else if (!pirKey && !bundle._tailNumberNew && this.#writerEndHold(bodyItems, i, bundles, it.consumedBy, tpl, renderedHeading)) {
+						} else if (!pirKey && !bundle._tailNumberNew && this.#writerEndHold(bodyItems, i, bundles, it.consumedBy, tpl, renderedHeading, !mtk)) {
 							// The writer typed more of this activity after the widget and closed it with their own [End activity]:
 							// the box stays open, the ordinary loop renders that content inside it, the [End activity] closes it.
 							emit(...this.#uploadBoxAfterText(bundle));
@@ -5381,7 +5471,13 @@ class ContentConverter {
 								run.AddNote("info", "ContentConverter", `Page ${page.lessonLabel}: [${it.text}] — the words inside the red span "${_et.title}" are the activity title (embedded_free_text${_et.mode === "join" ? ", joined with the black tail" : ""}).`);
 							}
 						}
-						emit(...ActivitiesBuilder.activityOpen(it, stack, run, true, this.#phaseBareId(it, it._tilePanelId ?? it._activityIdOverride ?? null, tpl), false, supNote, this.#pageLessonNumber, this.#lessonLetterMap));
+						// a one-cell activity whose own tag names its interactive is an interactive box (tables.widget_activity_table)
+						const _ownWidget = !!it.block?._widgetActivity && (() => {
+							const w = bodyItems.slice(i + 1).find((x) => typeof x.consumedBy === "number" || x.parse?.primary?.directive === "CONTAINER_CLOSE");
+							const wb = typeof w?.consumedBy === "number" ? bundles[w.consumedBy] : null;
+							return !!wb && ActivitiesBuilder.InteractiveTypes(tpl).has(wb.type);
+						})();
+						emit(...ActivitiesBuilder.activityOpen(it, stack, run, true, this.#phaseBareId(it, it._tilePanelId ?? it._activityIdOverride ?? null, tpl), _ownWidget, supNote, this.#pageLessonNumber, this.#lessonLetterMap));
 						if (_openerRedNote) emit(_openerRedNote);
 						// When the note sits immediately next to the opener, the loop index jumps
 						// past it right away; when it was instead found by the lookahead scan
@@ -8814,13 +8910,27 @@ class ContentConverter {
 		const lb = fp && fp.labelled_delimiter;
 		const on = !!lb && lb.enabled !== false && !!lb.pattern
 			&& !(typeof process !== "undefined" && process.env && process.env[lb.env || "PHASELABEL_OFF"]);
-		return on ? lb.pattern : ((fp && fp.delimiter_pattern) || "^phase\\s+\\d+$");
+		const base = on ? lb.pattern : ((fp && fp.delimiter_pattern) || "^phase\\s+\\d+$");
+		// «Phase 4:», the line typed with a colon (phase_text.trailing_colon; env PHASECOLON_OFF)
+		const tc = fp && fp.trailing_colon;
+		const tcOn = !!tc && tc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tc.env || "PHASECOLON_OFF"]);
+		return tcOn ? base.replace(/\$$/, "\\s*:?$") : base;
+	}
+
+	/** Is this black line a phase start typed with a colon («Phase 4:», a tick before it or not) on a one-file Fundamentals page?
+	 *  Data phase_text.trailing_colon; env PHASECOLON_OFF. */
+	static PhaseColonLine(text, run) {
+		const tc = DataService.Data.EmitTemplates?.body_region?.fundamentals_panels?.phase_text?.trailing_colon;
+		if (!tc || tc.enabled === false || (typeof process !== "undefined" && process.env && process.env[tc.env || "PHASECOLON_OFF"])) return false;
+		if (!/(^|\s)fundamentals(\s|$)/.test(run?.resolvedRules?.body_class || "") || run?.resolvedRules?.page_model !== "single-file") return false;
+		return new RegExp(tc.line_pattern, "iu").test(text);
 	}
 
 	/** True when the labelled phase block's red tile form is live (see PhaseLinePattern). */
 	static PhaseRedTileOn(fp) {
-		return ContentConverter.PhaseLinePattern(fp) !== ((fp && fp.delimiter_pattern) || "^phase\\s+\\d+$")
-			&& fp.labelled_delimiter.red_tile_form === true;
+		const lb = fp && fp.labelled_delimiter;
+		return !!lb && lb.enabled !== false && !!lb.pattern && lb.red_tile_form === true
+			&& !(typeof process !== "undefined" && process.env && process.env[lb.env || "PHASELABEL_OFF"]);
 	}
 
 	/**
@@ -15134,7 +15244,37 @@ class ContentConverter {
 		item._ownIdDropped = true;
 	};
 
-	static #writerEndHold(bodyItems, i, bundles, ownerIdx, tpl, renderedHeading) {
+	/**
+	 * THE WRITER'S OWN [END ACTIVITY] IS WHERE THE BOX ENDS. A sub-heading met inside an open activity does not close it
+	 * while the writer's end tag for that activity still stands ahead, with no other activity, page, lesson or section opened before it.
+	 * Data container_auto_close.activity_close_before.writer_end_ahead; env WRITEREND_OFF.
+	 *
+	 * @returns {boolean} true when the item at index `at` stays inside the box
+	 */
+	static #writerEndAhead(bodyItems, at, bundles, anyItem = false) {
+		const cfg = DataService.Data.EmitTemplates.container_auto_close?.activity_close_before?.writer_end_ahead;
+		if (!cfg || cfg.enabled === false || at < 0) return false;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "WRITEREND_OFF"]) return false;
+		const tagOf = (x) => String(x?.parse?.primary?.tag ?? "");
+		const keepRe = new RegExp(cfg.kept_tag_pattern, "i"), stopRe = new RegExp(cfg.stop_tag_pattern, "i");
+		if (!anyItem && (bodyItems[at]?.type !== "tag" || !keepRe.test(tagOf(bodyItems[at])))) return false;
+		for (let j = at + 1; j < bodyItems.length && j <= at + (cfg.max_lookahead ?? 120); j++) {
+			const c = bodyItems[j];
+			if (!c || c._consumed) continue;
+			if (c.type === "phasebreak") return false;
+			const b = c.consumedBy !== undefined && c.consumedBy !== null ? bundles[c.consumedBy] : null;
+			if (b && (b.canonTag === "activity" || b.activityOwner !== undefined || (b.activityId !== null && b.activityId !== undefined))
+				&& bodyItems[at].consumedBy !== c.consumedBy && b !== bundles[bodyItems[at].consumedBy]) return false;
+			if (c.type !== "tag") continue;
+			const p = c.parse?.primary;
+			if (!p) continue;
+			if (p.directive === "CONTAINER_CLOSE" && p.tag === "end activity") return true;
+			if (p.directive === "PAGE_BOUNDARY" || p.directive === "SECTION_MARKER" || (c.parse?.tags ?? []).some((t) => stopRe.test(String(t.tag ?? "")))) return false;
+		}
+		return false;
+	}
+
+	static #writerEndHold(bodyItems, i, bundles, ownerIdx, tpl, renderedHeading, headingsStay = true) {
 		const cfg = tpl.activity_wrapper?.owned_activity_holds_to_writer_end;
 		if (!cfg || cfg.enabled === false) return false;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "ACTENDHOLD_OFF"]) return false;
@@ -15146,6 +15286,12 @@ class ContentConverter {
 		const max = cfg.max_lookahead ?? 120;
 		const strays = [];
 		let depth = 0, content = false;
+		// an alert with no end tag of its own ends at its own lines: the activity goes on when a tag or a widget follows it, and
+		// an alert that closes the activity stays outside, as before (writer_end_ahead.lone_alert; env WRITEREND_OFF)
+		const wea = ccfg.writer_end_ahead;
+		const loneAlertOk = !!wea && wea.enabled !== false && wea.lone_alert === true
+			&& !(typeof process !== "undefined" && process.env && process.env[wea.env ?? "WRITEREND_OFF"]);
+		let tailAlert = null;
 		for (let j = i + 1; j < bodyItems.length && j <= i + max; j++) {
 			const c = bodyItems[j];
 			if (!c || c._consumed) continue;
@@ -15156,7 +15302,7 @@ class ContentConverter {
 				if (b === ownerBundle) continue;
 				if (b.canonTag === "activity" || b.activityOwner !== undefined || (b.activityId !== null && b.activityId !== undefined)) return false;
 				if (cfg.foreign_widgets === false) return false;
-				content = true;
+				content = true; tailAlert = null;
 				continue;
 			}
 			if (c.type !== "tag") { if (String(c.text ?? "").trim()) content = true; continue; }
@@ -15165,6 +15311,10 @@ class ContentConverter {
 			if (p.directive === "CONTAINER_CLOSE") {
 				if (p.tag === "end activity") {
 					if (!content || depth) return false;
+					if (tailAlert) {   // the closing alert ends the box itself, as it did; what stands before it is the activity's
+						if (!tailAlert.before) return false;
+						tailAlert.item._inActivityBox = false;
+					}
 					for (const s of strays) s._dbxStrayCloser = true;
 					return true;
 				}
@@ -15177,13 +15327,14 @@ class ContentConverter {
 			// (owned_activity_holds_to_writer_end.alerts_inside; env ACTENDALERT_OFF)
 			const ai = cfg.alerts_inside;
 			if (ai && ai.enabled !== false && (ai.tags ?? []).includes(p.tag) && p.directive === "CONTAINER_OPEN"
-				&& !(typeof process !== "undefined" && process.env && process.env[ai.env ?? "ACTENDALERT_OFF"])) { depth++; content = true; c._inActivityBox = true; continue; }
-			if ((ccfg.directives ?? []).includes(p.directive) || (ccfg.tags ?? []).includes(p.tag)) return false;
+				&& !(typeof process !== "undefined" && process.env && process.env[ai.env ?? "ACTENDALERT_OFF"])) { if (loneAlertOk && !this.#explicitCloseAhead(bodyItems, j, p.tag)) { if (!tailAlert) tailAlert = { item: c, before: content }; } else depth++; content = true; c._inActivityBox = true; continue; }
+			if (((ccfg.directives ?? []).includes(p.directive) || (ccfg.tags ?? []).includes(p.tag))) return false;
 			const isTitle = (ccfg.title_heading_tags ?? []).includes(p.tag);
 			const hh = isTitle ? null : renderedHeading(p);
-			if (hh !== null && hh <= (cfg.heading_max ?? hMax)) return false;   // a section heading closes the box
+			if (hh !== null && hh <= (cfg.heading_max ?? hMax) && !(headingsStay && this.#writerEndAhead(bodyItems, j, bundles))) return false;   // a section heading closes the box
 			if (p.directive === "CONTAINER_OPEN") depth++;
 			content = true;
+			if (!(wea?.alert_own_tags ?? []).includes(p.tag)) tailAlert = null;
 		}
 		return false;
 	}
@@ -15230,11 +15381,32 @@ class ContentConverter {
 				for (const s of strays) s._dbxStrayCloser = true;
 				return true;
 			}
+			// the writer's journal button closes the activity the same way (journal_button; env WRITEREND_OFF)
+			const jb = cfg.journal_button;
+			if (jb && jb.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[jb.env ?? "WRITEREND_OFF"])
+				&& p.directive === "ELEMENT" && /button/.test(p.tag ?? "")
+				&& new RegExp(jb.pattern, "i").test(`${c.text ?? ""} ${c.blackAfter ?? ""}`)) {
+				if (this.#writerEndAhead(bodyItems, j, bundles, true)) return false;   // the writer's end tag decides (#writerEndHold)
+				let q = j + 1;   // the box ends at the button, or at the buttons typed straight after it
+				while (q < bodyItems.length && bodyItems[q].type === "black" && !String(bodyItems[q].text ?? "").trim()) q++;
+				const nx = bodyItems[q];
+				if (nx && ((nx.consumedBy !== undefined && nx.consumedBy !== null && bundles[nx.consumedBy]?.type === "dropDown")
+					|| (nx.type === "tag" && /button/.test(nx.parse?.primary?.tag ?? "")))) continue;
+				for (const s of strays) s._dbxStrayCloser = true;
+				if (nx) nx._heldBoxCloseBefore = true;
+				return true;
+			}
 			if (p.directive === "CONTAINER_CLOSE") {
 				if (p.tag === "end activity" || /\bactivity\b/i.test(p.tag ?? "")) return false;
 				strays.push(c); continue;                                 // the widget's own end tag
 			}
 			if (p.directive === "PAGE_BOUNDARY" || p.directive === "SECTION_MARKER") return false;
+			// a short alert whose journal button is still to come is the activity's own (side_alert_resume.before_submit)
+			const bsb = ccfg.side_alert_resume?.before_submit;
+			if (jb && jb.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[jb.env ?? "WRITEREND_OFF"])
+				&& bsb && bsb.enabled !== false && (bsb.tags ?? []).includes(p.tag)
+				&& /button/.test(bodyItems.slice(j + 1).find((x) => x.type === "tag")?.parse?.primary?.tag ?? "")   // the button comes straight after it
+				&& this.#shortSideText(bodyItems, j, bsb) && this.#submitAhead(bodyItems, j, bsb)) continue;
 			if ((ccfg.directives ?? []).includes(p.directive) || (ccfg.tags ?? []).includes(p.tag)) return false;
 			const isTitle = (ccfg.title_heading_tags ?? []).includes(p.tag);
 			const hh = isTitle ? null : renderedHeading(p);
@@ -16834,6 +17006,7 @@ class ContentConverter {
 			// a generic media-item reference whose own URL is a video is that video (see #mediaItemVideoUrl)
 			const _miv = this.#mediaItemVideoUrl(it);
 			if (_miv) { it._mediaUrl = _miv; return out.concat(MediaBuilder.media(it, bodyItems, i, "video", run, this.#norm)); }
+			if (this.#imageNoteOverTable(it, bodyItems, i, run)) return out;
 			return out.concat(MediaBuilder.image(it, bodyItems, i, run));
 		}
 
@@ -17569,6 +17742,23 @@ class ContentConverter {
 	}
 
 	/**
+	 * A PICTURE NOTE OVER A TABLE OF PICTURES IS ABOUT THAT TABLE: the note gives no address and no words of its own, and the next
+	 * thing is a table holding two or more pictures, so it prints no nameless stand-in above them.
+	 * Data elements.image_note_over_table; env PLAINRESUME_OFF.
+	 */
+	static #imageNoteOverTable(it, bodyItems, i, run) {
+		const c = DataService.Data.EmitTemplates.elements?.image_note_over_table;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "PLAINRESUME_OFF"])) return false;
+		if (String(it.blackAfter ?? "").trim() || (it.block?.links ?? []).length || /https?:/i.test(String(it.text ?? ""))) return false;
+		const pics = (s) => (String(s).match(new RegExp(c.picture_pattern, "gi")) ?? []).length;
+		if (MediaBuilder.PastedPicture(String(it.text ?? ""), run)) return false;
+		const nx = bodyItems.slice(i + 1).find((b) => b && (b.type !== "black" || String(b.text ?? "").trim()));
+		if (nx?.type !== "table" || !Array.isArray(nx.block?.rows) || pics(JSON.stringify(nx.block.rows)) < (c.min_pictures ?? 2)) return false;
+		run.AddNote("info", "ContentConverter", `The writer's picture note «${String(it.text ?? "").trim()}» is about the table of pictures under it: no stand-in picture printed.`);
+		return true;
+	}
+
+	/**
 	 * A MEDIA-ITEM REFERENCE WHOSE URL IS A VIDEO IS THE VIDEO (KB 01E). The Tag_Lexicon reads the writer's generic
 	 * reference to a Media List row («[Insert media item 9] video https://youtu.be/…») as the image element, whose path
 	 * builds a picture placeholder and never renders the URL. When the element's alias is one of the data's media-item
@@ -17697,9 +17887,23 @@ class ContentConverter {
 		const spare = cfg.spare_requested;
 		const spareOff = typeof process !== "undefined" && process.env && process.env[spare?.env || "ALERTBOLDREQ_OFF"];
 		const keep = spare && spare.enabled !== false && !spareOff ? run._requestedBold : null;
-		if (!keep || !keep.size) return (seg) => seg.map((h) => MenuBuilder.stripTextBold(h));
+		// bold on PART of a line («you may like to explore **MXFUN101 – Number: Place Value** before …») is the writer's emphasis and stays;
+		// a line bold from end to end loses it, as before (strip_bold.keep_partial; env ALERTBOLDPART_OFF)
+		const kp = cfg.keep_partial;
+		const kpOn = !!kp && kp.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[kp.env ?? "ALERTBOLDPART_OFF"]);
+		const partial = (fn) => !kpOn ? fn : (h) => {
+			const held = [];
+			const t = String(h).replace(/<(p|li)\b[^>]*>(?:(?!<\/?(?:p|li|ul|ol)\b)[\s\S])*<\/\1>/gi, (line) => {
+				const rest = line.replace(/<(b|strong)\b[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>|&[a-z#0-9]+;/gi, " ");
+				if (!/<(?:b|strong)\b/i.test(line) || !/[\p{L}\p{N}]/u.test(rest)) return line;
+				held.push(line);
+				return "\u0000KPB" + (held.length - 1) + "\u0000";
+			});
+			return fn(t).replace(/\u0000KPB(\d+)\u0000/g, (_, n) => held[Number(n)]);
+		};
+		if (!keep || !keep.size) return (seg) => seg.map(partial((h) => MenuBuilder.stripTextBold(h)));
 		const PH = (n) => `\u0000RQB${n}\u0000`;
-		return (seg) => seg.map((h) => {
+		return (seg) => seg.map(partial((h) => {
 			const held = [];
 			const s = String(h).replace(/<(b|strong)\b[^>]*>(?:(?!<\/?\1\b)[\s\S])*?<\/\1>/gi, (whole) => {
 				if (!keep.has(ContentConverter.requestedBoldKey(whole))) return whole;
@@ -17707,7 +17911,7 @@ class ContentConverter {
 				return PH(held.length - 1);
 			});
 			return MenuBuilder.stripTextBold(s).replace(/\u0000RQB(\d+)\u0000/g, (_, n) => held[Number(n)]);
-		});
+		}));
 	}
 
 	/**
@@ -18341,6 +18545,16 @@ ${nx.blackAfter ?? ""}`;
 				const isExt = (icCfg.absorb_external_link_inline !== false)
 					&& np?.tag === "external link";
 				if (!isBtn && !isExt) break;
+				// a sentence naming a module after the button tag is the box's own words, its button the module's code
+				// (inline_continuation.module_code_sentence; env ALERTCODEBTN_OFF)
+				const mcs = isBtn && !content.trim() && !lead ? this.#calloutCodeSentence(nx, icCfg) : null;
+				if (mcs) {
+					out.push(...ListsAndRuns.renderBlackText(nx.blackAfter, run, nx.block?.links),
+						...this.#element({ ...nx, blackAfter: mcs }, bodyItems, j, stack, run).filter(Boolean));
+					nx._consumed = true;
+					absorbedInline = true;
+					continue;
+				}
 				if (icCfg.require_url !== false) {
 					const url = ((nx.block?.links || []).map((l) => l?.target)
 							.find((t) => /^https?:\/\//i.test(t || "")))
@@ -18373,6 +18587,16 @@ ${nx.blackAfter ?? ""}`;
 			? ContentConverter.#quoteKbForm(def.kb_p_form, out, flags.length, modifiers, it.parse.primary?.fragment) : null;
 		return _qf ?? out;
 	};
+
+	// the one module code a whole sentence after «[alert] [button]» names («Refer to FUNdamentals SCFUN06 – Collecting … if needed.»),
+	// or null: an address, no code, two codes or a short label keep the button's own reading (env ALERTCODEBTN_OFF)
+	static #calloutCodeSentence(nx, icCfg) {
+		const c = icCfg?.module_code_sentence;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "ALERTCODEBTN_OFF"])) return null;
+		const words = String(nx.blackAfter ?? "").replace(/\*+|__/g, "").replace(/\s+/g, " ").trim();
+		const codes = [...new Set(words.match(new RegExp(c.code_pattern, "g")) ?? [])];
+		return codes.length === 1 && !/https?:/.test(words) && words.split(" ").length >= (c.min_words ?? 4) ? codes[0] : null;
+	}
 
 	/**
 	 * THE WRITER'S QUOTE IN THE KB FORM.
@@ -19089,6 +19313,9 @@ ${nx.blackAfter ?? ""}`;
 			}
 		}
 		const tailRel = new Set([...midRel, ...tailOnly]);
+		// the learner's words on the widget's own tag line, and a lead line the writer's marks split, show before the box too
+		// (interactive_placeholder.lead_body_release.tag_line; env BOXLEADTAG_OFF)
+		this.#leadTagLine(bundle, tpl, released, tailRel);
 		// THE TITLE AND [BODY] LINE TYPED IN THE WIDGET'S OWN TABLE CELL render before the box and leave the cell
 		// (interactive_placeholder.cell_lead_release; env CELLLEADREL_OFF)
 		const cellLead = this.#cellLeadRelease(bundle, tpl, run, opts);
@@ -19256,8 +19483,8 @@ ${nx.blackAfter ?? ""}`;
 		// a released member is a tagged lead (its words after the tag) or an untagged paragraph (its own text)
 		const reoHtml = (list) => list.map((m) => reoTables.html.get(m)).join("\n");
 		const relHtml = (m) => m._leadHeadingLevel
-			? `<h${m._leadHeadingLevel}>${ListsAndRuns.inlineMarkup(String(m.blackAfter ?? "").replace(/\*+/g, "").trim(), m.block?.links ?? [], false)}</h${m._leadHeadingLevel}>`
-			: ListsAndRuns.renderBlackText(String(m.type === "black" ? (m.text ?? "") : (m.blackAfter ?? "")).trim(), run, m.block?.links ?? []).join("\n");
+			? `<h${m._leadHeadingLevel}>${ListsAndRuns.inlineMarkup(String(m._leadText ?? m.blackAfter ?? "").replace(/\*+/g, "").trim(), m.block?.links ?? [], false)}</h${m._leadHeadingLevel}>`
+			: ListsAndRuns.renderBlackText(String(m._leadText ?? (m.type === "black" ? (m.text ?? "") : (m.blackAfter ?? ""))).trim(), run, m.block?.links ?? []).join("\n");
 		const releasedHtml = [cellLead?.html ?? "", reoHtml(reoTables.before), [...released].map(relHtml).join("\n")]
 			.filter(Boolean).join("\n");
 		// an activity-owned box hands the released tail to its caller, which ships it after the activity box closes
@@ -19436,10 +19663,19 @@ ${nx.blackAfter ?? ""}`;
 		if (!cfg || cfg.enabled === false) return none;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "BOXTAILBODY_OFF"]) return none;
 		const types = new Set(cfg.types ?? []);
-		if (![bundle.type, ...(bundle.extraTypes ?? [])].every((t) => types.has(t))) return none;
 		const bodyTags = new Set(cfg.body_tags ?? ["body"]);
 		const all = [...(bundle.openerItems ?? []), ...(bundle.memberItems ?? [])];
 		const mi = (bundle.memberItems ?? []).filter((m) => m && !(m.type === "black" && !String(m.text ?? "").trim()));
+		if (![bundle.type, ...(bundle.extraTypes ?? [])].every((t) => types.has(t))) {
+			// a panel widget whose panels carry no [Body] of their own: the one [Body] at its end is where the page resumes
+			// (tail_body_release.sole_body; env BOXSOLEBODY_OFF)
+			const sb = cfg.sole_body;
+			if (!sb || sb.enabled === false || (typeof process !== "undefined" && process.env && process.env[sb.env ?? "BOXSOLEBODY_OFF"])) return none;
+			const sbTypes = new Set([...types, ...(sb.types ?? [])]);
+			if (![bundle.type, ...(bundle.extraTypes ?? [])].every((t) => sbTypes.has(t))) return none;
+			if (mi.filter((m) => m.type === "tag" && bodyTags.has(m.parse?.primary?.tag ?? "") && (m.parse?.tags ?? []).length === 1
+				&& !lead.has(m)).length !== 1) return none;
+		}
 		const minW = cfg.min_words ?? 4;
 		const words = (s) => String(s ?? "").trim().split(/\s+/).filter(Boolean).length;
 		// a whole paragraph: no list block, no other captured item from it (a red word inside the sentence is its own item), and for
@@ -19525,7 +19761,7 @@ ${nx.blackAfter ?? ""}`;
 		if (!cfg || cfg.enabled === false) return null;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "CELLLEADREL_OFF"]) return null;
 		// only inside an activity box: the published page's heading and paragraph are the box's own lines
-		if (cfg.activity_only !== false && !opts?.tailOut) return null;
+		if (cfg.activity_only !== false && !opts?.tailOut && !(bundle.memberItems ?? []).some((x) => x?.block?._widgetActivityTable)) return null;
 		const m = (bundle.memberItems ?? []).find((x) => x?.type === "table");
 		if (!m || (bundle.memberItems ?? []).indexOf(m) !== 0 && (bundle.memberItems ?? []).slice(0, (bundle.memberItems ?? []).indexOf(m)).some((x) => this.#bundleItemHasText(x))) return null;
 		const rows = m.block?.rows;
@@ -19536,8 +19772,10 @@ ${nx.blackAfter ?? ""}`;
 		const lead = /^\s*\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}\s*(.*)$/u.exec(lines[0] ?? "");
 		if (!lead || this.#norm.Parse(lead[1]).primary?.directive !== "INTERACTIVE") return null;
 		const t = new RegExp(cfg.title_pattern).exec(lead[2].replace(/\*+/g, "").trim());
-		if (!t) return null;
-		const out = [Utils.FillTemplate(cfg.heading_form ?? "<h3>{text}</h3>", { text: Utils.EscapeHtml(t[1].trim()) })];
+		// (the one-cell activity's title already stands on its box, so only the instruction line is given back: tables.widget_activity_table)
+		const titled = !!m.block?._widgetActivityTable && !lead[2].trim();
+		if (!t && !titled) return null;
+		const out = titled ? [] : [Utils.FillTemplate(cfg.heading_form ?? "<h3>{text}</h3>", { text: Utils.EscapeHtml(t[1].trim()) })];
 		let k = 1;
 		const bodyRe = new RegExp(cfg.body_pattern, "i");
 		const plain = (s) => s.replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "");
@@ -19546,11 +19784,92 @@ ${nx.blackAfter ?? ""}`;
 			if (b) out.push(...ListsAndRuns.renderBlackText(b, run, m.block?.links ?? []));
 			k++;
 		}
+		if (!out.length) return null;
 		const rest = lines.slice(k).join(" / ");
 		const cell = typeof c0 === "string" ? rest : { ...c0, text: rest };
 		const block = { ...m.block, rows: [[cell, ...rows[0].slice(1)], ...rows.slice(1)] };
 		return { member: m, block, html: out.join("\n") };
 	};
+
+	/**
+	 * THE LEARNER'S WORDS BEFORE AN UN-BUILT WIDGET'S DATA, IN TWO MORE FORMS. (1) Typed on the widget's own tag line («[Drag and drop]
+	 * Match the genre to the purpose»): a short title becomes a heading, a sentence a paragraph. (2) A lead [Body] line the writer's
+	 * own marks split into several captured items (a bold word, a red note at its end) or numbered: its pieces are put back together.
+	 * Both are added to the lines shown before the box, in the writer's order; the hand-off page keeps the whole capture.
+	 * Data interactive_placeholder.lead_body_release.tag_line; env BOXLEADTAG_OFF.
+	 */
+	static #leadTagLine(bundle, tpl, released, tail) {
+		const parent = tpl?.lead_body_release, cfg = parent?.tag_line;
+		if (!cfg || cfg.enabled === false) return;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "BOXLEADTAG_OFF"]) return;
+		const types = new Set(cfg.types ?? parent.types ?? []);
+		if (![bundle.type, ...(bundle.extraTypes ?? [])].every((t) => types.has(t))) return;
+		const all = [...(bundle.openerItems ?? []), ...(bundle.memberItems ?? [])].filter(Boolean);
+		const bodyTags = new Set(parent.body_tags ?? ["body"]), marks = new Set(cfg.mark_tags ?? []);
+		const words = (t) => t.split(/\s+/).filter(Boolean).length;
+		const deny = new RegExp(cfg.deny_pattern, "i"), idRe = new RegExp(cfg.id_lead_pattern, "i"), endRe = new RegExp(cfg.sentence_end_pattern);
+		const tidy = (t) => t.replace(/\*\*\s*\*\*/g, " ").replace(/\s+/g, " ").replace(/\s+([.,;:?!])/g, "$1").trim();
+		const dataRe = new RegExp(cfg.data_start_pattern, "i"), devRe = new RegExp(cfg.developer_pattern, "i");
+		let nBlack = 0;
+		const bare = (t) => /^\s*(?:\d{1,2}[.)])?\s*$/.test(String(t ?? ""));
+		const add = [];
+		for (let i = 0; i < all.length; i++) {
+			const m = all[i];
+			if (released.has(m)) continue;
+			if (tail.has(m)) break;   // it already shows after the box
+			if (m.type === "black" && bare(m.text)) continue;   // a blank line, or the number of a numbered line whose words are a tag's
+			// the untagged instruction that opens a drop-down quiz, with its bullets when the first question is marked after them
+			// (tag_line.untagged_types)
+			if (m.type === "black" && (cfg.untagged_types ?? []).includes(bundle.type)) {
+				const t = String(m.text ?? "").trim();
+				if (nBlack >= (cfg.untagged_max ?? 3) || m.block?.list || (m.block?.marks ?? []).length || words(t) < (cfg.min_words ?? 4)
+					|| !/[.:]$/.test(t) || deny.test(t) || dataRe.test(t) || /^[•\-–*]|\n/.test(t) || /\u{1f534}/u.test(String(m.block?.text ?? ""))) break;
+				nBlack++;
+				let text = t, k = i + 1;
+				while (k < all.length && all[k].type === "black" && /^\s*[•▪◦]\s/.test(String(all[k].text ?? "")) && !(all[k].block?.marks ?? []).length) text += "\n" + String(all[k++].text).trim();
+				const marked = all.slice(k, k + 2).some((x) => x.type === "black" && dataRe.test(String(x.text ?? "").trim()));
+				if (k > i + 1 && marked) { m._leadText = text; add.push(m); i = k - 1; }
+				else { m._leadText = t; add.push(m); }
+				continue;
+			}
+			if (m.type !== "tag") break;
+			const p = m.parse?.primary ?? null;
+			if (p && (cfg.step_over_tags ?? []).includes(p.tag)) continue;   // the widget's own picture
+			const isWidget = p?.directive === "INTERACTIVE", isBody = !!p && bodyTags.has(p.tag);
+			const own = String(m.blackAfter ?? "").trim();
+			if (!own) { if (!p || isWidget || isBody) continue; break; }   // a bare tag or a red note is stepped over
+			if (!isWidget && !isBody) break;
+			if (/\n/.test(own) || (isWidget && /^[*_]*\p{Ll}/u.test(own))) break;   // a run of lines, or words that go on from the bracket, are the widget's
+			// the pieces of the same paragraph
+			const sib = [];
+			let k = i + 1;
+			while (k < all.length && m.block && all[k].block === m.block) sib.push(all[k++]);
+			if (!sib.every((x) => x.type === "tag" && (!x.parse?.primary ? !String(x.blackAfter ?? "").trim() || isBody
+				: marks.has(x.parse.primary.tag) || (x.parse.primary.directive === "SUBTAG" && !String(x.blackAfter ?? "").trim())))) break;
+			if (m.block && all.slice(0, i).some((x) => x.block === m.block && !bare(x.type === "black" ? x.text : x.blackAfter))) break;
+			let text = tidy([own, ...sib.map((x) => String(x.blackAfter ?? ""))].join(" "));
+			// several of the bundle's own tags carrying words are its parts, each with its data
+			if (isWidget && all.some((x) => x !== m && x.type === "tag" && x.parse?.primary?.directive === "INTERACTIVE" && String(x.blackAfter ?? "").trim())) break;
+			if (isWidget) text = text.replace(idRe, "").replace(/^\*([^*].*[^*])\*$/, "$1").trim();
+			const plain = text.replace(/[*_]+/g, "").trim();
+			if (!plain || deny.test(plain) || devRe.test(plain) || (m.block?.marks ?? []).length) break;
+			if (isWidget && (m.block?.list || (m.block?.links ?? []).length)) break;   // a numbered item, or a link to the widget's source, is data
+			if (isWidget && words(plain) <= (/\?$/.test(plain) ? (cfg.question_max_words ?? 12) : (cfg.title_max_words ?? 9)) && !endRe.test(plain)) {
+				if (words(plain) < (cfg.title_min_words ?? 2)) break;
+				m._leadHeadingLevel = (bundle.activityOwner || bundle.activityId != null) ? (cfg.boxed_level ?? 3) : (cfg.heading_level ?? 3);
+				text = plain;
+			} else if (words(plain) < (cfg.min_words ?? 4)) break;
+			m._leadText = text;
+			add.push(m);
+			i = k - 1;
+		}
+		if (!add.length) return;
+		const order = [...released, ...add].sort((a, b) => all.indexOf(a) - all.indexOf(b));
+		const keep = released.keepInBox;
+		released.clear();
+		for (const x of order) released.add(x);
+		if (keep) released.keepInBox = keep;
+	}
 
 	static #leadBodyRelease(bundle, tpl) {
 		const out = new Set();

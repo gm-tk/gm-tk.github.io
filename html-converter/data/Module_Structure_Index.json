@@ -189,6 +189,28 @@
      "WJLP01"
     ],
     "note": "provisional module_meta rows written at the staging of a new module batch so the new gold modules appear in the Reference-module picker at once; the per-module ladders and every sibling registry are rebuilt by the next registry rebuild, which supersedes these rows and removes this list."
+   },
+   {
+    "codes": [
+     "ARTP406",
+     "ENWJ112",
+     "HPCH401",
+     "MXDI109",
+     "MXDI218",
+     "PHO2021",
+     "PWY1005",
+     "PWY1013",
+     "PWYWHA2",
+     "SCBI401",
+     "SCFUN05",
+     "SCFUN06",
+     "SCFUN07",
+     "SSPE107",
+     "WJFUN121",
+     "WJFUN207",
+     "WJFUN303"
+    ],
+    "note": "provisional module_meta rows written at the staging of a new module batch so the new gold modules appear in the Reference-module picker at once; the per-module ladders and every sibling registry are rebuilt by the next registry rebuild, which supersedes these rows and removes this list."
    }
   ]
  },
@@ -4984,6 +5006,142 @@
    "phase": "WJLP0",
    "series": "WJLP01",
    "dev_order": 1
+  },
+  "ARTP406": {
+   "subject": null,
+   "template_type": "Fundamentals",
+   "prefix": "ARTP",
+   "phase": "ARTP4",
+   "series": "ARTP40",
+   "dev_order": 406
+  },
+  "ENWJ112": {
+   "subject": "1-10 English",
+   "template_type": "Standard",
+   "prefix": "ENWJ",
+   "phase": "ENWJ1",
+   "series": "ENWJ11",
+   "dev_order": 112
+  },
+  "HPCH401": {
+   "subject": null,
+   "template_type": "Standard",
+   "prefix": "HPCH",
+   "phase": "HPCH4",
+   "series": "HPCH40",
+   "dev_order": 401
+  },
+  "MXDI109": {
+   "subject": "1-10 Mathematics",
+   "template_type": "Standard",
+   "prefix": "MXDI",
+   "phase": "MXDI1",
+   "series": "MXDI10",
+   "dev_order": 109
+  },
+  "MXDI218": {
+   "subject": "1-10 Mathematics",
+   "template_type": "Standard",
+   "prefix": "MXDI",
+   "phase": "MXDI2",
+   "series": "MXDI21",
+   "dev_order": 218
+  },
+  "PHO2021": {
+   "subject": "NCEA3",
+   "template_type": "Standard",
+   "prefix": "PHO",
+   "phase": "PHO2",
+   "series": "PHO20",
+   "dev_order": 2021
+  },
+  "PWY1005": {
+   "subject": "NCEA1",
+   "template_type": "Standard",
+   "prefix": "PWY",
+   "phase": "PWY1",
+   "series": "PWY10",
+   "dev_order": 1005
+  },
+  "PWY1013": {
+   "subject": "NCEA1",
+   "template_type": "Standard",
+   "prefix": "PWY",
+   "phase": "PWY1",
+   "series": "PWY10",
+   "dev_order": 1013
+  },
+  "PWYWHA2": {
+   "subject": "NCEA1",
+   "template_type": "Standard",
+   "prefix": "PWYWHA",
+   "phase": "PWYWHA2",
+   "series": "PWYWHA2",
+   "dev_order": 2
+  },
+  "SCBI401": {
+   "subject": "1-10 Science",
+   "template_type": "Standard",
+   "prefix": "SCBI",
+   "phase": "SCBI4",
+   "series": "SCBI40",
+   "dev_order": 401
+  },
+  "SCFUN05": {
+   "subject": "1-10 Science",
+   "template_type": "Fundamentals",
+   "prefix": "SCFUN",
+   "phase": "SCFUN0",
+   "series": "SCFUN05",
+   "dev_order": 5
+  },
+  "SCFUN06": {
+   "subject": "1-10 Science",
+   "template_type": "Fundamentals",
+   "prefix": "SCFUN",
+   "phase": "SCFUN0",
+   "series": "SCFUN06",
+   "dev_order": 6
+  },
+  "SCFUN07": {
+   "subject": "1-10 Science",
+   "template_type": "Fundamentals",
+   "prefix": "SCFUN",
+   "phase": "SCFUN0",
+   "series": "SCFUN07",
+   "dev_order": 7
+  },
+  "SSPE107": {
+   "subject": null,
+   "template_type": "Standard",
+   "prefix": "SSPE",
+   "phase": "SSPE1",
+   "series": "SSPE10",
+   "dev_order": 107
+  },
+  "WJFUN121": {
+   "subject": "1-10 Writing (MiW)",
+   "template_type": "Fundamentals",
+   "prefix": "WJFUN",
+   "phase": "WJFUN1",
+   "series": "WJFUN12",
+   "dev_order": 121
+  },
+  "WJFUN207": {
+   "subject": "1-10 Writing (MiW)",
+   "template_type": "Fundamentals",
+   "prefix": "WJFUN",
+   "phase": "WJFUN2",
+   "series": "WJFUN20",
+   "dev_order": 207
+  },
+  "WJFUN303": {
+   "subject": "1-10 Writing (MiW)",
+   "template_type": "Fundamentals",
+   "prefix": "WJFUN",
+   "phase": "WJFUN3",
+   "series": "WJFUN30",
+   "dev_order": 303
   }
  },
  "modules": {

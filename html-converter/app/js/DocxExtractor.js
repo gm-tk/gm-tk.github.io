@@ -1481,6 +1481,8 @@ class DocxExtractor {
 
 		// A tag the writer typed in BLACK at the head of a paragraph is re-marked red (see PromoteBlackLeadTags).
 		result = this.PromoteBlackLeadTags(result, normaliser, run);
+		this.#journalActivityLine(result, run);
+		this.#personaLines(result, run);
 		result = this.#alertLinkBrackets(result, run);
 		// a button the writer asked for in black words, with its address (see ReadBlackButtonRequests).
 		result = this.ReadBlackButtonRequests(result, run);
@@ -1754,6 +1756,80 @@ class DocxExtractor {
 		return blocks;
 	};
 
+	// A PATHWAYS PERSONA TYPED AS LOOSE LINES. «[Pathways persona: Māia] address», «[Audio item 2] request», «[Transcript] words …»,
+	// «[End transcript]», each on its own line, is the persona the same lines in one table cell are: they become that cell, which the
+	// persona reader takes. Any other line in the run leaves it as it was (data tables.persona_lines; env PERSONALINES_OFF)
+	static #personaLines(blocks, run = null) {
+		const rules = DataService?.Data?.InputDocRules, c = rules?.tables?.persona_lines;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "PERSONALINES_OFF"])) return;
+		const tm = rules.table_markers ?? {}, brk = tm.in_cell_line_break ?? " / ";
+		const pc = DataService.Data.EmitTemplates?.interactive_builders?.pathwaysPersona ?? {};
+		const names = { ...Object.fromEntries(Object.keys(pc.personas ?? {}).map((k) => [k, k])), ...(pc.name_aliases ?? {}) };
+		const O = "\u{1f534}[RED TEXT] ", X = " [/RED TEXT]\u{1f534}", red = (t) => O + t + X;
+		const hover = new RegExp(c.hover_pattern, "giu");
+		// a line as { tag, words }: its leading red spans (a tag may reach us in two pieces) and the words after them
+		const read = (b) => {
+			if (b?.kind !== "para") return null;
+			// a hover typed over a word of the talk («kuia [hover trigger: grandmother]») is marked as the inline renderer reads it
+			const text = String(b.text ?? "").replace(hover, (_, w, d) => `\uE005${w}\uE006\uE000${d.trim().replace(/^\p{Ll}/u, (x) => x.toUpperCase())}\uE001`);
+			const m = /^\s*((?:\u{1f534}\[RED TEXT\][^\u{1f534}]*\[\/RED TEXT\]\u{1f534}\s*)*)([\s\S]*)$/u.exec(text);
+			return { tag: m[1].replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").replace(/\s+/g, " ").trim(), words: m[2].trim() };
+		};
+		const [pRe, aRe, tRe, eRe] = [c.persona_pattern, c.audio_pattern, c.transcript_pattern, c.end_pattern].map((p) => new RegExp(p, "iu"));
+		let n = 0;
+		for (let i = 0; i < blocks.length; i++) {
+			const p = read(blocks[i]), pm = p && pRe.exec(p.tag);
+			const name = pm && names[pm[1].replace(/\s+/g, "").normalize("NFC")];
+			if (!name || !new RegExp(c.address_pattern, "i").test(p.words)) continue;
+			const lines = [];
+			let j = i + 1, item = null, talk = false, done = false, after = null;
+			for (; j < blocks.length && j - i <= (c.max_lines ?? 40); j++) {
+				const l = read(blocks[j]);
+				if (!l) break;
+				if (!l.tag && !l.words) continue;
+				if (!item) {
+					const am = aRe.exec(l.tag);
+					if (!am) break;
+					item = am[1]; lines.push(red(`[Pathways persona: ${name}]`), red(`[Audio item ${item}]`) + l.words);
+				} else if (!talk) {
+					if (!tRe.test(l.tag)) break;
+					talk = true; lines.push(red("[Transcript]") + l.words);
+				} else if (eRe.test(l.tag)) {
+					// the next line's tag and words may share the closing tag's paragraph («[End transcript] / [Body] Flip the cards …»): they stay
+					const rest = l.tag.replace(eRe, "").trim();
+					done = !l.words || !!rest;
+					if (rest) after = { ...blocks[j], text: red(rest) + " " + l.words };
+					break;
+				} else if (l.tag || /\u{1f534}/u.test(l.words)) break;
+				else lines.push(l.words);
+			}
+			if (!done) continue;
+			const b = blocks[i], rows = [[lines.join(brk)]];
+			const links = blocks.slice(i, j + 1).flatMap((x) => x.links ?? []);
+			const t = { kind: "table", rows, links, rowLinks: [links], wtPage: b.wtPage, text: [tm.open, `${tm.row_prefix}${rows[0][0]}`, tm.close].join("\n") };
+			if (!InteractiveBuilder.PathwaysPersonas(t)) continue;
+			blocks.splice(i, j - i + 1, t, ...(after ? [after] : []));
+			n++;
+		}
+		if (n) run?.AddNote("info", "DocxExtractor", `${n} Pathways persona(s) typed as loose lines read as their one-cell form (tables.persona_lines).`);
+	}
+
+	// a journal tag, the activity's number and its title on a loose line are the numbered activity box's opener
+	// (data tables.journal_activity_line; env JOURNALLINEACT_OFF)
+	static #journalActivityLine(blocks, run = null) {
+		const c = DataService?.Data?.InputDocRules?.tables?.journal_activity_line;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "JOURNALLINEACT_OFF"])) return;
+		const re = new RegExp(c.opener_pattern, "siu"), need = new RegExp(c.needs_pattern, "i");
+		let n = 0;
+		for (const b of blocks) {
+			const m = b?.kind === "para" && b.text && need.test(b.text) ? b.text.match(re) : null;
+			if (!m || !need.test(m[1])) continue;
+			b.text = "\u{1f534}[RED TEXT] [Activity " + m[2] + "] [/RED TEXT]\u{1f534}" + m[3].trim();
+			n++;
+		}
+		if (n) run?.AddNote("info", "DocxExtractor", `${n} journal activity line(s) with the activity's number read as its box opener (tables.journal_activity_line).`);
+	};
+
 	static PromoteBlackLeadTags(blocks, normaliser, run = null) {
 		const cfg = DataService?.Data?.InputDocRules?.red_runs?.black_lead_tag;
 		if (!normaliser || !cfg || cfg.enabled === false) return blocks;
@@ -1773,12 +1849,39 @@ class DocxExtractor {
 		const stAllow = stOn ? new Set((st.tags ?? []).map((t) => String(t).toLowerCase())) : null;
 		const stRe = stOn ? new RegExp(st.head_pattern ?? "^(\\s*)((?:\\*\\*|__){1,2})?\\[([^\\[\\]\\u{1f534}]{1,200})\\]", "u") : null;
 		const tagOf = (inner) => { try { return normaliser.Parse("[" + inner + "]")?.primary?.tag ?? null; } catch { return null; } };
+		// a numbered activity tag typed in black is the writer's activity tag (data activity_tags; env BLACKACTTAG_OFF)
+		const at = cfg.activity_tags;
+		const atOn = !!at && at.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[at.env ?? "BLACKACTTAG_OFF"]);
+		const atRe = atOn ? new RegExp(at.pattern, "i") : null;
+		const atMore = atOn ? new RegExp(at.more_brackets, "u") : null;
+		const tagsOf = (inner) => { try { return (normaliser.Parse("[" + inner + "]")?.tags ?? []).map((x) => String(x.tag ?? "").toLowerCase()); } catch { return []; } };
+		const red = (w) => "\u{1f534}[RED TEXT] [" + w + "] [/RED TEXT]\u{1f534}";
 		let n = 0, nS = 0;
 		const boxes = [];
 		for (const b of blocks) {
 			if (!b || b.kind !== "para" || !b.text || /^\s*\u{1f534}/u.test(b.text)) continue;
 			let m = b.text.match(re);
 			const tag = m ? tagOf(m[3]) : null;
+			if (atOn && m && atRe.test(m[3]) && tagsOf(m[3]).includes(at.tag)) {
+				let tags = red(m[3]), rest = b.text.slice(m[0].length);
+				for (let x; (x = rest.match(atMore)); rest = rest.slice(x[0].length)) if (!new RegExp(at.silent_brackets, "i").test(x[2])) tags += (x[1] || " ") + red(x[2]);
+				b.text = m[1] + tags + (m[2] ?? "") + rest;
+				// the same title typed again as the next line's heading is printed once (activity_tags.repeat_heading)
+				const bare = (s) => String(s ?? "").replace(/[*_]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+				const nx = blocks.slice(blocks.indexOf(b) + 1).find((x) => x && (x.kind !== "para" || String(x.text ?? "").trim()));
+				const rh = nx?.kind === "para" && bare(rest) ? String(nx.text).match(new RegExp(at.repeat_heading, "iu")) : null;
+				if (rh && bare(rh[1]) === bare(rest)) nx.text = "";
+				n++;
+				continue;
+			}
+			// an accordion tag typed in black («[Accordion 1] Sleep and teenage wellbeing») is the writer's tag (accordion_tags; env BUBNEXTTAG_OFF)
+			const ac = cfg.accordion_tags;
+			if (ac && ac.enabled !== false && m && new RegExp(ac.pattern, "i").test(m[3])
+				&& !(typeof process !== "undefined" && process.env && process.env[ac.env ?? "BUBNEXTTAG_OFF"])) {
+				b.text = m[1] + red(m[3]) + (m[2] ?? "") + b.text.slice(m[0].length);
+				n++;
+				continue;
+			}
 			if (!tag || !allow.has(String(tag).toLowerCase())) {
 				const m2 = stRe ? b.text.match(stRe) : null;
 				const t2 = m2 ? tagOf(m2[3]) : null;
@@ -2169,6 +2272,83 @@ class DocxExtractor {
 	}
 
 	/**
+	 * THE ACTIVITY TYPED AS A ONE-CELL TABLE THAT OPENS WITH ITS INTERACTIVE'S TAG («[Typing self-check] 3B: Careful proofreading /
+	 * [Body] … / …»): the first line becomes the numbered box's opener, the table keeps the interactive's tag and content, and the
+	 * box closes where the table ends. Data tables.widget_activity_table; env WIDGETACTTABLE_OFF.
+	 * @returns {Object[]|null} the replacement blocks, or null
+	 */
+	static #widgetActivityTable(b, segs, run, brk, tm, prims) {
+		const c = DataService?.Data?.InputDocRules?.tables?.widget_activity_table;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "WIDGETACTTABLE_OFF"])) return null;
+		const m = new RegExp(c.opener_pattern, "isu").exec(String(segs[0]));
+		if (!m) return null;
+		const tagWords = m[1].replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").replace(/\s+/g, " ").trim();
+		if (!/^\[/.test(tagWords) || new RegExp(c.skip_pattern, "i").test(tagWords)) return null;
+		const O = "\u{1f534}[RED TEXT] ", X = " [/RED TEXT]\u{1f534}";
+		const linksFor = (s) => (b.rowLinks?.[0] ?? []).filter((l) => l && l.text && String(s).includes(String(l.text)));
+		const para = (text) => ({ kind: "para", text: String(text).trim(), links: linksFor(text), wtPage: b.wtPage, list: "", listLevel: 0 });
+		const co = new RegExp(c.co_tag_pattern, "i").test(tagWords);
+		const lift = new RegExp(c.lift_pattern, "isu"), end = new RegExp(c.end_pattern, "isu");
+		// A DRAG AND DROP OVER AN INNER TABLE OF COLUMNS: the last line is the inner table's own first cell, every line before it the
+		// activity's text; they stand above the tag, and the table keeps its first row (widget_activity_table.columns_below; env DNDCELLWORDS_OFF)
+		const cb = c.columns_below;
+		const cbOn = !!cb && cb.enabled !== false && !co && b.rows[0].length === (cb.columns ?? 2) && segs.length > 2 && new RegExp(cb.tags, "i").test(tagWords)
+			&& !segs.slice(1, -1).some((x) => /\u{1f534}/u.test(String(x).replace(new RegExp(cb.plain_tags, "giu"), "")))
+			&& !(typeof process !== "undefined" && process.env && process.env[cb.env ?? "DNDCELLWORDS_OFF"]);
+		let k = 1;
+		if (cbOn) k = segs.length - 1;
+		else if (!new RegExp(c.no_lift_tags, "i").test(tagWords)) while (k < segs.length && lift.test(segs[k])) k++;
+		const out = [para(`${O}[Activity ${m[2]}]${co ? " " + tagWords : ""}${X}${m[3].trim()}`), ...segs.slice(1, k).map(para)];
+		out[0]._widgetActivity = true;
+		if (b.comments) out[0].comments = b.comments;
+		const keep = segs.map((s, i) => i).slice(k).filter((i) => !end.test(segs[i]));
+		// beside a table of several columns the tag stands on its own line, as the same activity typed loose has it
+		const ownLine = cbOn || (!co && b.rows[0].length > 1 && new RegExp(c.own_line_tags, "i").test(tagWords));
+		// a second wholly bold row names the sort's columns: the rows above it are the learner's reading table, shown before the widget
+		let tagNow = tagWords, rowsNow = b.rows;
+		if (cbOn && cb.second_heads !== false) {
+			const bold = (r) => r.every((x) => /^\s*\*\*[^*]+\*\*\s*$/.test(String(x)));
+			const own = [segs.at(-1), ...b.rows[0].slice(1)], at = bold(own) ? b.rows.findIndex((r, i) => i > 1 && bold(r)) : -1;
+			if (at > 1 && b.rows.length - at > 2 && new RegExp(cb.sort_cue, "i").test(segs.slice(1, -1).join(" "))) {
+				const top = [own, ...b.rows.slice(1, at).map((x) => x.slice())], cut = (n, x, y) => (Array.isArray(b[n]) ? { [n]: b[n].slice(x, y) } : {});
+				out.push({ kind: b.kind, _readingTable: true, rows: top, links: b.links, wtPage: b.wtPage, ...cut("rowLinks", 0, at),
+					text: [tm.open, ...top.map((x) => `${tm.row_prefix}${x.join(tm.column_separator)}`), tm.close].join("\n") });
+				rowsNow = b.rows.slice(at);
+				tagNow = tagWords.replace(new RegExp(cb.tags, "i"), (t) => t + " " + cb.sort_word);
+			}
+		}
+		if (ownLine) out.push(para(`${O}${tagNow}${X}`));
+		if (rowsNow !== b.rows) {
+			const at = b.rows.length - rowsNow.length, nb = { kind: b.kind, rows: rowsNow.map((x) => x.slice()), links: b.links, wtPage: b.wtPage };
+			for (const n of ["rowLinks", "cellParas", "cellNumbered", "cellMarks"]) if (Array.isArray(b[n])) nb[n] = b[n].slice(at);
+			nb.text = [tm.open, ...nb.rows.map((x) => `${tm.row_prefix}${x.join(tm.column_separator)}`), tm.close].join("\n");
+			out.push(nb, para(`${O}[End activity]${X}`));
+			run?.AddNote("info", "DocxExtractor", `a one-cell activity table opening «${tagWords} ${m[2]}» read as activity box ${m[2]}: the rows over its second bold row are a reading table, the rest its sort (widget_activity_table.columns_below).`);
+			return out;
+		}
+		const tagLine = co || ownLine ? [] : [`${O}${tagWords}${X}`];
+		const rest = [...tagLine, ...keep.map((i) => segs[i])];
+		if (rest.some((s) => String(s).trim()) || b.rows.length > 1 || b.rows[0].length > 1) {
+			const nb = { ...b, rows: b.rows.map((x) => x.slice()) };
+			nb.rows[0][0] = rest.join(brk);
+			delete nb.comments;
+			// a table that opens with a known interactive's own tag is that interactive, not the box's unnamed data table
+			if (!co && !ownLine && prims(`${O}${tagWords}${X}`).some((x) => x.p?.directive === "INTERACTIVE")) nb._widgetActivityTable = true;
+			nb.text = [tm.open, ...nb.rows.map((x) => `${tm.row_prefix}${x.join(tm.column_separator)}`), tm.close].join("\n");
+			const side = (name, fn) => { if (!Array.isArray(b[name]?.[0])) return; nb[name] = b[name].map((x) => (Array.isArray(x) ? x.slice() : x)); nb[name][0][0] = fn(b[name][0][0]); };
+			side("cellParas", (x) => (Array.isArray(x) && x.length === segs.length ? [...tagLine, ...keep.map((i) => x[i])] : null));
+			const restText = rest.join(brk), prefix = segs.slice(0, k).join(brk) + brk;
+			side("cellNumbered", (x) => (Array.isArray(x) && x.some((s) => restText.includes(s)) ? x.filter((s) => restText.includes(s)) : null));
+			side("cellMarks", (x) => (Array.isArray(x) ? x.filter((mk) => !mk || typeof mk.nth !== "number" || Utils.CountOccurrences(restText, mk.text) > 0)
+				.map((mk) => (mk && typeof mk.nth === "number" ? { ...mk, nth: Math.max(0, mk.nth - Utils.CountOccurrences(prefix, mk.text)) } : mk)) : x));
+			out.push(nb);
+		}
+		out.push(para(`${O}[End activity]${X}`));
+		run?.AddNote("info", "DocxExtractor", `a one-cell activity table opening «${tagWords} ${m[2]}» read as activity box ${m[2]} holding its interactive (tables.widget_activity_table).`);
+		return out;
+	}
+
+	/**
 	 * AN ACTIVITY TYPED INSIDE A LAYOUT CELL, with a picture or tip in the cell beside it («[Activity 4C] / heading / body /
 	 * button / [end activity] ║ [image] …»), is the writer's activity box: its cell's lines become ordinary lines (closed by
 	 * the writer's own end tag, or one added), and the other cells' lines follow it. Only a one-row table holding no
@@ -2257,6 +2437,15 @@ class DocxExtractor {
 			const segs = cell.split(brk);
 			const jt = this.#journalActivityTable(b, segs, run, tm);
 			if (jt) { out.push(...jt); continue; }
+			const wt = this.#widgetActivityTable(b, segs, run, brk, tm, prims);
+			if (wt) {
+				// the cell's lines after its inner table belong to the same box: they stand before its close
+				const closer = wt.pop();
+				out.push(...wt);
+				while (blocks[bi + 1]?._tableRest) out.push(blocks[++bi]);
+				out.push(closer);
+				continue;
+			}
 			const ct = this.#cellActivityTable(b, segs, run, brk, prims, headAt(bi));
 			if (ct) { out.push(...ct); continue; }
 			const ht = this.#hoverLayoutTable(b, brk, prims, run);
@@ -3393,7 +3582,10 @@ class DocxExtractor {
 		let pos = 0;
 		let ntPending = null;   // a table that holds a table: its rows after the last such row, read when reached
 		const _pstate = { seen: false };   // the module's content start seen — no picture block before it (the template's front-matter pictures)
+		let restFrom = Infinity, restUntil = -1, prevAt = -1, prevLen = 0;   // the lines of a table cell read after its inner table (marked _tableRest)
 		while (pos < body.length) {
+			if (prevAt >= restFrom && prevAt < restUntil) for (let k = prevLen; k < blocks.length; k++) blocks[k]._tableRest = true;
+			prevLen = blocks.length;
 			const nextP = body.indexOf("<w:p ", pos);
 			const nextP2 = body.indexOf("<w:p>", pos);
 			const nextTbl = body.indexOf("<w:tbl>", pos);
@@ -3404,6 +3596,7 @@ class DocxExtractor {
 				[nextTbl < 0 ? Infinity : nextTbl, "tbl"],
 			].sort((a, b) => a[0] - b[0]);
 			const [at, kind] = candidates[0];
+			prevAt = at;
 			// the outer table's rows after its last row that holds a table, reached: read them as its continuation
 			if (ntPending && at >= ntPending.stopAt) {
 				const cont = this.#parseTable(ntPending.xml, rels, page, rules, numFormats);
@@ -3447,6 +3640,7 @@ class DocxExtractor {
 					try { readTo = this.#findClose(body, at, "w:tbl"); } finally { this.#ntOff = false; }
 					if (ntail.at >= 0 && !ntPending) ntPending = { stopAt: at + ntail.at, xml: ntail.xml, end };
 				}
+				if (at >= restUntil) { const te = this.#tableTrueEnd(body, at); if (te > readTo) { restFrom = readTo; restUntil = te; } }
 				const readXml = body.slice(at, readTo);
 				const tblBlock = this.#parseTable(readXml, rels, page, rules, numFormats);
 				// THE PICTURE'S CAPTION REQUEST IN A TABLE CELL GOES. GEFUN01's «du / ihr / Sie» table types under each cell's pasted picture
@@ -3903,6 +4097,15 @@ class DocxExtractor {
 		return { block, end: cur };
 	}
 
+	/** A table's own close, its inner tables' closes counted (the plain reading stops at an inner table's close). */
+	static #tableTrueEnd(body, at) {
+		const re = /<(\/?)w:tbl>/g;
+		re.lastIndex = at;
+		let depth = 0;
+		for (let m; (m = re.exec(body));) { depth += m[1] ? -1 : 1; if (!depth) return re.lastIndex; }
+		return -1;
+	}
+
 	/** Is the nested-table reading on? (Input_Doc_Rules.nested_tables; env NESTEDTBL_OFF) */
 	static #ntOff = false;
 	static #ntSplit = false;
@@ -4298,6 +4501,23 @@ class DocxExtractor {
 					}
 				}
 			}
+			// A PICTURE TAG TYPED ROUND ITS ADDRESS: red «[Image RHS: iStock:» + the black address + red «]» (PWY1005 ×64, HIS1002): the
+			// close goes back to the tag's own red run, so the address follows a whole tag as everywhere else. Data
+			// red_runs.bracket_donation.round_address {tag_pattern, address_pattern}; env PICSLOT_OFF.
+			const _ra = _bd.round_address;
+			if (_ra && _ra.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_ra.env ?? "PICSLOT_OFF"])) {
+				const tagRe = new RegExp(_ra.tag_pattern, "i"), adRe = new RegExp(_ra.address_pattern, "i");
+				for (let k = 0; k < pieces.length; k++) {
+					if (!pieces[k].red || !tagRe.test(pieces[k].text)) continue;
+					let j = k + 1, black = "";
+					while (j < pieces.length && !pieces[j].red) black += pieces[j++].text;
+					if (j >= pieces.length || !adRe.test(black) || !/^\s*\]/.test(pieces[j].text)) continue;
+					pieces[k].text = pieces[k].text.replace(/[\s:]*$/, "") + "] ";
+					// what follows the close never runs into the address («…film» + «An **expectation**»)
+					pieces[j].text = pieces[j].text.replace(/^\s*\]/, "");
+					if (!pieces[j].text.trim()) pieces[j] = { ...pieces[j], text: pieces[j].text.includes("\n") ? "\n" : " ", red: false };
+				}
+			}
 			// THE BRACKET BRIDGE. A tag the writer opened in BLACK whose red word carries no bracket and whose "]"
 			// lies LATER in the paragraph ("Te Whatu Ora [" + red "Hover" + " – Health New Zealand.]", HPFUN301; "features ["
 			// + red "hovertrigger:" + definition + red "]", ENFUN02): the donation above needs the close inside the red run, so
@@ -4386,6 +4606,12 @@ class DocxExtractor {
 						pieces[q] = { ...pieces[q], text: pieces[q].text.slice(n) };
 						left -= n;
 					}
+					// a word typed straight before the tag keeps one space from the number when the tag's own red run holds one
+					// (math_request.word_gap; env MATHWORDGAP_OFF)
+					const wg = _mr.word_gap;
+					const before = pieces.slice(0, k).reverse().find((x) => x.text !== "");
+					if (wg && wg.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[wg.env ?? "MATHWORDGAP_OFF"])
+						&& before && !before.red && new RegExp(wg.after_pattern, "u").test(before.text) && /\s/.test(pieces[k].text.replace(mk, ""))) out.unshift(" ");
 					const tag = pieces[k].text.replace(mk, "");
 					pieces[k] = { ...pieces[k], text: tag.trim() ? tag : "" };
 					pieces.splice(st, 0, ...out.map((t) => ({ text: t, red: false })));

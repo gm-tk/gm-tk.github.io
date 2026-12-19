@@ -311,6 +311,12 @@ class AcksBuilder {
 			&& entry?.html && new RegExp(kn.pattern, "u").test(entry.html))
 			entry = { ...entry, html: entry.html.replace(new RegExp(kn.pattern, "u"), (m0, kind) => Utils.FillTemplate(kn.form, { kind: kind.trim() })) };
 
+		// A ROW WHOSE CELL IS A REQUEST TO THE DESIGNER («Please create (this one was made on Co-Pilot)», «Use the photo side of the
+		// flip cards») names no picture: it is a to-do, its request kept in the red note after it (designer_request; env ACKREQUEST_OFF)
+		const asked = entry && ["website", "other_stock"].includes(entry.sourceClass) ? this.#designerRequestRow(item, entry.html.match(/^\s*<p[^>]*>\W*([^:<]{2,30}):/)?.[1] ?? prefix) : null;
+		if (asked) return this.#withNoteAfter(this.#todo(item, "picture-details", { title: item.description }, run, asked.line),
+			[...noted.notes, ...asked.notes], run);
+
 		// UNKNOWN ITEM TYPE → visible ❗ flag.
 		// A writer's item type that isn't in
 		// type_prefix_map (see #typePrefix below) falls back to a
@@ -338,6 +344,30 @@ class AcksBuilder {
 		}
 		return this.#withNoteAfter(entry, noted.notes, run);
 	};
+
+	// the to-do line and the request words of a picture row whose description, source or address cell holds a request, or null
+	static #designerRequestRow(item, prefix) {
+		const c = DataService.Data.AcksFormats?.designer_request;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "ACKREQUEST_OFF"])) return null;
+		if (!new RegExp(c.item_types, "i").test(String(item.itemType ?? ""))) return null;
+		const ask = new RegExp(c.request_pattern, "iu");
+		const clean = (v) => String(v ?? "").replace(/\[(?:IMAGE|LINK):[^\]]*\]|https?:\/\/\S+|[*_]{2,}|^\*|\*$/g, "").replace(/\s+/g, " ").trim();
+		const cells = { description: clean(item.description), source: clean(item.source), url: clean(item.url) };
+		const held = Object.keys(cells).filter((k) => ask.test(cells[k]));
+		if (!held.length) return null;
+		const left = (k) => {
+			let v = cells[k];
+			if (held.includes(k)) {
+				for (const p of c.strip_patterns ?? []) v = v.replace(new RegExp(p, "iu"), "").trim();
+				if (ask.test(v)) return "";
+			}
+			return /\p{L}/u.test(v) ? v : "";
+		};
+		const id = String(item.url ?? "").match(/(\d{8,12})/)?.[1] ?? "";
+		const parts = [DataService.Data.AcksFormats.ack_todo.types["picture-details"].slot, left("description"), id, left("source"),
+			!id && /^https?:\/\/\S+$/.test(String(item.url ?? "").trim()) ? item.url.trim() : ""].filter(Boolean);
+		return { line: `${prefix}: ${parts.join(", ")}.`, notes: held.map((k) => cells[k]) };
+	}
 
 	/** The credit line tidied, followed by the red designer note naming the words left out of it. */
 	static #withNoteAfter(entry, notes, run) {

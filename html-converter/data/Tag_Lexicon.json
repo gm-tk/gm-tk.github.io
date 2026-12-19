@@ -72,6 +72,12 @@
 				"env": "SPELLALIAS_OFF"
 			},
 			{
+				"_doc": "r1565 (CLK-03): the click-to-reveal tag one letter off. «[Clicdrop 3]» (PWY1005) resolved to no tag, so the third button of the set became a plain line inside the second panel. Env CLICSPELL_OFF.",
+				"tag": "click drop",
+				"aliases": ["clicdrop", "clic drop", "clikdrop", "clik drop", "cickdrop", "clckdrop", "clickdop", "clickdrp", "clickrop", "clickdrob"],
+				"env": "CLICSPELL_OFF"
+			},
+			{
 				"tag": "radio quiz",
 				"aliases": ["radioquiz"],
 				"env": "SPELLALIAS_OFF",
@@ -262,6 +268,12 @@
 			"env": "TAGCOURSEREF_OFF",
 			"pattern": "^(?!\\s*activity\\b)(?!.*\\b(?:renam|merged|also\\s+in|adapt|combin|original|workbook|source))(?=.*\\b[a-z]{2,5}\\d{3,4}\\b.*\\bactivity\\b)",
 			"_pattern_doc": "Not when the bracket asks for the source activity to be renamed or names merged content («[GRO101 4C renamed Activity 3E]», «[6A Merged item 1 from … rename 6A]» — GENO901; «[Merged content – Merged item 1: PWO1007: … Activity 4B:» — PWY1001): those open this course's box, and the human builds it."
+		},
+		"image_note_names_heading": {
+			"_note": "A PICTURE NOTE THAT MENTIONS A HEADING IS A PICTURE NOTE. «[Image – 3x images in a line across page with heading]» was read as a [heading] with no words: a red flag, and the activity's box closed before the pictures and the questions after them. A bracket that opens with «image» and names the heading later keeps the image tag as its own.",
+			"enabled": true,
+			"env": "PLAINRESUME_OFF",
+			"pattern": "^images?\\b.*\\b(?:with|under|and)\\s+(?:an?\\s+|the\\s+)?headings?\\b"
 		},
 		"condition_primary_demote": {
 			"_note": "MODIFIER-NOT-PRIMARY. 'self check'/'autocheck' are aliases of 'typing quiz', so in a COMPOUND like [clickdrop quiz autocheck] the condition could win the primary slot over the real widget (click drop), building the wrong widget. When a span matches the listed tag VIA one of these condition aliases AND another non-condition INTERACTIVE tag is present, TagNormaliser demotes it so the real widget governs. A STANDALONE [self check]/[autocheck] (the only INTERACTIVE tag) is unaffected — it stays a typing/selfCheck widget. Env PRIMARYFIX_OFF turns this off.",

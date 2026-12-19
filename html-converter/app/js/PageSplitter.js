@@ -66,7 +66,7 @@ class PageSplitter {
 			&& !(typeof process !== "undefined" && process.env && process.env[_pt.env ?? "REDPUNCT_OFF"])) ? new RegExp(_pt.pattern, "u") : null;
 		const punctDenyRe = punctRe && _pt.deny_before_pattern ? new RegExp(_pt.deny_before_pattern, "iu") : null;
 
-		for (const block of this.#blackPageTagBlocks(this.#blackInstructionBlocks(this.#layoutInstructionBlocks(blocks)))) {
+		for (const block of this.#numberedTitleBlocks(this.#blackPageTagBlocks(this.#blackInstructionBlocks(this.#layoutInstructionBlocks(blocks))))) {
 			if (block.kind === "table") {
 				items.push({ type: "table", block });
 				continue;
@@ -283,6 +283,66 @@ class PageSplitter {
 			out[i] = { ...b, text: `${ro.marker_open}${words}${ro.marker_close}` };
 		}
 		return out ? out.filter(Boolean) : blocks;
+	}
+
+	/**
+	 * A BOX'S TITLE TYPED AFTER ITS QUIZ, GAME OR DROPBOX TAG, WITH THE ACTIVITY'S NUMBER («[Multiple choice quiz] 1AWhat is the
+	 * best option?», «[Dropbox] 1F Lesson one task», «[Title] 4D Say the age»): the line is read as the three the writer types
+	 * elsewhere, «[Activity 1A]» (when the line above is not that box's own tag), «[H3] What is the best option?», then the widget's
+	 * tag. Data Input_Doc_Rules.red_runs.numbered_title_line; env TAGNUMTITLE_OFF.
+	 */
+	static #numberedTitleBlocks(blocks) {
+		const cfg = DataService.Data.InputDocRules?.red_runs?.numbered_title_line;
+		if (!cfg || cfg.enabled === false || !cfg.lead_pattern || !Array.isArray(blocks)) return blocks;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "TAGNUMTITLE_OFF"]) return blocks;
+		const ro = DataService.Data.InputDocRules.red_runs;
+		const spanRe = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
+		const leadRe = /^(?:\s*\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534})+/u;
+		const kindRe = new RegExp(cfg.lead_pattern, "iu"), denyRe = new RegExp(cfg.lead_deny_pattern, "iu");
+		const titleRe = new RegExp(cfg.title_pattern, "u"), notIdRe = new RegExp(cfg.not_number_pattern, "iu");
+		const titleTagRe = new RegExp(cfg.title_tag_pattern, "giu");
+		const redOf = (x) => [...String(x ?? "").matchAll(spanRe)].map((r) => r[1]).join("");
+		const opens = (b, id) => b?.kind === "para" && new RegExp("\\[\\s*activity\\s*" + id + "\\b", "i").test(redOf(b.text));
+		const out = [];
+		let n = 0;
+		for (let i = 0; i < blocks.length; i++) {
+			const b = blocks[i];
+			const lead = b && b.kind === "para" && typeof b.text === "string" ? leadRe.exec(b.text) : null;
+			if (!lead) { out.push(b); continue; }
+			const red = redOf(lead[0]).replace(/\s+/g, " ").trim();
+			const black = b.text.slice(lead[0].length);
+			const cut = black.search(/\u{1f534}/u);
+			const head = cut < 0 ? black : black.slice(0, cut), rest = cut < 0 ? "" : black.slice(cut);
+			const m = kindRe.test(red) && !denyRe.test(red) ? titleRe.exec(head.replace(/\*+|__/g, "").replace(/\s+/g, " ").trim()) : null;
+			const title = m ? m[2].trim() : "";
+			if (!m || notIdRe.test(m[1] + " " + title) || title.split(/\s+/).length > (cfg.max_words ?? 14)) { out.push(b); continue; }
+			const id = m[1].toUpperCase();
+			let pv = out.length - 1;
+			while (pv >= 0 && out[pv]?.kind === "para" && !String(out[pv].text ?? "").trim()) pv--;
+			const own = opens(b, id);
+			// the same number opened a little above or below: the line only titles that box
+			let near = opens(out[pv], id);
+			for (let k = pv; !near && k >= 0 && k > pv - (cfg.near_blocks ?? 4); k--) near = opens(out[k], id);
+			for (let k = i + 1; !near && k < blocks.length && k <= i + (cfg.near_blocks ?? 4); k++) near = opens(blocks[k], id);
+			// a quiz or game with no box tag of its own number above keeps its own reading (the widget's line opens its box); a
+			// dropbox or a title line opens one
+			const above = opens(out[pv], id);
+			if (own || (!above && !new RegExp(cfg.opens_alone_pattern, "iu").test(red))) { out.push(b); continue; }
+			const tag = (t) => ro.marker_open + t + ro.marker_close;
+			if (!near) out.push({ kind: "para", text: tag(" [Activity " + id + "] ") });
+			out.push({ ...b, text: tag(" [" + (cfg.heading_tag ?? "H3") + "] ") + title, links: [] });
+			// the dropbox tag names the box's kind: the upload button the writer types inside the box carries it
+			let upload = false;
+			for (let k = i + 1; !upload && k < blocks.length && k <= i + (cfg.upload_blocks ?? 14); k++) {
+				const r = redOf(blocks[k]?.text);
+				if (/\[\s*(?:end\s+)?activity/i.test(r)) break;
+				upload = /button|dropbox/i.test(r) && /upload|drop ?box/i.test(String(blocks[k]?.text ?? ""));
+			}
+			const left = red.replace(titleTagRe, " ").replace(upload ? new RegExp(cfg.dropbox_tag_pattern, "giu") : /(?!)/g, " ").replace(new RegExp("\\[\\s*activity\\s*" + id + "\\s*\\]", "ig"), " ").replace(/\s+/g, " ").trim();
+			if (left || rest.trim()) out.push({ ...b, text: (left ? tag(" " + left + " ") : "") + rest });
+			n++;
+		}
+		return n ? out : blocks;
 	}
 
 	static #layoutInstructionBlocks(blocks) {
