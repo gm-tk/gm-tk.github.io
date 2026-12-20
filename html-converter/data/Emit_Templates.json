@@ -2896,7 +2896,15 @@
 			"enabled": true,
 			"env": "MEDIAITEMVIDEO_OFF",
 			"aliases": ["insert media item", "media item", "insert item"],
-			"host_pattern": "youtube\\.com/(?:watch\\?|shorts/|embed/|live/)|youtu\\.be/|vimeo\\.com/(?:video/)?\\d"
+			"host_pattern": "youtube\\.com/(?:watch\\?|shorts/|embed/|live/)|youtu\\.be/|vimeo\\.com/(?:video/)?\\d",
+			"list_row": {
+				"_doc": "THE NUMBER SAYS IT IS A VIDEO. «[Insert media item 27]» (PHE1007, PHE1005, ART1006) names no kind and gives no address; row 27 of the Media List is a YouTube video, which the published page plays, and the page drew an empty picture. Where exactly one row carries the number, its type is a video and its address is a player's, the reference is that video. Of 46 such places in the pool 40 play that very video on the published pages.",
+				"enabled": true,
+				"env": "MLNUMVIDEO_OFF",
+				"number_pattern": "\\[[^\\]]*\\bitem\\s*#?\\s*(\\d+)\\b[^\\]]*\\]",
+				"deny_pattern": "\\b(?:image|photo|picture|audio|audiovisual|diagram|graphic|screenshot)\\b",
+				"row_type_pattern": "video|clip|youtube"
+			}
 		},
 		"request_continuation": {
 			"enabled": true,
@@ -3296,6 +3304,18 @@
 			"max_words": 12,
 			"note": "the picture file «{label}» the writer linked, not for the learner: {url}"
 		},
+		"staff_link": {
+			"_doc": "A LINK ONLY STAFF CAN OPEN IS THE DEVELOPER'S NOTE, NEVER A LIVE LINK. Writers link their working copies on the school's SharePoint, Outlook or Google Drive / Docs (editing, sharing and folder addresses); a learner meets a sign-in page. Of 277 such links PageForge made live, 10 stand on the published pages, which carry the course's own file or the words alone. The learner keeps the words: a button keeps its label with its address left empty, as every button still to be wired; linked words in a line become plain words; a line that is only a file's name or the address itself goes. The address is in a Designer To Do beside it, once, unless a note just after already names it. Addresses a learner can open (a copy, preview, published or present view, a form) are left, and so are hand-off boxes, notes and the acknowledgements.",
+			"enabled": true,
+			"env": "STAFFLINK_OFF",
+			"host_pattern": "^https?://(?:(?:[\\w-]+\\.)*sharepoint\\.com/|(?:[\\w-]+\\.)*outlook\\.(?:office|live|office365)\\.com/|docs\\.google\\.com/(?!forms/)|drive\\.google\\.com/)",
+			"open_pattern": "/(?:copy|preview|present|pub|pubhtml|embed)(?:[?#/]|$)",
+			"file_name_pattern": "\\.(?:docx?|xlsx?|pptx?|pdf|mp3|mp4|mov|wav|m4a|png|jpe?g)(?:\\s*\\(.*\\))?\\s*$",
+			"address_pattern": "^\\s*https?://\\S+\\s*$",
+			"note_button": "link this button to the course's own copy of «{label}». The writer's working copy opens for staff only: {url}",
+			"note_words": "the writer linked «{label}» to a working copy that opens for staff only; link the course's own copy if the learner needs it: {url}",
+			"note_file": "the writer's file «{label}», for staff only: {url}"
+		},
 		"production_doc_link": {
 			"_doc": "A PRODUCTION DOCUMENT IS THE DEVELOPER'S NOTE, NOT A LEARNER LINK. Writers link the documents the production team works from — the audiovisual request ('Audiovisual Request Template FUN06 Pronunciation.docx'), the audio or animation script ('Audio-Script template - Lesson 3 …', 'AI Animation Audio-Script template …'), the Creative Services audio list ('CS Audio - BLL144 Set 4 Mod 4.docx') — on the school's SharePoint or Google Drive. A paragraph (or list item) that is only such a link showed the learner a link to a sign-in page; the human pages never show these documents. A page post-pass turns it into the Designer To Do naming the document and its address. Hand-off boxes, the red notes and a link inside a sentence are left as they are. OFF = the learner link.",
 			"enabled": true,
@@ -3536,6 +3556,7 @@
 				"lead_element": null,
 				"wrap_content": false,
 				"side_column": "col-md-4 offset-md-0 col-12",
+				"beside_content": { "enabled": true, "env": "SIDETOP_OFF", "def": { "open": "<div class=\"alert top\">", "side_column": "col-md-4 col-12" }, "_doc": "A side alert beside plain content is the `alert top` box on the published pages (SCBI301, SCPH301, ENWJ106); the activity sidebar form stays beside an activity. Env SIDETOP_OFF." },
 				"_doc": "The writer's `[Side alert]` tip-box (as in BLL210). The human renders it as a NARROW SIDE column holding a `<div class=\"alertActivity\">` (NOT the generic `[alert]` box: no `alert` class, no inner row>col-12 wrap, no h4 lead — the content is a direct `<p>`); without this def the bare `alert` substring would match and emit a plain alert. `#calloutOpen` routes a def with `side_column` into `<div class=\"row\"><div class=\"{side_column}\"><div class=\"alertActivity\">{content}</div></div></div>` and SKIPS the alert wrap_content/lead. The EXACT side-column WIDTH (col-md-4 vs col-md-3, both common) is editorial; the SIDE-BY-SIDE pairing with the preceding main content is side_column_backward_pair (the `pendingSideAlert` path). General + data-described: any other writer tag with its own output shape is added here the same way. Env SIDEALERT_OFF renders the plain `[alert]`."
 			},
 			"important": {
@@ -3776,6 +3797,7 @@
 				"env": "RHSALWAYS_OFF",
 				"template_types": ["Standard", "Fundamentals"],
 				"extra_keywords": ["right", "right-hand"],
+				"side_word": { "enabled": true, "env": "SIDEWORD_OFF", "keywords": ["side"], "deny_pattern": "image|photo|picture", "_doc": "A box asked for with a picture keeps the main column, its picture beside the words (GEFUN01). «[alert side box]» (HES1007), «[Alert side]» (GENO901), «[alert box side]» (JPFUN01): the word «side» asks for the side column like «RHS» does. Env SIDEWORD_OFF." },
 				"forward_pair": true,
 				"tagged_content": {
 					"_doc": "'The box must never vanish.' A right-hand box whose writer typed its content on the FOLLOWING lines under their own tags — `[alert RHS]` + `[body] When rounding…` (MXFL301), `[Alert box RHS]` + `[H3] Extra fun` + `[Body] …` (SSFUN05), or the RHS tag typed on the heading's own line, `[Alert RHS] [H3] Key questions` + bullets (XGF9001, the heading winning the parse) — would otherwise be an EMPTY box ('Empty [alert]') or no box, its content falling into the main column. That run is the box's content: one heading as its lead (the def's lead element), then `[body]`-tagged lines (body_tags, a line carrying no other tag) and plain lines, bullets included, up to the next other tag; the side column goes beside the row just closed (the backward pairing and box-style choice) or is held for the next row (forward_pair). Env RHSTAGGED_OFF.",
@@ -3795,7 +3817,8 @@
 				"enabled": true,
 				"env": "RHSCLOSEDTEXT_OFF",
 				"tag_pattern": "\\b(?:rh[cs]|right[\\s-]*hand(?:\\s+side)?)\\s+of\\s+(?:the\\s+)?(?:video|image|picture)\\b",
-				"lead_element": "p"
+				"lead_element": "p",
+				"any_side": { "enabled": true, "env": "RHSCLOSEDALL_OFF", "lead_element": null, "_doc": "The same closed box under any right-hand spelling: «[RHS Alert] Key idea: features matter / … / [End alert]» (ENWJ304, WJFUN304). The writer's close tag had kept it in the main column at full width; the published pages put it in the side column. Env RHSCLOSEDALL_OFF." }
 			},
 			"after_activity": {
 				"open": "<div class=\"alertActivity\">",
@@ -4316,6 +4339,14 @@
 			"widget_row_open": "<div class=\"row\"><div class=\"{widgetCol}\">",
 			"_note_rows": "KB CL-0048/CL-0036 (constraint 63): inside an activity, prose sits in its OWN inner row and the interactive follows in a SEPARATE inner row at the wrapper width. The human build largely PREDATES the rule — prose+widget in ONE inner col is its dominant anatomy — so the rule is NOT applied universally (captured as overrides_gold in Subject_Global_Parameters._universal_conventions.cl0048_prose_interactive_rows; doc-14's Mode-B rule keeps gold/sibling structure authoritative for the built corpus). This registry holds the groups whose human build DOES consistently use the SEPARATED form, where the split matches the human; it is generated from the human build, never hand-typed. ENFUN|Fundamentals: the human form (ENFUN02 1D) is activity > row > col-12 [PROSE] /row + row > col-md-12 col-12 [WIDGET] /row. The prose col is NOT changed by this rule (the human's prose col for a DEFAULT-width col-md-8 wrapper is col-12, which the existing open already emits; the widened col-11/col-md-11 wrappers are not emitted — the CL-0007 widths are not applied). Fires ONLY when the activity-owned bundle emitted PROSE first (title/lead/table — the actProse flag): a widget-only box keeps the single-col form (the human's widget-only box is col-12). A box with prose AFTER the widget is rare — the split still applies and trailing prose lands in the widget row (the human sometimes uses a third row). Groups without a consistent separated form keep same_col BY CONSTRUCTION: ENGFUN|Inquiry (one module), PNR|Bilingual (the bilingual boundary rules), MXFL|Standard (its separated boxes ride wrapper widening, which is not emitted). ENFUN09 is the family's own deviant (mostly same_col in its human build); the family form is applied uniformly. Env toggle ACTROWS_OFF gives the single-col flow."
 		},
+		"bubble_led_box": {
+			"_doc": "THE BUBBLE THAT OPENS AN ACTIVITY IS NOT THE ACTIVITY. «[Activity 1A] / [H3] … / [speech bubble] Which one of these should I choose? / [Body] For each of the following, decide if it is an informational text …» (ENWJ107), «[Activity] 2C / [H3] … / [speech bubble] … / [Body] Look carefully at each number line.» (MXDI109): the speech bubble is the box's first interactive, so the box closed right after it and the task itself stood on the page outside. Where ordinary text follows the bubble, the published pages have it in the box every time (10 of 10: ENWJ107, WJFUN206, WJFUN303, MXDI109, MXDI210, MXEX105, SCBI101); where a heading follows, never (26 of 26), so a heading still closes it.",
+			"enabled": true,
+			"env": "BUBBLELED_OFF",
+			"types": ["speechBubble"],
+			"text_tags": ["body"],
+			"skip_closers": ["end speech bubble"]
+		},
 		"owned_activity_holds_to_writer_end": {
 			"enabled": true,
 			"env": "ACTENDHOLD_OFF",
@@ -4408,6 +4439,15 @@
 	},
 	"interactive_col_ceiling_note": "The top-most col-* ceiling for EVERY interactive type in the human build is overwhelmingly 'col-12 col-md-8' — the body_region.content_col_class_default the converter emits (dragAndDrop mostly col-md-8, only occasionally col-md-12; even .images dragAndDrops and .interactive activities are mostly col-md-8). So a per-type WIDER ceiling (e.g. col-md-12 for dragAndDrop) is NOT supported by the human build and is NOT enforced — it would contradict the col-md-8 majority. ENGS301-1.0's col-md-12 is a NON-DERIVABLE minority (a per-instance layout choice); col-md-8 is the correct default.",
 	"image": {
+		"list_row": {
+			"_doc": "THE NUMBER SAYS WHICH PICTURE IT IS. «[Insert media item 37]» (PHE1007, HES1006) gives no address; row 37 of the Media List reads «Stock photo ID:1217050720». The page drew a nameless frame, so the developer had to look the number up; now the frame, its file name and its alt words are that picture's. Of 75 such requests in the pool 48 show the same picture on the published lesson (20 of the others are HES1002, whose published pictures were all replaced).",
+			"enabled": true,
+			"env": "MLNUMPICTURE_OFF",
+			"number_pattern": "\\[[^\\]]*\\bitem\\s*#?\\s*(\\d+)\\b[^\\]]*\\]",
+			"deny_pattern": "\\b(?:video|audio|audiovisual|link|merged?)\\b",
+			"row_type_deny": "video|audio|clip|youtube",
+			"id_pattern": "\\b(?:photo|image|illustration|vector|stock)\\s*ID\\s*:?\\s*(\\d{6,10})"
+		},
 		"alongside_above": {
 			"_doc": "A PICTURE THE WRITER ASKS TO SIT ALONGSIDE THE LINES ABOVE IT («Please place alongside the six lines above.», «Please position alongside the five steps above (on the right side) …»): the stated number of lines (a list counts each item; no number = the text above, back to the last non-text piece) leave the column for a row of their own — the lines in col-md-8 paddingR, the picture beside them in col-md-4 paddingL — as the developer builds it. The writer's note stays. Env ALONGSIDEPIC_OFF.",
 			"enabled": true,
@@ -4493,6 +4533,11 @@
 		"istock_cdn_form": {
 			"enabled": true,
 			"env": "ISTOCKCDN_OFF",
+			"in_widgets": {
+				"_doc": "r1570 (MED-13): the same reading inside the built interactives (flip cards, click-to-reveal, accordions, drag and drop): a picture typed by its file address was named by its cut-off title there (134 pictures of 20 modules; the published pages name 123 of them iStock-<id>). Env WIDGETCDN_OFF.",
+				"enabled": true,
+				"env": "WIDGETCDN_OFF"
+			},
 			"pattern": "^https?://media\\.istockphoto\\.com/id/(\\d{6,12})/([a-z]+)/([a-z0-9-]+?)\\.(?:jpe?g|png|gif|webp)",
 			"canonical": "https://www.istockphoto.com/{kind}/{slug}-gm{id}-",
 			"_doc": "THE iSTOCK IMAGE ADDRESS NAMES ITS ASSET. Writers often paste iStock's image-FILE address (https://media.istockphoto.com/id/537547686/photo/word-poetry-made-with-wooden-letters.jpg?…) rather than the asset PAGE address (…/photo/word-poetry-made-with-wooden-letters-gm537547686-…). Both carry the asset id and the title slug; the file form is rewritten to the page form so the image is named iStock-<id>.jpg (filename_rules.istock) and takes its slug title as alt, as the human build names it, instead of a generic «image» placeholder with an empty alt."
@@ -5211,6 +5256,27 @@
 				"types": ["clickDrop", "dragAndDrop", "multiChoiceQuiz", "typing", "reorder", "dropDown", "radioQuiz", "selfCheck", "selectionBox", "wordFind", "memoryGame", "clickingOrder", "timeline", "crossword", "wordDrag", "unclassified", "interactive", "slider"],
 				"mark_tags": ["format", "end format"],
 				"developer_pattern": "\\b(?:designer|developer|self[- ]?check)\\b|^(?:can|could) (?:we|you|this) (?:please )?(?:have|get|make|add|put|create|insert|use|be)\\b|^(?:please|just|cs|note to)\\b|^i have (?:created|made|attached)",
+				"untagged_instruction": {
+					"_doc": "AN UNTAGGED INSTRUCTION AT THE TOP OF AN UNBUILT WIDGET. «[Activity: embedded] / For each production type, identify the irrigation system which would be best suited. / <table>» (AGH1003), «Match these definitions to the correct title.» (OSOH301), «Can you sort them into their correct category?» (TWHK901): with no [Body] tag the line stayed with the widget's data on the hand-off page and the learner saw a box with no instruction. The published pages show it above the widget (dragAndDrop with a table: 10 of 10 found lines). Only a line that opens with what to do, or the sentence straight before one; numbered, bulleted, blanked and quoted lines are the widget's own.",
+					"enabled": true,
+					"env": "BOXLEADASK_OFF",
+					"types": ["dragAndDrop", "reorder", "unclassified", "typing", "multiChoiceQuiz", "radioQuiz", "selfCheck", "wordFind", "memoryGame", "clickingOrder", "crossword", "wordDrag", "dropDown", "interactive"],
+					"cue_pattern": "^(?:(?:now|then|next|carefully|first)[, ]+)?(?:can you|match|select|choose|drag|decide|identify|complete|sort|put|place|click|read|look at (?:the|these|this|each)|listen to|fill|for each|from the|tick|type|find|move|arrange|work out|answer|use (?:the|these|what|your))\\b|\\bdrag(?: and drop)? (?:the|each|them|these)\\b",
+					"reject_pattern": "^\\s*(?:\\d{1,2}[.)]|[a-z][.)]|[•▪◦\\-–*\"“])|_{2,}|\\(\\s*\\)",
+					"min_words": 5,
+					"max_lines": 2,
+					"past_notes": {
+						"_doc": "THE INSTRUCTION STRAIGHT BEFORE THE WIDGET'S TABLE, PAST THE WRITER'S NOTES. «[Memory Card Game] / [Is it possible to have the cards with this image on them all?] <link> / [body] Match the famous protagonist with their antagonist. / <table>» (ENGJ301), «[media 9] <address> / Fill in the table in English.» (GEFUN02): a red note or the widget's picture between the widget's tag and the [Body] line ended the lead walk, so the learner's instruction stayed on the hand-off page. The walk now steps over them; a [Body] line needs a table after it.",
+						"enabled": true,
+						"env": "BOXLEADPAST_OFF",
+						"address_pattern": "https?://|www\\.|\\[link\\]|\\biStock\\b",
+						"step_over_tags": ["image", "images", "media", "audio", "body image"],
+						"note_tail_pattern": "\\s*(?:the )?correct answers? (?:is |are )?(?:in|highlighted)\\b[^.]*\\.?\\s*$",
+						"min_words": 4,
+						"max_bullets": 5,
+						"max_lines": 3
+					}
+				},
 				"untagged_types": ["dropDown"],
 				"untagged_max": 3,
 				"data_start_pattern": "^(?:question\\s*\\d+\\b|\\d{1,2}[.)]?\\s*$)",
@@ -6770,6 +6836,21 @@
 				"_doc": "THE PANEL'S BULLETS ARE A LIST: the strict text-only and image accordion paths (InteractiveBuilder.#accordionTextOnly / #accordionWithImages) render each panel body line as its own <p>, so without this the writer's `• …` bullets would show the glyph in a paragraph (BLL116 2.0 `<p>• Where do you think Sant and Nat are playing?</p>`) where the human lists them (`accContent > ul > li`). A run of consecutive `•` lines is ONE <ul> of <li>s (glyph dropped); other lines keep their <p>; a panel with no bullet is unchanged. The rich / panel-delimiter paths already list bullets through the page renderer. Env ACCBULLETLIST_OFF."
 			},
 			"panel_delimiters": {
+				"role_words": {
+					"_doc": "THE WORD BESIDE «ACCORDION» NAMES THE PART. Writers split a panel over several accordion tags: «[accordion 1] A 'locate it' question» then «[accordion text] …» (BLLR205, BLLR207), «[accordion 1 title]», «[accordion 1 image]», «[accordion 1 text]» (SCES201, SCBI202), «[accordion 1 sub information]» (WJFUN109), «[Accordion tab 2]» (GEFUN01, CEDR501), «[First tab of accordion]» (ENGJ402), «[Accordion 1: INCOME]» (CEDK501). Each such tag was read as one more panel, and the whole set went to the hand-off page. Read last, where every other form declined: a title, label, heading, tab or bar opens a panel; text, body, content or information is its words; image is its picture; a closing tag closes it. A panel's number repeated with its own title again is the same panel. Env ACCROLEWORDS_OFF.",
+					"enabled": true,
+					"env": "ACCROLEWORDS_OFF",
+					"sibling_pattern": "\\[\\s*(h[1-6]|body(?:\\s+text)?|text|bold|italics?)\\s*\\]",
+					"close": "^\\[?\\s*(?:close|end)\\b[^\\]]{0,20}\\b(?:tabs?|acc?ord[ia]ons?|body|text)\\b",
+					"body": "^\\[?\\s*acc?ord[ia]on\\s*(\\d*)\\s*(?:(?:inside|sub|drop\\s*-?\\s*down)\\s+)?(?:text|body(?:\\s+text)?|content|information|secondary|tertiary)\\s*(\\d*)\\s*[:.]?\\s*\\]?\\s*\\.?$",
+					"picture": "^\\[?\\s*acc?ord[ia]on\\s*(\\d*)\\s*(?:image|picture|photo)\\s*(\\d*)\\s*[:.]?\\s*\\]?$",
+					"title": "^\\[?\\s*(?:(?:first|second|third|fou?rth|fifth|sixth|seventh|eighth|ninth|tenth)\\s+(?:(?:tab|bar|panel)\\s+of\\s+(?:the\\s+)?acc?ord[ia]on|acc?ord[ia]on\\s+(?:tab|bar|heading|title|panel))|acc?ord[ia]on\\s*(?:item|tab|bar|panel)?\\s*(\\d*)\\s*(?:title|heading|label)\\s*(\\d*)|acc?ord[ia]on\\s*(?:item|tab|bar|panel)?\\s*(\\d+|one|two|three|four|five|six|seven|eight|nine|ten))\\s*[:.]?\\s*\\]?$",
+					"named": "^\\[\\s*acc?ord[ia]on\\s*(\\d+)\\s*[:–-]\\s*([^\\]]{2,60})\\]$",
+					"named_deny": "\\b(?:please|insert|image|video|table|tab|colou?r|phase|text|body|h[1-6]|keep|open)\\b",
+					"min_panels": 2
+				},
+				"format_members": { "_doc": "The writer's [bold] / [italics] marks inside a panel are formatting of its words (WJFUN212, WJFUN304, ENWJ112). Env ACCFORMATMEM_OFF.", "enabled": true, "env": "ACCFORMATMEM_OFF", "tags": ["format", "end format"], "style_pattern": "ital|bold", "join_same_paragraph": true },
+				"button_member": { "_doc": "A button typed inside a panel is drawn there by the page's own button code (XTAS102, TWHK907, SCBI401). Env ACCBUTTON_OFF.", "enabled": true, "env": "ACCBUTTON_OFF", "default_pattern": ">\\s*Go to your journal\\s*<" },
 				"nested_reference_code": {
 					"_doc": "AN UN-BUILT INTERACTIVE INSIDE A PANEL KEEPS ITS OWN BOX, NOT THE WHOLE ACCORDION. The last check before an accordion is shown looks for a bracketed writer's tag left in its words; the box of an interactive that is handed off prints its reference code in brackets too («[PWY1005-INT-01-01-selectionBox]»), so every accordion holding one was refused and all of its panels went to the hand-off page. The code is PageForge's own and is left out of the check. Env ACCREFCODE_OFF.",
 					"enabled": true,
@@ -8231,6 +8312,34 @@
 				"_doc": "A SLIDE'S ADDRESS ON A LOGIN WALL IS THE DEVELOPER'S RECORD, NOT A LEARNER FRAME. A carousel cell whose address is a SharePoint draft ('[Video 1] …/:v:/…') or a document the writer links in the slide ('[embed] … [LINK: …/:b:/…]', twenty PDF slides on one page) was framed as a video slide — a sign-in wall inside the slideshow; the human pages never frame it. The carousel's video embed asks the body path's login-wall reading first (elements.video_login_wall and its document_hosts — MediaBuilder.LoginWallFrame) and ships the red flag naming the slide's words and the address over the empty frame shell, inside the slide. Env CARLOGINWALL_OFF restores the generic frame in the slide."
 			},
 			"rich_slides": {
+				"video_title": {
+					"_doc": "KB 04A, Video Carousel (critical): a video slide has its title above the film. The title typed on the video's own line («[Video] Growth Mindset vs. Fixed Mindset – John Spencer. <address>», XGF9002, BLL240, ENGJ403, XDLS904) was read for its address and its words dropped: some 220 slides. The words go on the slide; a tag left on the line, a loose bracket and «- YouTube» at its end do not; clip times on the line crop the film. Env CARVIDTITLE_OFF.",
+					"enabled": true,
+					"env": "CARVIDTITLE_OFF",
+					"max_title_words": 16,
+					"time_pattern": "\\(?\\s*\\d{1,2}[:.]\\d{2}\\s*[-–—]\\s*\\d{1,2}[:.]\\d{2}\\s*\\)?",
+					"lead_pattern": "^(?:\\s*\\[[^\\]]*\\]\\s*)+",
+					"tail_pattern": "(?:\\s*(?:[-–|:]\\s*YouTube|\\(\\s*(?:crop|start|stop|play|from)\\b[^()]*\\)?|\\(\\s*\\)?|\\[|[-–|:/,]))+\\s*$",
+					"address_pattern": "^(?:www\\.|https?:)\\S+$|^\\S+\\.(?:com|be|org|nz)/\\S*$"
+				},
+				"video_address": {
+					"_doc": "EACH SLIDE PLAYS ITS OWN FILM. Four «[insert video] <address> Caption: …» lines typed in one paragraph (GEO1004 lesson 3) all played the paragraph's first address. A video that shares its paragraph with other slides takes the address typed beside it. Env CARVIDADDR_OFF.",
+					"enabled": true,
+					"env": "CARVIDADDR_OFF"
+				},
+				"slide_video": {
+					"_doc": "A SLIDE'S VIDEO IS NEVER LEFT OUT. «[slide 1] [video] Raparapahoe Falls - Te Puke» typed as the link to the film (WJFUN212), and «[Slide 2 …] Cartwheel [start at 0.31] <address>» (HPFUN202), showed the words alone: the address sits behind the words or after a red time note, where the slide step did not read it. The slide now carries the film with its words. Env CARSLIDEVIDEO_OFF.",
+					"enabled": true,
+					"env": "CARSLIDEVIDEO_OFF"
+				},
+				"numbered_slides": {
+					"_doc": "A SLIDE'S LIST NUMBER IS NOT ITS CAPTION, AND THE WORDS TYPED UNDER A PICTURE'S ADDRESS ARE. Writers number the slides of a slideshow with Word's own list («1.» then «[H4] Talk about it», HPFUN303; «1.» then «[Insert image 25]», HPFUN301): the bare number stood under the slide before it, or made an empty slide of its own. In HPFUN303 the slide's sentence sits on the line under the picture's address, in the same paragraph, and was dropped with the address. The number line is left out; the sentence is the slide's caption. Env CARNUMSLIDE_OFF.",
+					"enabled": true,
+					"env": "CARNUMSLIDE_OFF",
+					"number_pattern": "^\\s*\\(?\\d{1,2}[.)]\\s*$",
+					"min_numbers": 2,
+					"min_words": 4
+				},
 				"rollover_text": {
 					"_doc": "A SLIDE'S ROLLOVER STAYS IN ITS SENTENCE. «… they could add to your kete [rollover text: basket] of knowledge …» (CEDR203, slide 4) came in three pieces, so the slide's sentence was three paragraphs and the definition one of them; the published page keeps the sentence whole with «kete» as the hover word. The red marker opened and not closed, its definition and the closing bracket after it become the hover of the word before. Env CARROLLOVER_OFF.",
 					"enabled": true,
@@ -8519,6 +8628,11 @@
 					"enabled": true,
 					"env": "CDTAGTITLES_OFF",
 					"label_max_words": 8
+				},
+				"own_trailing_media": {
+					"_doc": "r1570 (MED-13): a click-to-reveal whose writer types each panel as button, title, text, picture (HPFUN901: «[click drop 1] / [h4] title / [body text] text / [insert media item #38] address»): when no picture stands before the first button and one closes the last panel, the picture just before the next button closes the panel above it. It was handed on to the next panel and the last was lost. Env CDPICOWN_OFF.",
+					"enabled": true,
+					"env": "CDPICOWN_OFF"
 				},
 				"picture_tiles": {
 					"_doc": "PICTURE TILES. The writer gives each button a picture and puts its title under it: «[Click drop] 2x2», then for each clue «[Image] whathappenedonwaitangiday.png [link]», «[Heading H5] Under image What happened on Waitangi Day?» and «[Body] …» (SSOG105 lesson 2). The picture line's address sits in the line's link, not its words, so it was read as a request for a picture and dropped, and four text buttons were built. When the picture line names its file and every button has one picture just before its title, the buttons are pictures in a row of columns (the human's form, an img with the clickDrop class; its words are the picture's alt text), and each panel opens with the title at the writer's heading level, then the button's words, as the published page does (panel_heading). A «NxM» after the tag sets how many go in a row (the col class); otherwise per_row. Env CDPICTILES_OFF.",
@@ -10058,6 +10172,17 @@
 				"_doc": "THE CHOICES TYPED INSIDE THE SENTENCE. «When materials get hotter, they [expand/contract] and their volume [increases/decreases].» (SCCH301), «Wo wohn__ du? [dropdown options] [correct] st | t | en» (GEFUN01), «the spirits [options: pets / friends / spirits] of those …», «(memorial, [correct] lion)»: one choice of each gap carries the writer's mark, so every gap becomes a drop-down in its sentence, or beside it where it ends every sentence. Env DDGAPS_OFF.",
 				"enabled": true,
 				"env": "DDGAPS_OFF",
+				"typed_lists": {
+					"_doc": "THE CHOICES TYPED WITH NO BRACKETS. «The man shows respect to the puppy by ‹giving him a pat | telling the puppy to be quiet | growling at the bird.›» with «Answers: 1. giving him a pat …» under the questions (HPFUN103, TWHA906, HPFUN402), «happy | angry [Correct] | amazed» (HPRE203), «Does the dinosaur share its toys? ‹Yes› / No» under «[Correct answer in red]» (HPFUN103), «… 吧/呢» with one highlighted (CHFUN05), a red Y or N after every statement (TWHR907): the published pages build each as a drop-down quiz, and the page kept a placeholder. Read only where every question's right choice is marked or named by the key.",
+					"enabled": true,
+					"env": "DDTYPED_OFF",
+					"key_pattern": "^answers?\\s*:",
+					"key_button_pattern": "^(?:check\\s+)?answers?\\W*$",
+					"red_answer_pattern": "(?:answers?|correct)[^\\]]*\\bin\\s+red\\b",
+					"stop_tags": ["tab", "tabs", "tab n"],
+					"min_questions": 3,
+					"max_choice_words": 8
+				},
 				"refuse_pattern": "drag|free\\s+text|long\\s+answer|short\\s+answer",
 				"extra_types": [
 					"typing"
@@ -13587,6 +13712,14 @@
 					"from": 4,
 					"to": 3
 				},
+				"writer_h3_fundamentals": {
+					"_doc": "A WRITER'S [H3] THAT OPENS A FUNDAMENTALS PANEL STAYS LEVEL 3. The panel's first own heading is made its level-2 title (first_heading_level); where the writer typed that heading [H3], the published pages keep level 3 in 20 of 20 places (SCFUN05 to 10, WJFUN206 and 303, HPFUN201 and 901). Env PANELFH3_OFF.",
+					"enabled": true,
+					"env": "PANELFH3_OFF",
+					"template_types": ["Fundamentals"],
+					"digits": [3],
+					"keep_level": 3
+				},
 				"writer_digit_keep": {
 					"_doc": "In an inquiry panel whose first own heading is one the writer typed [H3], that heading keeps level 3 instead of becoming the panel's level-2 title, and the panel's crumb label, when it is other words than the heading, is set above it as the level-2 title at the top of the panel's first column. ContentConverter marks such a heading with a transient data-wdp attribute (Inquiry template modules only); this post-pass reads it and always strips it. Published pages: a writer's [H3] opening a panel stays h3 in 12 of 13 places (CEDO201, CEDO204, CEDR401, TWHR905, TWHR907), the crumb label above it where it differs (CEDO201 «Honey», TWHR907 «Values»). Env PANELWH3_OFF.",
 					"enabled": true,
@@ -14758,7 +14891,18 @@
 		"one_cell_table_prose": {
 			"_doc": "A table of one row and one cell is the writer's layout box, not data: its words render as ordinary paragraphs.",
 			"enabled": true,
-			"env": "ONECELLPROSE_OFF"
+			"env": "ONECELLPROSE_OFF",
+			"as_box": {
+				"_doc": "A ONE-CELL TABLE OF WORDS IS THE WRITER'S BOX. «Kōrero 2: Jayden's Story / I work at an electronics store …» (CEDO501), «Key point: / The Māori economy …» (COM1005), a story extract (CEDW501) typed in a table of one cell: the published pages show an alert box (37 of the 43 such cells). Cells with something to play or press, cells in an activity or a box, and model answers under a numbered question (COM1002) stay as they are. Env ONECELLBOX_OFF.",
+				"enabled": true,
+				"env": "ONECELLBOX_OFF",
+				"min_chars": 50,
+				"deny_pattern": "<iframe|<audio|<video|class=\"(?:button|externalButton|buttonD|videoSection|audio)|cv2-interactive|data-cv2|<table|[↓→]",
+				"cell_tag_pattern": "^(?:insert\\s+)?(?:alert\\s*[-–:]?\\s*)?(?:image|photo|picture)\\b",
+				"after_pattern": "</ol>\\s*(?:<p class=\"cv2-note\"[^>]*>[^<]*</p>\\s*)?$",
+				"holder_pattern": "class=\"[^\"]*\\b(?:activity|alert|alertActivity|accContent|whakatauki|tab-pane|carousel|modal|hintDropContent|clickDropContent|speechBubble)\\b",
+				"html": "<div class=\"alert\">\n<div class=\"row\">\n<div class=\"col-12\">\n{body}\n</div>\n</div>\n</div>"
+			}
 		},
 		"typed_bullets": {
 			"_doc": "A writer's typed bullet is a list mark, not a word: a run of plain paragraphs that open with one is a list, and one at the head of a list item is dropped. Dashes stay as typed: they lead dialogue and sums as often as lists.",
@@ -14886,6 +15030,17 @@
 			"from_col": "col-md-8 col-12",
 			"to_col": "col-12"
 		},
+		"quiz_question_above": {
+			"_doc": "KB 04A: a multi-choice quiz holds its question (mcqQuestionText). A quiz with one set of choices and no question line of its own (BLLR206 4B, WJFUN304 2B) takes the line directly above it when that line asks; of a longer line only the last sentence goes in, the rest stays above. A heading over the quiz stays a heading. Env MCQABOVE_OFF.",
+			"enabled": true,
+			"env": "MCQABOVE_OFF",
+			"asks": "\\?$|^(?:choose|click|select|pick|tick|find|which|what|who|where|when|why|how|identify|decide|tap|circle)\\b"
+		},
+		"drag_picture_class": {
+			"_doc": "KB 03B: the class «images» belongs to a drag and drop whose dragged pieces are pictures. Where the pictures stand in the questions and words are dragged, the published pages leave it out (65 of 65 with pictures in the questions only). Env DDIMGCLASS_OFF.",
+			"enabled": true,
+			"env": "DDIMGCLASS_OFF"
+		},
 		"website_button_label": {
 			"_doc": "KB 05D, constraint 75: a website button whose words are the writer's own note about the link («External link», «Link to website», «to link to:») or the resource's name the text has just given reads «Go to website». A name that stands nowhere else on the page stays, so no word of the writer's is lost; a stray dash, colon or open bracket at a label's end goes. Env WEBLABEL_OFF.",
 			"enabled": true,
@@ -14895,6 +15050,33 @@
 			"call_to_action": "^(?:go|try|play|watch|read|explore|visit|open|download|view|see|find|learn|listen|use|check|complete|take|click|start|discover|create|make|upload|haere|look|search|access|join|sign|log|launch|meet|practi[sc]e|test|do|get|follow|print|enter|begin|choose|have|add|write|draw|build|select|share|submit|contact|email|register|sort|match|return|yes|no|tirohia|pānuitia|mātakihia)\\b",
 			"trailing": "\\s*[:–—(-]+\\s*$",
 			"near_chars": 900
+		},
+		"list_answers": {
+			"_doc": "THE ANSWERS ARE NOT FOR THE LEARNER. A list of questions whose every item ends with its answer in brackets («Queens Park is in Invercargill. [fact]», ENWJ105; «… ✅[False]», ANZH304; «… moving parts. (true)», TEFUN02) printed the answers beside the questions; the published pages leave them off. They go into one note for the developer under the list. A rhyme scheme's letters «(A)», «(F)» (ENGJ402) are not answers. Env LISTANSWER_OFF.",
+			"enabled": true,
+			"env": "LISTANSWER_OFF",
+			"min_items": 3,
+			"answer_pattern": "\\s*(?:✅\\s*)?[\\[(]\\s*(true|false|fact|opinion|correct|incorrect|right|wrong)\\s*[\\])]\\s*((?:</(?:b|i|u|span)>)*)\\s*$",
+			"note": "the answers to the list above: {answers}"
+		},
+		"working_lines": {
+			"_doc": "A WRITER'S LINE TO THE TEAM IS NEVER LESSON TEXT. Whole lines such as «Merge item 6» (CHI1003-1005, SPNO901, JPN1004), «Reproduce chart below with the following instructions:» (XOTPG01, XOTPG03-06, XOTPO01), «Captions» over a picture table (TWHK901, TWHA904), «Hyper link to journal» and a stock picture's name become the red Writers Note in place; none of the 105 such lines is on a published page. A line that is only a page tag («[TITLE BAR]», «[Tab]») goes, as does the template's own label «Activity title:» on a heading (TRM1FUN116-118) and a bare tag word at a line's end («… to share with your kaiako [Dropbox]», TRR304). An un-built interactive's box keeps the writer's lines. Env WORKLINE_OFF.",
+			"enabled": true,
+			"env": "WORKLINE_OFF",
+			"note_pattern": "^(?:reproduce chart(?: below with the following instructions)?\\s*:?|captions|image,? \\+ caption|hover trigger\\s*:?|(?:hyper ?)?link to (?:the |your )?(?:learning )?journal\\s*:?|merge items?\\b.{0,140}|placeholder link\\b.{0,120}|type your (?:body )?text here\\b.*|.{2,80}\\bcs please|\\[cs\\b.{4,200}|.{0,3}this adapted item has early copyright clearance\\b.*)$",
+			"stock_pattern": "^.{6,200}?(?:\\bstock (?:photo|illustration|image|vector|video|footage)s? ?(?:\\d{6,}.*|[-–|].*)|[-–|] ?i ?stock(?:photo)?|\\| ?shutterstock|- envato(?: elements)?)$",
+			"tag_line_pattern": "^\\[(?:title bar|overview|tab|lesson content|body)\\]$",
+			"label_pattern": "^\\s*activity title\\s*:?\\s*",
+			"tail_pattern": "\\s*_?\\[(?:dropbox|body|related module|go to hyperlink|haere ki te kuputoro)\\]\\s*$"
+		},
+		"carousel_slides": {
+			"_doc": "A CAROUSEL'S SLIDES HOLD A PICTURE AND ITS OWN WORDS. Three faults put right on the finished page, all as the published pages have them. pair: the writer's «[slide 2 image]» and «[slide 2 text]», or a table's picture cell and text cell, built as two slides become one, the picture first (SCBI202, OSSC501, OSAI101; so many pictures and as many titled texts on two slides become a slide each, ENWJ107). shift: words typed before their picture were put on the slide before; each goes under its own picture (CEDO201, HPFUN403). stack: videos typed one to a line and stacked on one slide get a slide each, where the other slides hold one (XDLS908). A heading that is only the writer's tag word («Text») goes.",
+			"enabled": true,
+			"media_note_pattern": "^Designer To Do: the writer(?:'|&#39;)s (?:link|file|picture)",
+			"tag_heading_pattern": "^(?:text|image|picture|caption)$",
+			"pair": { "enabled": true, "env": "CARPAIR_OFF", "min_pairs": 2 },
+			"shift": { "enabled": true, "env": "CARSHIFT_OFF" },
+			"stack": { "enabled": true, "env": "CARVIDSTACK_OFF" }
 		},
 		"video_carousel_slides": {
 			"_doc": "KB 04A, Video Carousel (critical): a slide that holds a video is a plain «item», its title an <h5>, its words straight under the title and ABOVE the video. 228 slides had their words under the video and 329 the class «item video», which the rule keeps for carousels with outside buttons (exSlideBtns). A slide's words keep their order; a red note stays where it is. Env VIDEOSLIDE_OFF.",
@@ -15119,6 +15301,15 @@
 					"1": "H1KEEP_OFF",
 					"2": "H2KEEP_OFF",
 					"4": "H4KEEP_OFF"
+				},
+				"digits_by_prefix_families_9": {
+					"enabled": true,
+					"env": "HKEEPFAM9_OFF",
+					"2": ["WJFUN", "ENWJ", "GEFUN", "JPFUN", "ENO", "SCBI", "WJLP", "MXDI", "MXEX", "SPNO", "PWYWHA", "ARTP"],
+					"3": ["SSOG", "XGF", "GEWHA", "TWHA"],
+					"4": ["SMFUN", "ENO", "SSPE", "SCBI", "HPFUN", "FRNO", "OSSM", "SCPH"],
+					"5": ["ENWJ", "OSAH"],
+					"_note": "The series whose published pages keep the writer's heading level and which no block named yet (most joined the pool after the blocks were measured). Free-body headings of the same words, where PageForge's level was not the writer's: published at the writer's level in 161 places, at PageForge's in 9. The series that follow the shift (CHFUN, BLL, ENGJ, SSCI, TEDC, XDLS …) are not listed. Env HKEEPFAM9_OFF."
 				},
 				"digits_by_prefix_families_8": {
 					"4": [
@@ -15362,6 +15553,16 @@
 		},
 		"layout_table_grid": {
 			"enabled": true,
+			"cell_requests": {
+				"_doc": "A TABLE KEPT RAW ONLY BECAUSE A CELL ASKS FOR A PICTURE, A SOUND, A BOX OR A PLACE TO TYPE IS BUILT WITH THEM. The leak guard sent the whole table to the hand-off page when one tag could not show («Kōrero 2: Mata's situation / [Image] iStock: … <address> / I earn $400 …», CEDO502; «Koro [audio]», SPNO901; «[alert] We can use abbreviations …», MXFU402; «[typeable box]», WJFUN304), so the learner saw an empty box. Read only for a table that guard would keep; a table that still shows any tag stays raw.",
+				"enabled": true,
+				"stack_col": "col-md-8 col-12",
+				"deny_pattern": "\\[RED TEXT\\][^🔴]*\\b(?:front|back|reverse|facing|drop|tab|slide|audio ?image)\\b[^🔴]*\\[\\/RED TEXT\\]",
+				"picture": { "enabled": true, "env": "CELLPICTAG_OFF", "tag_pattern": "\\b(?:image|photo|picture)\\b", "caption_pattern": "^caption$" },
+				"sound": { "enabled": true, "env": "CELLSOUND_OFF", "tag_pattern": "\\baudio(?:visual item)?\\b(?!\\s*image)", "form": "<div class=\"audioButton\" audioName=\"{name}\"></div>", "hover_pattern": "^audio hover$", "hover_form": "<span class=\"audioTrigger\" audioName=\"{name}\">{word}</span>", "numbered_name": "track-", "max_words": 4, "file_name_pattern": "(?:\\s\\/\\s*)?Audiovisual Request Template[^\\/\\n]*?\\.docx" },
+				"box": { "enabled": true, "env": "CELLALERT_OFF", "tags": ["alert", "important"], "open": "<div class=\"alert\">\n<div class=\"row\">\n<div class=\"col-12\">", "close": "</div>\n</div>\n</div>" },
+				"typing": { "enabled": true, "env": "CELLTYPEBOX_OFF", "tag_pattern": "^(?:insert )?(?:typ(?:e)?able|typing|text) box$", "form": "<div class=\"sCText\"><textarea rows=\"2\" placeholder=\"Type here\"></textarea></div>" }
+			},
 			"picture_words": {
 				"_doc": "A TABLE THAT PAIRS A PICTURE WITH ITS WORDS IS A LAYOUT. The writer lays a picture beside each paragraph with a two-column table: one cell a picture request («Image: iStock: fiery sunset with toitoi bush:» and its link, «[IMAGE: image9.png]»), the other the paragraph (CEDK501 6.1, TWHK901, the ENGJ/ENGS/XTAS writers). The published pages lay these out without a table (side by side, the words alone with the picture beside the lesson, or a carousel) in 432 of the 455 cases found on them; PageForge kept 161 as a bordered table, because the side-by-side rule wants a bracket tag in every cell. A table whose every row is two cells, one a picture of few words and one of at least min_words words (an optional first row of short labels, «Image ║ Captions», dropped), is built as rows of two columns in the writer's order: the words in words_col, the picture in picture_col. Env PICWORDSGRID_OFF.",
 				"enabled": true,
@@ -15445,6 +15646,23 @@
 				"env": "LISTJUMP_OFF",
 				"form": "paragraphs",
 				"_doc": "A LEVEL JUMP IS NORMALISED. The writer's sub-bullets sometimes sit two or more indent levels under their parent ('• Both use metaphor to convey their messages.' at two spaces, then '      • In Firework, Katy Perry uses the metaphor …' at six; 'c. What is a perspective?' at four under a numbered item at none); the renderer nests a deeper run one level under the parent and its loop skipped every item deeper than that, so the page shipped '<li>Both use metaphor …<ul></ul></li>' — the sub-bullets gone, where the human pages show the words. With this block on, a jump is normalised in `form`: 'nested' (the next nesting), 'sibling' (the parent's own level) or 'paragraphs' (prose after the list — the form in use: the human pages show these runs as paragraphs or as the body of a widget built from them); no item is skipped. Where a human developer built an accordion from the same lines the restored paragraphs cost that page's structure score — the fix's named cost, the words outranking the number. Env LISTJUMP_OFF restores the silent skip."
+			},
+			"verse_lines": {
+				"_doc": "THE LINES OF A POEM ARE ONE VERSE (BODY-02). A poem's lines are typed as short paragraphs of their own, one straight under the other, with a blank line between the stanzas: ENGJ302 «Through city streets and gardens fair,» / «this lone cat wandered with not a care.» / … PageForge gave each line its own paragraph; the published pages keep each stanza one paragraph with line breaks (44 of the 47 runs that can be compared). A run is min_lines or more plain, unlisted lines typed straight under each other, each at most max_chars long and none matching line_deny (symbols, blanks, colons, options). It is verse when a line before the last ends with a comma, a semicolon or a dash; or when a word of context_pattern stands in the context_items items before it and at most a third of the lines end a sentence. A first line matching lead_pattern stays a paragraph of its own. A paragraph that itself holds several soft-broken lines (also on the line of a tag in own_line_tags) is a stanza of its own. Env VERSELINES_OFF.",
+				"enabled": true,
+				"env": "VERSELINES_OFF",
+				"in_accordions": true,
+				"own_line_tags": ["body"],
+				"min_lines": 3,
+				"max_chars": 90,
+				"min_mean_chars": 8,
+				"max_mean_chars": 50,
+				"run_on_pattern": "[,;–—]$",
+				"line_deny": "[=…_○●•☑☐✔✅❌→/\\[\\]:\\u{1f534}]|\\.\\.\\.|^\\W*\\d|^[-–]|^\\W*for example\\W*$|^merged item|[\\u3040-\\u30ff\\u4e00-\\u9fff]|\\s{3,}\\S.*\\s{3,}",
+				"run_deny_lead": "^\\W*(?:drag|match|sort|put|place|order|choose|select)\\b",
+				"lead_pattern": "^\\W*(?:(?:for example|example|e\\.g\\.?)\\W*$|(?:use|read|look at|here is|this is|listen to)\\b.*[.:]$)",
+				"context_pattern": "\\b(?:poems?|poetry|poet|haiku|tanka|sonnet|stanzas?|verses?|limerick|acrostic|ode|lyrics|waiata|karakia|rhym\\w+)\\b",
+				"context_items": 25
 			},
 			"soft_second_line": {
 				"_doc": "THE SECOND LINE OF A BULLET STAYS IN THE BULLET. The writer presses Shift+Enter inside a list item — «• **Use key words**» / «Focus on important words like actions, people, and places.», «• How did the story end?» / «*(What helped solve the problem?)*» — so both lines are one Word paragraph. PageForge made the second line a paragraph of its own and cut the list there; the published page keeps it in the item after a line break (70 of the 77 such lines that can be compared). item_pattern: what opens a list item; line_deny_pattern: a later line that opens an item, an answer option, a tick box, a red tag, a blank to fill or a few words that open the next list («You could:») keeps the old form; max_lines: more lines than this are a text of their own. Env SOFTITEM_OFF.",
@@ -15655,6 +15873,12 @@
 				"drop_id": true,
 				"drop_id_doc": "The heading kept in its box loses the box's number at its start («2E Listening – …» → «Listening – …»), as the box's first heading does: the number is the box's, not the title's.",
 				"env": "OWNIDHEAD_OFF"
+			},
+			"example_heading_stays": {
+				"_doc": "THE ACTIVITY'S EXAMPLE STAYS IN ITS BOX (TBL-01). GEFUN02 1F: the listening chart to type into is asked for with a red note, then «[H3] Example:» over a one-row table, and the answer table under it. The heading says nothing but «Example»: it shows how the activity is done, so it is the box's content, not a new section that closes it. It stays when a table is the next thing after it (head_pattern is the whole heading). Env EXAMPLEHEAD_OFF.",
+				"enabled": true,
+				"env": "EXAMPLEHEAD_OFF",
+				"head_pattern": "^(?:an?\\s+)?(?:worked\\s+)?example\\s*:?$"
 			},
 			"heading_after_journal_button": {
 				"_doc": "A HEADING STRAIGHT AFTER THE ACTIVITY'S JOURNAL BUTTON IS THE PAGE'S (CAR-STRUCT-D). ENGJ301 lesson 5: «[Activity 5B]», «[body] Go to your learning journal to complete this activity.», «[Go to journal]», then «[H4] Paragraphs» and the lesson's teaching with its «Dialogue» slideshow. A sub-heading does not close an activity box, so the box ran on over the teaching and the slideshow; the published page ends the box at its journal button. Over the pool's templates a heading line right after an activity's journal button sits outside the box on the published page 20 times and inside once. A heading written at level max_level or higher (an «[H5] Optional extra activity» after the button is the activity's own part, SCBI301 lesson 4) whose previous item (past blank lines) is a button whose words match button_pattern closes the open activity box. Env HEADJOURNALEND_OFF.",

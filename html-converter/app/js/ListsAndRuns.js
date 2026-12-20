@@ -68,6 +68,7 @@ class ListsAndRuns {
 				it.text = /^\s*/.exec(it.text)[0] + lines.join("\uE0A0");
 			}
 		}
+		this.#joinVerse(items);
 		for (let i = 0; i < items.length - 1; i++) {
 			const a = items[i];
 			const b = items[i + 1];
@@ -88,6 +89,84 @@ class ListsAndRuns {
 			}
 		}
 	};
+
+	/**
+	 * A built accordion's member items with each poem in them joined into its verses, as a new list (the bundle's own list, which the
+	 * hand-off page prints, is left as the writer typed it). Data and env: see #joinVerse (verse_lines.in_accordions).
+	 *
+	 * @param {Array<Object>} members - the bundle's member items
+	 * @returns {Array<Object>} the same list, or a copy with verses joined
+	 */
+	static verseMembers(members) {
+		if (DataService.Data.EmitTemplates?.body_region?.list_nesting?.verse_lines?.in_accordions !== true) return members;
+		const copy = [...members];
+		this.#joinVerse(copy, true);
+		return copy;
+	}
+
+	/**
+	 * A POEM'S LINES ARE ONE VERSE: a run of short plain lines typed straight under each other becomes one paragraph with line
+	 * breaks, stanza by stanza (Emit_Templates body_region.list_nesting.verse_lines; env VERSELINES_OFF). Changes `items` in place.
+	 *
+	 * @param {Array<Object>} items - the page's content items, before the black runs are joined
+	 * @param {boolean} [inPanel] - the items are one built interactive's own members (read whatever owns them)
+	 */
+	static #joinVerse(items, inPanel = false) {
+		const cfg = DataService.Data.EmitTemplates?.body_region?.list_nesting?.verse_lines;
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env || "VERSELINES_OFF"])) return;
+		const deny = new RegExp(cfg.line_deny, "iu"), runOn = new RegExp(cfg.run_on_pattern, "u");
+		const lead = new RegExp(cfg.lead_pattern, "iu"), ctx = new RegExp(cfg.context_pattern, "iu"), leadDeny = new RegExp(cfg.run_deny_lead, "iu");
+		// a rhyme mark «(A)» after a line is not part of it
+		const bare = (t) => String(t ?? "").replace(/[*~]/g, "").replace(/\s*\([A-Z]\)\s*$/, "").trim();
+		const linesOf = (t) => String(t ?? "").split("\n").map(bare).filter(Boolean);
+		const fits = (L) => L.length > 0 && L.every((t) => t.length <= cfg.max_chars && !deny.test(t));
+		const free = (it) => inPanel || it.consumedBy === undefined;
+		const line = (it) => it?.type === "black" && free(it) && it.block?.kind === "para" && !it.block.list
+			&& !(it.block.links ?? []).length && fits(linesOf(it.text));
+		// the lines are verse: by a line that runs on, or (byWord) by the word «poem» in the items before them
+		const isVerse = (L, at, byWord) => {
+			const mean = L.reduce((n, t) => n + t.length, 0) / (L.length || 1);
+			if (L.length < cfg.min_lines || leadDeny.test(L[0]) || mean < cfg.min_mean_chars || mean > cfg.max_mean_chars) return false;
+			if (L.slice(0, -1).some((t) => runOn.test(t))) return true;
+			return byWord && L.filter((t) => /[.!?]["”’)]*$/.test(t)).length <= L.length / 3
+				&& items.slice(Math.max(0, at - cfg.context_items), at).some((x) => ctx.test(String(x.text ?? "") + " " + String(x.blackAfter ?? "")));
+		};
+		const join = (text) => {
+			const raw = String(text).split("\n").map((t) => t.trim()).filter(Boolean);
+			// every line italic on its own: one italic round the whole verse, as the published pages write it
+			return raw.every((t) => /^\*[^*]+\*$/.test(t)) ? "*" + raw.map((t) => t.slice(1, -1).trim()).join("\uE0A0") + "*" : raw.join("\uE0A0");
+		};
+		for (let i = 0; i < items.length; i++) {
+			const it = items[i];
+			// a verse typed with soft breaks on the [body] tag's own line
+			if (it.type === "tag" && free(it) && (cfg.own_line_tags ?? []).includes(it.parse?.primary?.tag) && !(it.block?.links ?? []).length
+				&& String(it.blackAfter ?? "").includes("\n")) {
+				const L = linesOf(it.blackAfter);
+				if (fits(L) && isVerse(L, i, false)) items[i] = Object.assign(inPanel ? { ...it } : it, { blackAfter: join(it.blackAfter) });
+				continue;
+			}
+			if (!line(it)) continue;
+			const many = (x) => linesOf(x.text).length > 1;
+			let j = i + 1;
+			while (j < items.length && line(items[j]) && items[j].block.tight) j++;
+			const from = !many(it) && lead.test(bare(it.text)) ? i + 1 : i;
+			const L = items.slice(from, j).flatMap((x) => linesOf(x.text));
+			// by the word «poem» alone: not a run that carries on from another line (a list's tail), unless that line ends in a colon
+			const tail = from === i && it.block.tight && items[i - 1]?.type === "black" && !many(items[i - 1]) && !/:\W*$/.test(bare(items[i - 1].text));
+			if (from >= j || !isVerse(L, i, !tail)) { i = j - 1; continue; }
+			// the poem's stanzas: a paragraph that itself holds several soft-broken lines is one; so is each run of single lines
+			const out = [];
+			let open = null;
+			for (const x of items.slice(from, j)) {
+				if (open && !many(x)) { open.push(x); continue; }
+				out.push(many(x) ? [x] : (open = [x]));
+				if (many(x)) open = null;
+			}
+			const joined = out.map((g) => Object.assign(inPanel ? { ...g[0] } : g[0], { text: join(g.map((x) => x.text).join("\n")) }));
+			items.splice(from, j - from, ...joined);
+			i = from + joined.length - 1;
+		}
+	}
 
 	/**
 	 * Finds the index of the LAST whole-word (case-insensitive) occurrence of

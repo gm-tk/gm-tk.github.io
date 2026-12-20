@@ -2834,11 +2834,14 @@ class ContentConverter {
 						&& new RegExp("^(?:activity\\s*)?" + String(top.id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![0-9a-z])", "i")
 							.test(String(it.blackAfter ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}|[*_]/gu, "").trim());
 					if (oihStay) this.#dropOwnId(it, top.id, oih);
+					// a heading that says only «Example» over a table shows how the activity is done
+					// (activity_close_before.example_heading_stays; env EXAMPLEHEAD_OFF)
+					const exhStay = h !== null && this.#exampleHeading(bodyItems, bodyItems.indexOf(it));
 					// a sub-heading after the box's content that introduces the next section's accordion (a few paragraphs, then the
 					// accordion opener) closes the box (activity_close_before.heading_before_accordion; env HEADACCEND_OFF)
 					const hba = cfg.heading_before_accordion;
 					let hbaCloses = false;
-					if (h !== null && h > actHeadMax && top.hasContent && !sbsStay && !sssStay && !oihStay && hba && hba.enabled !== false
+					if (h !== null && h > actHeadMax && top.hasContent && !sbsStay && !sssStay && !oihStay && !exhStay && hba && hba.enabled !== false
 						&& !(typeof process !== "undefined" && process.env && process.env[hba.env ?? "HEADACCEND_OFF"])) {
 						const at = bodyItems.indexOf(it), accRe = new RegExp(hba.accordion_pattern ?? "^accordion", "i");
 						// the box must already hold min_content_items items of its own before the sub-heading (headings not counted)
@@ -2877,7 +2880,7 @@ class ContentConverter {
 						hajCloses = pv?.type === "tag" && pv.parse?.primary?.tag === "button"
 							&& new RegExp(haj.button_pattern ?? "journal", "i").test(`${pv.text ?? ""} ${pv.blackAfter ?? ""}`);
 					}
-					const headingCloses = (h !== null && h <= actHeadMax && !sbsStay && !sssStay && !oihStay && !stepStay
+					const headingCloses = (h !== null && h <= actHeadMax && !sbsStay && !sssStay && !oihStay && !exhStay && !stepStay
 						&& (!cfg.heading_closes_only_after_content || top.hasContent)) || hbaCloses || hajCloses;
 					// a family dialect: in a listed family a title bar reaching a still-EMPTY box is that box's title
 					// (container_auto_close.activity_close_before.title_bar_title; env ACTTITLEBAR_OFF)
@@ -3891,6 +3894,8 @@ class ContentConverter {
 							|| (actOwner === saOwner && saCfg?.force_interactive !== false)
 							// … and so is a level-pages id-led box
 							|| (actOwner === lvOwner && lvCfgBox?.force_interactive !== false)
+							// the activity's own widget stands below the character's bubble (opener_rule.character_before_data)
+							|| !!(bundle.memberItems ?? []).some((x) => x?._characterLead)
 							// … and so is a box numbered from its widget tag's tail (tail_number): it stood in for the synthetic box
 							|| (actOwner === it && !!bundle._tailNumberId)
 							// … and so is an id-heading-opened box that OWNS a widget bundle: it replaces the
@@ -4430,6 +4435,19 @@ class ContentConverter {
 							markContent();
 							run.AddNote("info", "ContentConverter",
 								`Page ${page.lessonLabel}: activity box kept open to the writer's [End activity].`);
+						} else if (!pirKey && (bundle.memberItems ?? []).some((x) => x?._characterLead)) {
+							// the character's bubble stands above the widget of the same activity: the box stays open for the widget
+							// (BoundaryBank opener_rule.character_before_data)
+							if (bundle._tailHtml) { emit(bundle._tailHtml); bundle._tailHtml = null; }
+							markContent();
+							run.AddNote("info", "ContentConverter",
+								`Page ${page.lessonLabel}: activity box kept open below the character's bubble for the activity's own widget (character_before_data).`);
+						} else if (!pirKey && !bundle._tailNumberNew && this.#bubbleLedHold(bodyItems, i, bundle, it.consumedBy, tpl)) {
+							// a character's bubble introduces the activity: the writer's text right after it is the activity's, the box stays open
+							if (bundle._tailHtml) { emit(bundle._tailHtml); bundle._tailHtml = null; }
+							markContent();
+							run.AddNote("info", "ContentConverter",
+								`Page ${page.lessonLabel}: activity box kept open past its character's speech bubble for the activity's text (bubble_led_box).`);
 						} else if (!pirKey && !bundle._tailNumberNew && this.#ownIdHeadingHold(bodyItems, i, stack, renderedHeading)) {
 							// the heading that ended the widget opens with the box's own number: it names this activity, so the box
 							// stays open and the heading and what follows it render inside (activity_close_before.own_id_heading_stays)
@@ -4745,6 +4763,13 @@ class ContentConverter {
 					parts.push(BilingualBuilder.UnbuiltBox(TablesAndGrids.contentTable(it.block, run, true, this.#norm), it.block, run,
 						"a table whose cells keep a tag the page cannot show (the MTK leak guard) — kept raw"));
 				};
+				// the table's own requests built in its cells, when that leaves no tag showing (layout_table_grid.cell_requests)
+				const _lgRequests = () => {
+					const h = TablesAndGrids.cellRequestsTable(it.block, run, this.#norm);
+					if (!h || this.#htmlLeaksResolvedTag(h)) return false;
+					if (/^\s*<div class="row/.test(h) && !stack.length) { breakRow(); parts.push(h); } else { rowFor("block"); emit(h); }
+					return true;
+				};
 				// a one-row layout table in an open activity (the scanner's unclassified_activity_lead.layout_row): its cells render in the
 				// activity, in order; a cell that would still show a tag keeps the hand-off form
 				if (it.block?._layoutRow && stack.length) {
@@ -4760,15 +4785,15 @@ class ContentConverter {
 				const grid = stack.length ? null : TablesAndGrids.layoutTableGrid(it.block.rows ?? [], run, false, this.#norm, it.block.links ?? null, it.block);
 				if (grid) {
 					if (_lgOn && this.#htmlLeaksResolvedTag(grid)) {
-						_lgFallback();
+						if (!_lgRequests()) _lgFallback();
 					} else {
 						breakRow();
-						parts.push(grid);
+						parts.push(this.#oneCellGridBox(grid, it.block.rows ?? []));
 					}
 				} else {
 					const tbl = TablesAndGrids.contentTable(it.block, run, false, this.#norm);
 					if (_lgOn && this.#htmlLeaksResolvedTag(tbl)) {
-						_lgFallback();
+						if (!_lgRequests()) _lgFallback();
 					} else {
 						rowFor("block");
 						emit(tbl);
@@ -5718,7 +5743,11 @@ class ContentConverter {
 						const _asOn = !!_as && _as.enabled !== false
 							&& !(typeof process !== "undefined" && process.env && process.env[_as.env || "RHSALWAYS_OFF"])
 							&& (_as.template_types ?? []).map(String).includes(String(DataService.Data.ModuleStructureIndex?.module_meta?.[String(run?.moduleCode || "")]?.template_type ?? ""));
-						const _rhsKw = [...(psa?.keywords ?? []), ...(_asOn ? (_as.extra_keywords ?? []) : [])];
+						// «[alert side box]», «[Alert side]» (always_side.side_word; env SIDEWORD_OFF)
+						const _swOn = _asOn && _as.side_word && _as.side_word.enabled !== false
+							&& !(typeof process !== "undefined" && process.env && process.env[_as.side_word.env || "SIDEWORD_OFF"])
+							&& !new RegExp(_as.side_word.deny_pattern ?? "(?!)", "i").test(String(it.text ?? ""));
+						const _rhsKw = [...(psa?.keywords ?? []), ...(_asOn ? (_as.extra_keywords ?? []) : []), ...(_swOn ? (_as.side_word.keywords ?? []) : [])];
 						if (psaOn) {
 							const words = it.parse.tags.map((t) => t.remainder ?? "").join(" ")
 								.toLowerCase().split(/\s+/).filter(Boolean);
@@ -5727,10 +5756,15 @@ class ContentConverter {
 									|| this.#calloutWrapsStructured(it, bodyItems, i);
 								// a right-hand box with its own words whose [end alert] follows only its own plain lines is still the side
 								// column (positional_side_alert.closed_text_run; env RHSCLOSEDTEXT_OFF)
-								const ctr = psa.closed_text_run;
+								let ctr = psa.closed_text_run;
+								if (ctr && !new RegExp(ctr.tag_pattern, "i").test(String(it.text ?? ""))) {
+									// every right-hand spelling, not only «RHS of the video» (closed_text_run.any_side; env RHSCLOSEDALL_OFF)
+									const ca = ctr.any_side;
+									ctr = ca && ca.enabled !== false && _asOn && !(typeof process !== "undefined" && process.env && process.env[ca.env ?? "RHSCLOSEDALL_OFF"])
+										? { ...ctr, ...ca } : null;
+								}
 								if (spansAhead && ctr && ctr.enabled !== false && String(it.blackAfter ?? "").trim()
-									&& !(typeof process !== "undefined" && process.env && process.env[ctr.env ?? "RHSCLOSEDTEXT_OFF"])
-									&& new RegExp(ctr.tag_pattern, "i").test(String(it.text ?? ""))) {
+									&& !(typeof process !== "undefined" && process.env && process.env[ctr.env ?? "RHSCLOSEDTEXT_OFF"])) {
 									let k = i + 1;
 									while (k < bodyItems.length && bodyItems[k].type === "black") k++;
 									if ((bodyItems[k]?.parse?.tags ?? []).some((t) => t.directive === "CONTAINER_CLOSE" && /alert|important/.test(t.tag))) { spansAhead = false; it._closedSideRun = ctr; }
@@ -5782,6 +5816,14 @@ class ContentConverter {
 							}
 						}
 					}
+					// a side alert beside plain content is the `alert top` box, the activity sidebar only beside an activity
+					// (callouts.by_tag["side alert"].beside_content; env SIDETOP_OFF)
+					const _sbc = tpl.callouts.by_tag[primary.tag]?.beside_content;
+					if (!_rhsDef && _sbc && _sbc.enabled !== false && !it._sideHold && !stack.length
+						&& !(typeof process !== "undefined" && process.env && process.env[_sbc.env || "SIDETOP_OFF"])
+						&& parts.length && parts[parts.length - 1] === tpl.body_region.content_row_close && lastRowOpenIdx >= 0
+						&& String(parts[lastRowOpenIdx]).startsWith('<div class="row')
+						&& !/class="[^"]*\bactivity\b/.test(parts.slice(lastRowOpenIdx).join("\n"))) _rhsDef = { ...tpl.callouts.by_tag[primary.tag], ..._sbc.def };
 					const _sideDef = _rhsDef ?? tpl.callouts.by_tag[primary.tag];
 					const _sideAlertOff = typeof process !== "undefined" && process.env && process.env.SIDEALERT_OFF;
 					const _sidePairOff = typeof process !== "undefined" && process.env && process.env.SIDEPAIR_OFF;
@@ -6806,8 +6848,9 @@ class ContentConverter {
 		// the pictures the writer asked for side by side share one row (MediaBuilder.sideBySidePostpass — after it).
 		// the element a request's bracketed link became is handed to the developer (#bracketLinkNote — outermost: it reads the
 		// finished body and swaps one element for one note, so no row, box or number moves).
-		const finalBody = ContentConverter.#besidePadding(ContentConverter.#untitledActivityFlag(ContentConverter.#titleAboveBox(ContentConverter.#cardAndBubbleClasses(ContentConverter.#videoSlides(ContentConverter.#clickDropSets(ContentConverter.#bracketLinkNote(ContentConverter.#levelOverview(ContentConverter.#bodyHeadingCase(ContentConverter.#carriedTagNote(ContentConverter.#dropEmptyListItems(ContentConverter.#liftVisibleTags(ContentConverter.#tagOnlyParagraphNote(ContentConverter.#redundantBold(ContentConverter.#unwrapLonePunct(ContentConverter.#mergeSplitRuns(ContentConverter.#familyRowPerBlock(ContentConverter.#familyQuoteParagraphs(
-			ContentConverter.#builtPictureNote(ContentConverter.#calloutSidePicture(MediaBuilder.productionDocPostpass(MediaBuilder.stockButtonPostpass(MediaBuilder.videoTimePostpass(MediaBuilder.videoIconPostpass(PanelsBuilder.panelTitleLevelPostpass(MediaBuilder.sideBySidePostpass(ContentConverter.#repeatedVideo(finalBody0, run), run), run), run), run), run), run), run), run), run), run), run), run), run), run), run), run), run)), page, run), page, run), page, run)))), run), run);
+		// a link only staff can open is the developer's note (MediaBuilder.staffLinkPostpass - outermost of all).
+		const finalBody = MediaBuilder.staffLinkPostpass(ContentConverter.#besidePadding(ContentConverter.#untitledActivityFlag(ContentConverter.#titleAboveBox(ContentConverter.#cardAndBubbleClasses(ContentConverter.#videoSlides(ContentConverter.#carouselSlides(ContentConverter.#listAnswers(ContentConverter.#workingLines(ContentConverter.#clickDropSets(ContentConverter.#bracketLinkNote(ContentConverter.#levelOverview(ContentConverter.#bodyHeadingCase(ContentConverter.#carriedTagNote(ContentConverter.#dropEmptyListItems(ContentConverter.#liftVisibleTags(ContentConverter.#tagOnlyParagraphNote(ContentConverter.#redundantBold(ContentConverter.#unwrapLonePunct(ContentConverter.#mergeSplitRuns(ContentConverter.#familyRowPerBlock(ContentConverter.#familyQuoteParagraphs(
+			ContentConverter.#builtPictureNote(ContentConverter.#calloutSidePicture(MediaBuilder.productionDocPostpass(MediaBuilder.stockButtonPostpass(MediaBuilder.videoTimePostpass(MediaBuilder.videoIconPostpass(PanelsBuilder.panelTitleLevelPostpass(MediaBuilder.sideBySidePostpass(ContentConverter.#repeatedVideo(finalBody0, run), run), run), run), run), run), run), run), run), run), run), run), run), run), run), run), run), run)), page, run), page, run), page, run))))))), run), run), run);
 		// a fallback-shell page that built its panels is an inquiry page too (the body class and
 		// the inquiry footer class follow, as for every other mode; its footer LINKS stay the registry's own).
 		const inquiryActive = (inquiryMode || cedInquiryMode || secInquiryMode || inqFallbackMode) && finalBody0 !== bodyHtml;
@@ -7240,9 +7283,39 @@ class ContentConverter {
 			if (held(off) || !m.startsWith("<div") !== !m.endsWith("</div>")) return m;
 			const body = inner.trim();
 			if (!body) return m;
-			return /^<(?:p|ul|ol|h\d|div|img)\b/i.test(body) ? body : `<p>${body}</p>`;
+			const prose = /^<(?:p|ul|ol|h\d|div|img)\b/i.test(body) ? body : `<p>${body}</p>`;
+			return this.#oneCellIsBox(prose, html, off, cfg.as_box) ? Utils.FillTemplate(cfg.as_box.html, { body: prose }) : prose;
 		});
 	};
+
+	/** The same box for a one-cell table the layout grid drew (its cell holds a picture): CEDO501's «Kōrero» cells. The cell's only tag is the picture's. */
+	static #oneCellGridBox(grid, rows) {
+		const c = DataService.Data.EmitTemplates.body_region?.one_cell_table_prose?.as_box;
+		const cells = rows.flat().filter((x) => String(x ?? "").trim());
+		if (!c || cells.length !== 1) return grid;
+		const red = [...String(cells[0]).matchAll(/\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]/g)].map((m) => m[1]).join(" ");
+		if ([...red.matchAll(/\[\s*([^\]\[]*)/g)].some((m) => !new RegExp(c.cell_tag_pattern, "i").test(m[1]))) return grid;
+		const m = grid.match(/^(<div class="row">\n<div class="[^"]*">\n)([\s\S]*)(\n<\/div>\n<\/div>)$/);
+		return m && this.#oneCellIsBox(m[2], "", 0, c) ? m[1] + Utils.FillTemplate(c.html, { body: m[2] }) + m[3] : grid;
+	}
+
+	/**
+	 * A ONE-CELL TABLE THAT HOLDS ONLY WORDS IS THE WRITER'S BOX: its unfolded words go in an alert box, unless it stands in an activity or a
+	 * box already, holds something to play or press, or answers a numbered question. Data body_region.one_cell_table_prose.as_box; env ONECELLBOX_OFF.
+	 */
+	static #oneCellIsBox(prose, html, off, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env || "ONECELLBOX_OFF"])) return false;
+		if (new RegExp(c.deny_pattern, "i").test(prose)) return false;
+		const own = prose.replace(/<p class="cv2-note"[^>]*>[\s\S]*?<\/p>/g, " ");
+		const paras = own.match(/<(p|li|h\d)\b[^>]*>[\s\S]*?<\/\1>/g) ?? [];
+		if (paras.length > 2 && paras.every((x) => /^<\w+[^>]*>\s*<b>(?:(?!<\/b>)[\s\S])*<\/b>\s*<\/\w+>$/.test(x))) return false;   // a list of titles
+		const text = own.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+		if (text.length < (c.min_chars ?? 50) || new RegExp(c.after_pattern, "i").test(html.slice(Math.max(0, off - 400), off))) return false;
+		const open = [];
+		for (const t of html.slice(0, off).matchAll(/<(\/?)div\b([^>]*)>/g)) { if (t[1]) open.pop(); else open.push(t[2]); }
+		const holder = new RegExp(c.holder_pattern);
+		return !open.some((a) => holder.test(a));
+	}
 
 	/** True when the box typed at item `at` holds its own words — some, no more than cfg.max_words, and not a summary
 	 *  (cfg.skip_pattern) — so it can sit in the side column. */
@@ -7569,6 +7642,217 @@ class ContentConverter {
 		return html;
 	}
 
+	/** One carousel's slides put right on the finished body (body_region.carousel_slides): a picture and its words built as two slides
+	 *  become one (pair), words typed before their picture leave the picture before (shift), videos stacked on one slide get a slide
+	 *  each (stack). Env CARPAIR_OFF / CARSHIFT_OFF / CARVIDSTACK_OFF. */
+	static #carouselSlides(html) {
+		const c = DataService.Data.EmitTemplates.body_region?.carousel_slides;
+		if (!html || !c || c.enabled === false || !html.includes("row carousel")) return html;
+		const on = (k) => c[k] && c[k].enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c[k].env]);
+		const pair = on("pair"), shift = on("shift"), stack = on("stack");
+		if (!pair && !shift && !stack) return html;
+		const balanced = (h, at, tag) => {
+			const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, "gi"); re.lastIndex = at;
+			let d = 0, m;
+			while ((m = re.exec(h)) !== null) { d += m[1] ? -1 : 1; if (!d) return re.lastIndex; }
+			return -1;
+		};
+		const mediaNote = new RegExp(c.media_note_pattern, "i"), label = new RegExp(c.tag_heading_pattern, "i");
+		// a slide's inside as its parts: m a picture or video, w words, x anything else
+		const parts = (h) => {
+			const out = [];
+			let i = 0;
+			while (i < h.length) {
+				const gap = /^\s+/.exec(h.slice(i));
+				if (gap) { i += gap[0].length; continue; }
+				if (h.startsWith("<!--", i)) {
+					const e = h.indexOf("-->", i);
+					if (e < 0) return null;
+					if (out.length) out[out.length - 1].s += "\n" + h.slice(i, e + 3);
+					i = e + 3; continue;
+				}
+				const t = /^<([a-z][a-z0-9]*)\b([^>]*)>/i.exec(h.slice(i));
+				if (!t) return null;
+				const e = /^img$/i.test(t[1]) ? i + t[0].length : balanced(h, i, t[1]);
+				if (e < 0) return null;
+				const s = h.slice(i, e);
+				i = e;
+				if (/^img$/i.test(t[1])) out.push({ k: "m", s, img: true });
+				else if (/class="videoSection\b/.test(t[2])) {
+					const prev = out[out.length - 1];
+					if (prev?.k === "n") { prev.s += "\n" + s; prev.k = "m"; prev.v = true; prev.real = /\bsrc="/.test(s); } else out.push({ k: "m", s, v: true, real: /\bsrc="/.test(s) });
+				} else if (/class="cv2-note"/.test(t[2])) out.push({ k: mediaNote.test(s.replace(/<[^>]+>/g, "")) ? "m" : "n", s });
+				else if (/class="carousel-caption"/.test(t[2])) {
+					const inner = s.slice(t[0].length, s.lastIndexOf("</div>")).trim();
+					if (!inner) continue;
+					const p = parts(inner);
+					if (!p) return null;
+					if (p.some((x) => x.k === "m") && p.every((x) => x.k === "m" || x.k === "w")) out.push(...p);
+					else out.push({ k: p.every((x) => x.k === "w") ? "w" : "x", s: inner });
+				} else out.push({ k: /^(?:p|h[1-6]|ul|ol)$/i.test(t[1]) ? "w" : "x", s, h: /^h[1-6]$/i.test(t[1]) });
+			}
+			return out;
+		};
+		const words = (w) => w.filter((x) => !(x.h && label.test(x.s.replace(/<[^>]+>/g, "").trim())));
+		const slide = (m, w) => {
+			const t = words(w).map((x) => x.s).join("\n");
+			return `<div class="${m.some((x) => x.img) ? "item image" : "item"}">\n${m.map((x) => x.s).join("\n")}${t ? `\n<div class="carousel-caption">\n${t}\n</div>` : ""}\n</div>`;
+		};
+		const starts = [...html.matchAll(/<div class="row carousel[^"]*"[^>]*>/g)].map((m) => m.index).reverse();
+		for (const at of starts) {
+			const end = balanced(html, at, "div");
+			if (end < 0) return html;
+			const box = html.slice(at, end), first = /<div class="item\b[^"]*"[^>]*>/.exec(box);
+			if (!first || /cv2-interactive|exSlideBtns/.test(box)) continue;
+			let S = [], i = first.index, ok = true;
+			for (;;) {
+				const o = /^\s*<div class="item\b[^"]*"[^>]*>/.exec(box.slice(i));
+				if (!o) break;
+				const from = i + o[0].indexOf("<"), e = balanced(box, from, "div");
+				if (e < 0) { ok = false; break; }
+				const p = parts(box.slice(i + o[0].length, e - 6)) ?? [{ k: "x" }];
+				const all = (k) => p.length > 0 && p.every((x) => x.k === k);
+				S.push({ html: box.slice(from, e), p, t: all("m") ? "M" : all("w") ? "W" : "B" });
+				i = e;
+			}
+			if (!ok || S.length < 2 || !/^\s*(?:<\/div>\s*)+$/.test(box.slice(i))) continue;
+			let changed = false, after = html.slice(end);
+			if (shift && S.length >= 3) {
+				const form = S.map((s) => s.p.map((x) => x.k).join("").replace(/(.)\1+/g, "$1"));
+				if (form[0] === "wmw" && form[form.length - 1] === "m" && form.slice(1, -1).every((f) => f === "mw")) {
+					const firstM = S[0].p.findIndex((x) => x.k === "m"), W = [S[0].p.slice(0, firstM), ...S.slice(0, -1).map((s, n) => s.p.slice(n ? 0 : firstM).filter((x) => x.k === "w"))];
+					// one numbered list a slide: the numbers run on from slide to slide
+					const runs = W.every((w) => w.length === 1 && /^<ol\b/.test(w[0].s) && balanced(w[0].s, 0, "ol") === w[0].s.length);
+					S = S.map((s, n) => {
+						const w = runs ? [{ ...W[n][0], s: W[n][0].s.replace(/^<ol\b(?:\s+start="\d+")?/, n ? `<ol start="${n + 1}"` : "<ol") }] : W[n];
+						return { html: slide(s.p.filter((x) => x.k === "m"), w), p: [], t: "B" };
+					});
+					changed = true;
+				}
+			}
+			if (pair) {
+				const out = [];
+				for (let a = 0; a < S.length;) {
+					if (S[a].t === "B") { out.push(S[a++]); continue; }
+					let b = a;
+					while (b < S.length && S[b].t !== "B") b++;
+					const run2 = S.slice(a, b), seq = run2.map((s) => s.t).join(""), made = [];
+					a = b;
+					if (seq.includes("WW") || (seq.match(/MW/g) ?? []).length < (c.pair.min_pairs ?? 2)) { out.push(...run2); continue; }
+					const wordsFirst = seq[0] === "W";
+					// the last picture's words were left below the slideshow: a heading like the other slides' and as many lines as they hold
+					const headed = run2.filter((s) => s.t === "W" && s.p[0].h), level = /^<(h\d)/.exec(headed[0]?.p[0].s ?? "")?.[1];
+					if (!wordsFirst && seq.endsWith("WM") && b === S.length && headed.length >= 2) {
+						const lead = /^(?:\s*<\/div>)*\s*<div class="row">\s*<div class="col[^"]*">\s*/.exec(after)?.[0] ?? "", most = Math.max(...run2.filter((s) => s.t === "W").map((s) => s.p.length));
+						let rest = after.slice(lead.length), got = [];
+						while (lead && got.length < most) {
+							const t = /^\s*<(p|ul|ol|h\d)>/.exec(rest);
+							if (!t || (got.length ? t[1][0] === "h" : t[1] !== level)) break;
+							const e = balanced(rest, rest.indexOf("<"), t[1]);
+							if (e < 0) break;
+							got.push({ k: "w", s: rest.slice(0, e).trim(), h: t[1][0] === "h" });
+							rest = rest.slice(e);
+						}
+						if (got.length >= 2) {
+							run2.push({ html: "", p: got, t: "W" });
+							// the row those words leave empty goes with them
+							const shut = /^\s*<\/div>\s*<\/div>/.exec(rest);
+							after = shut ? lead.replace(/\s*<div class="row">\s*<div class="col[^"]*">\s*$/, "") + rest.slice(shut[0].length) : lead + rest;
+						}
+					}
+					for (let n = 0; n < run2.length; n++) {
+						const s = run2[n];
+						if (!wordsFirst && s.t === "M" && run2[n + 1]?.t === "W") {
+							const w = run2[++n].p, heads = w.filter((x) => x.h).length;
+							if (s.p.length > 1 && heads === s.p.length && w[0].h) {
+								// so many pictures and as many titled texts: one slide for each
+								const sets = [];
+								for (const x of w) { if (x.h) sets.push([]); sets[sets.length - 1].push(x); }
+								s.p.forEach((m, q) => made.push({ html: slide([m], sets[q]), p: [], t: "B" }));
+							} else made.push({ html: slide(s.p, w), p: [], t: "B" });
+						} else if (wordsFirst && s.t === "W" && run2[n + 1]?.t === "M") {
+							const m = [];
+							while (run2[n + 1]?.t === "M") m.push(...run2[++n].p);
+							made.push({ html: slide(m, s.p), p: [], t: "B" });
+						} else made.push(s);
+					}
+					out.push(...made);
+					changed = true;
+				}
+				S = out;
+			}
+			if (stack) {
+				const v = S.map((s) => s.p.filter((x) => x.v).length);
+				if (v.some((n) => n === 1) && v.every((n) => n > 0)) S = S.flatMap((s, n) => {
+					if (v[n] < 2 || s.p.some((x) => x.k !== "w" && !x.v) || !s.p.some((x) => x.real)) return [s];
+					const before = s.p[0].k === "w", sets = [];
+					for (const x of s.p) {
+						const last = sets[sets.length - 1];
+						if (!last || (before ? x.k === "w" && last.m.length : x.v)) sets.push({ m: [], w: [] });
+						sets[sets.length - 1][x.v ? "m" : "w"].push(x);
+					}
+					if (sets.some((g) => g.m.length !== 1)) return [s];
+					changed = true;
+					return sets.map((g) => ({ html: slide(g.m, g.w), p: [], t: "B" }));
+				});
+			}
+			if (changed) html = html.slice(0, at) + box.slice(0, first.index) + S.map((s) => s.html).join("\n") + box.slice(i) + after;
+		}
+		return html;
+	}
+
+	/** A question list whose every item ends with its answer in brackets («… in Aotearoa New Zealand. [opinion]», «… moving parts. (true)») gave
+	 *  the learner the answers: they go into one note for the developer under the list (body_region.list_answers; env LISTANSWER_OFF). */
+	static #listAnswers(html) {
+		const c = this.#bodyRule("list_answers"), form = DataService.Data.EmitTemplates.red_flag?.cs_form;
+		if (!html || !c || !form) return html;
+		const tail = new RegExp(c.answer_pattern, "iu");
+		return html.replace(/<(ul|ol)\b([^>]*)>((?:(?!<\/?(?:ul|ol)\b)[\s\S])*)<\/\1>/g, (all, t, attrs, inner) => {
+			const found = [];
+			let every = true;
+			const kept = inner.replace(/<li>([\s\S]*?)<\/li>/g, (li, body) => {
+				const m = tail.exec(body);
+				if (!m) { every = false; return li; }
+				found.push(m[1].trim());
+				return `<li>${body.replace(tail, (x, w, close) => close ?? "").trim()}</li>`;
+			});
+			if (!every || found.length < c.min_items) return all;
+			return `<${t}${attrs}>${kept}</${t}>` + Utils.FillTemplate(form, { text: Utils.FillTemplate(c.note, { answers: found.map((a, i) => `${i + 1} ${a.toLowerCase()}`).join(", ") }) });
+		});
+	}
+
+	/** Lines the writer typed for the team («Merge item 6», «Reproduce chart below …», «Captions», a stock picture's name) are the red
+	 *  Writers Note, never lesson text; a form's label and a bare tag word left on a line go (body_region.working_lines; env WORKLINE_OFF). */
+	static #workingLines(html) {
+		const c = this.#bodyRule("working_lines");
+		const form = DataService.Data.EmitTemplates.red_flag?.cs_form;
+		if (!html || !c || !form) return html;
+		const note = new RegExp(c.note_pattern, "iu"), stock = new RegExp(c.stock_pattern, "iu"), tag = new RegExp(c.tag_line_pattern, "iu"), label = new RegExp(c.label_pattern, "iu"), tail = new RegExp(c.tail_pattern, "iu");
+		// an un-built interactive's box keeps the writer's lines as typed
+		const boxes = [];
+		for (const m of html.matchAll(/<div class="cv2-interactive/g)) {
+			const dv = /<(\/?)div\b[^>]*>/gi; dv.lastIndex = m.index;
+			let d = 0, x;
+			while ((x = dv.exec(html)) !== null) { d += x[1] ? -1 : 1; if (!d) break; }
+			boxes.push([m.index, x ? dv.lastIndex : html.length]);
+		}
+		return html.replace(/<(p|li|h[2-5])>((?:(?!<\/?(?:p|li|ul|ol|div|h[1-6])\b)[\s\S])*)(<\/\1>|(?=<(?:ul|ol)\b))/g, (all, t, inner, z, at) => {
+			const text = inner.replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+			if (!text || boxes.some(([a, b]) => at > a && at < b)) return all;
+			if (t === "p" && z) {
+				if (tag.test(text)) return "";
+				// a stock picture's name under the picture itself says nothing more: it goes
+				if (stock.test(text)) return html.slice(0, at).lastIndexOf("<img") > html.slice(0, at).lastIndexOf("</div>") ? "" : Utils.FillTemplate(form, { text });
+				if (note.test(text)) return Utils.FillTemplate(form, { text });
+			}
+			if (t[0] === "h" && label.test(text)) {
+				const rest = inner.replace(label, "");
+				return rest === inner ? all : rest.replace(/<[^>]+>/g, "").trim() ? `<${t}>${rest}${z}` : "";
+			}
+			return tail.test(inner) ? `<${t}>${inner.replace(tail, "")}${z}` : all;
+		});
+	}
+
 	/** KB 04A's video carousel: a video slide is a plain «item» with its title and words above the video
 	 *  (body_region.video_carousel_slides; env VIDEOSLIDE_OFF). */
 	static #videoSlides(html) {
@@ -7646,7 +7930,7 @@ class ContentConverter {
 	}
 
 	/** The last page passes: the padding beside pictures, then the knowledge base's box widths and website button labels. */
-	static #besidePadding(...a) { return this.#websiteLabels(this.#boxWidths(this.#quizBoxOnly(this.#answerPanels(this.#tabMarks(this.#supervisorRowClose(this.#besidePaddingRows(...a))))))); }
+	static #besidePadding(...a) { return this.#dragPictureClass(this.#quizQuestionAbove(this.#websiteLabels(this.#boxWidths(this.#quizBoxOnly(this.#answerPanels(this.#tabMarks(this.#supervisorRowClose(this.#besidePaddingRows(...a))))))))); }
 
 	/** One body_region rule, or null when its flag or its switch is off. */
 	static #bodyRule(name) {
@@ -8064,6 +8348,38 @@ class ContentConverter {
 			if (now !== was) html = html.slice(0, at) + now + html.slice(end);
 		}
 		return html;
+	}
+
+	/** KB 03B: «images» on a drag and drop says its dragged pieces are pictures; a sort whose pictures stand in the questions and whose
+	 *  pieces are words does not carry it (drag_picture_class; env DDIMGCLASS_OFF). */
+	static #dragPictureClass(html) {
+		const c = this.#bodyRule("drag_picture_class");
+		if (!html || !c || !html.includes("dragAndDrop")) return html;
+		return html.replace(/<div class="(dragAndDrop[^"]*)" layout="standard">/g, (all, cls, at) => {
+			if (!/\bimages\b/.test(cls)) return all;
+			const dv = /<(\/?)div\b[^>]*>/gi; dv.lastIndex = at;
+			let n = 0, m, end = -1;
+			while ((m = dv.exec(html)) !== null) { n += m[1] ? -1 : 1; if (n === 0) { end = m.index; break; } }
+			if (end < 0) return all;
+			const drags = [...html.slice(at, end).replace(/<!--[\s\S]*?-->/g, "").matchAll(/<div class="drag"[^>]*>([\s\S]*?)<\/div>/g)].map((x) => x[1]);
+			return !drags.length || drags.some((x) => /<img\b/.test(x)) ? all : all.replace(cls, cls.replace(/\s*\bimages\b/, ""));
+		});
+	}
+
+	/** KB 04A: a quiz's question stands inside the quiz. One built without a question line takes the line above it that asks
+	 *  (quiz_question_above; env MCQABOVE_OFF). */
+	static #quizQuestionAbove(html) {
+		const c = this.#bodyRule("quiz_question_above");
+		if (!html || !c || !html.includes("mcqQuestion")) return html;
+		const asks = new RegExp(c.asks, "iu");
+		return html.replace(/([ \t]*)<p>((?:(?!<\/?p\b|<div\b|<br)[\s\S])*)<\/p>(\s*<div class="multiChoiceQuiz[^"]*">\s*<div class="row">\s*<div class="col-12 mcqQuestion">)(\s*)(?=<div class="mcqOptions">)/g, (all, ind, said, open, gap) => {
+			const cut = [...said.matchAll(/[.?!](?:<\/\w+>)*\s+(?=["“‘']?(?:<\w+>)?\p{Lu})/gu)].map((m) => m.index + m[0].length);
+			const even = (x) => ["b", "i", "u", "a", "span"].every((t) => (x.match(new RegExp("<" + t + "\\b", "g")) ?? []).length === (x.match(new RegExp("</" + t + ">", "g")) ?? []).length);
+			const at = cut.length ? cut[cut.length - 1] : 0, over = said.slice(0, at).trim(), last = said.slice(at).trim();
+			if (!asks.test(last.replace(/<[^>]*>/g, "").trim()) || !even(over) || !even(last)) return all;
+			const q = last.replace(/^<b>((?:(?!<\/?b>)[\s\S])*)<\/b>$/, "$1");
+			return (over ? ind + "<p>" + over + "</p>" : "") + (over ? open : open.replace(/^\s*\n/, "")) + gap + "<p class=\"mcqQuestionText\">" + q + "</p>" + gap;
+		});
 	}
 
 	/** KB 05D: a website button that holds the writer's note about the link, or the name the text has just given, reads «Go to website»
@@ -15221,10 +15537,33 @@ class ContentConverter {
 			if (c.type === "black" && !String(c.text ?? "").trim()) continue;
 			if (c.type === "tag" && !c.parse?.primary) continue;   // a red note
 			if (c.type !== "tag" || renderedHeading(c.parse?.primary) === null) return false;
+			if (this.#exampleHeading(bodyItems, k)) return true;
 			const words = String(c.blackAfter ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}|[*_]/gu, "").trim();
 			const own = new RegExp("^(?:activity\\s*)?" + String(top.id).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![0-9a-z])", "i").test(words);
 			if (own) this.#dropOwnId(c, top.id, cfg);
 			return own;
+		}
+		return false;
+	};
+
+	/**
+	 * A heading that says only «Example» with a table as the next thing after it: the open activity's own example
+	 * (Emit_Templates container_auto_close.activity_close_before.example_heading_stays; env EXAMPLEHEAD_OFF).
+	 *
+	 * @returns {boolean}
+	 */
+	static #exampleHeading(bodyItems, k) {
+		const cfg = DataService.Data.EmitTemplates.container_auto_close?.activity_close_before?.example_heading_stays;
+		if (!cfg || cfg.enabled === false || k < 0) return false;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "EXAMPLEHEAD_OFF"]) return false;
+		const words = String(bodyItems[k].blackAfter ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}|[*_]/gu, "").trim();
+		if (!new RegExp(cfg.head_pattern, "i").test(words)) return false;
+		for (let q = k + 1; q < bodyItems.length; q++) {
+			const c = bodyItems[q];
+			if (c.type === "table") return c.consumedBy === undefined;
+			if (c.type === "black" && !String(c.text ?? "").trim()) continue;
+			if (c.type === "tag" && (!c.parse?.primary || c.parse.primary.tag === "table")) continue;   // a red note, the [table] tag
+			return false;
 		}
 		return false;
 	};
@@ -15335,6 +15674,29 @@ class ContentConverter {
 			if (p.directive === "CONTAINER_OPEN") depth++;
 			content = true;
 			if (!(wea?.alert_own_tags ?? []).includes(p.tag)) tailAlert = null;
+		}
+		return false;
+	}
+
+	/**
+	 * THE BUBBLE THAT OPENS AN ACTIVITY IS NOT THE ACTIVITY. «[Activity 1A] / [H3] … / [speech bubble] Which one should I choose? / [Body] For each of
+	 * the following, decide …»: the next thing typed is text, so it is the activity's (activity_wrapper.bubble_led_box; env BUBBLELED_OFF).
+	 */
+	static #bubbleLedHold(bodyItems, i, bundle, ownerIdx, tpl) {
+		const cfg = tpl.activity_wrapper?.bubble_led_box;
+		if (!cfg || cfg.enabled === false || !(cfg.types ?? []).includes(bundle.type) || bundle.extraTypes?.length) return false;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "BUBBLELED_OFF"]) return false;
+		const strays = [], stay = () => { for (const x of strays) x._dbxStrayCloser = true; return true; };
+		for (let j = i + 1; j < bodyItems.length; j++) {
+			const c = bodyItems[j];
+			if (!c || c._consumed || c.consumedBy === ownerIdx) continue;
+			if (c.consumedBy !== undefined && c.consumedBy !== null) return false;
+			const p = c.parse?.primary;
+			if (c.type === "black") { if (String(c.text ?? "").trim()) return stay(); continue; }
+			if (c.type !== "tag") return false;
+			if (!p) continue;
+			if (p.directive === "CONTAINER_CLOSE" && (cfg.skip_closers ?? []).includes(p.tag)) { strays.push(c); continue; }
+			return (cfg.text_tags ?? []).includes(p.tag) && stay();
 		}
 		return false;
 	}
@@ -16928,6 +17290,14 @@ class ContentConverter {
 					&& (_wdk.template_types ?? ["Inquiry"]).map(String).includes(String(DataService.Data.ModuleStructureIndex?.module_meta?.[String(run?.moduleCode || "")]?.template_type ?? "")))
 					_hHtml = _hHtml.replace(/^<h(\d)/, `<h$1 data-wdp="${digit}"`);
 			}
+			// (the same marker for a writer's [H3] that opens a Fundamentals panel: first_heading_level.writer_h3_fundamentals; env PANELFH3_OFF)
+			{
+				const _wf3 = tpl.body_region?.fundamentals_panels?.first_heading_level?.writer_h3_fundamentals;
+				if (_wf3 && _wf3.enabled !== false && (_wf3.digits ?? [3]).includes(digit) && /^h\d$/.test(tag) && !/data-wdp=/.test(_hHtml)
+					&& !(typeof process !== "undefined" && process.env && process.env[_wf3.env])
+					&& (_wf3.template_types ?? []).includes(String(DataService.Data.ModuleStructureIndex?.module_meta?.[String(run?.moduleCode || "")]?.template_type ?? "")))
+					_hHtml = _hHtml.replace(/^<h(\d)/, `<h$1 data-wdp="${digit}"`);
+			}
 			out.push(_hHtml);
 			if (_hdgInstr) out.push(NotesAndComments.redFlag(`${_hdgInstr}`, run, "todo"));
 			if (softTail) out.push(...ListsAndRuns.renderBlackText(softTail, run, it.block?.links));
@@ -17004,7 +17374,7 @@ class ContentConverter {
 			const _ml = this.#mathsLibraryImage(it, run);
 			if (_ml) { out.push(..._ml); return out; }
 			// a generic media-item reference whose own URL is a video is that video (see #mediaItemVideoUrl)
-			const _miv = this.#mediaItemVideoUrl(it);
+			const _miv = this.#mediaItemVideoUrl(it, run);
 			if (_miv) { it._mediaUrl = _miv; return out.concat(MediaBuilder.media(it, bodyItems, i, "video", run, this.#norm)); }
 			if (this.#imageNoteOverTable(it, bodyItems, i, run)) return out;
 			return out.concat(MediaBuilder.image(it, bodyItems, i, run));
@@ -17766,7 +18136,7 @@ class ContentConverter {
 	 * is returned and the element renders as the video embed; otherwise "" (the image path). Data
 	 * elements.media_item_video {aliases, host_pattern}; env MEDIAITEMVIDEO_OFF.
 	 */
-	static #mediaItemVideoUrl(it) {
+	static #mediaItemVideoUrl(it, run) {
 		const cfg = DataService.Data.EmitTemplates.elements?.media_item_video;
 		if (!cfg || cfg.enabled === false) return "";
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "MEDIAITEMVIDEO_OFF"]) return "";
@@ -17775,7 +18145,9 @@ class ContentConverter {
 		const url = String(it.block?.links?.[0]?.target
 			?? `${it.text ?? ""} ${it.blackAfter ?? ""}`.match(/https?:\/\/[^\s\]\)"<>]+/)?.[0] ?? "").trim();
 		const hostRe = new RegExp(cfg.host_pattern ?? "youtube\\.com/(?:watch\\?|shorts/|embed/|live/)|youtu\\.be/|vimeo\\.com/(?:video/)?\\d", "i");
-		return url && hostRe.test(url) ? url : "";
+		if (url && hostRe.test(url)) return url;
+		// no address of its own: the Media List row with the reference's number says what the item is (list_row)
+		return url ? "" : MediaBuilder.MediaListVideoByNumber(it, run, hostRe);
 	}
 
 	/**
@@ -19200,6 +19572,8 @@ ${nx.blackAfter ?? ""}`;
 			// through the NORMAL body-path image emitter, so it carries the same standard
 			// Mode P/D placeholder-image and caption conventions as any other body image.
 			renderImage: (imgItem) => MediaBuilder.image(imgItem, [imgItem], 0, run).join("\n"),
+			// a button the writer typed inside a panel, drawn as the page draws it (accordion.panel_delimiters.button_member)
+			renderButton: (btnItem) => (this.#element(btnItem, [btnItem], 0, [], run) ?? []).filter(Boolean).join("\n"),
 		});
 		// a bilingual module's flip-card bundle whose table names the card faces builds its reo / eng cards (the
 		// bilingual section's bundles included). Data elements.dual_language.face_cards; env REOFACECARD_OFF.
@@ -19316,6 +19690,7 @@ ${nx.blackAfter ?? ""}`;
 		// the learner's words on the widget's own tag line, and a lead line the writer's marks split, show before the box too
 		// (interactive_placeholder.lead_body_release.tag_line; env BOXLEADTAG_OFF)
 		this.#leadTagLine(bundle, tpl, released, tailRel);
+		this.#leadAskLines(bundle, tpl, released, tailRel);
 		// THE TITLE AND [BODY] LINE TYPED IN THE WIDGET'S OWN TABLE CELL render before the box and leave the cell
 		// (interactive_placeholder.cell_lead_release; env CELLLEADREL_OFF)
 		const cellLead = this.#cellLeadRelease(bundle, tpl, run, opts);
@@ -19790,6 +20165,81 @@ ${nx.blackAfter ?? ""}`;
 		const block = { ...m.block, rows: [[cell, ...rows[0].slice(1)], ...rows.slice(1)] };
 		return { member: m, block, html: out.join("\n") };
 	};
+
+	/**
+	 * AN UNTAGGED INSTRUCTION AT THE TOP OF AN UNBUILT WIDGET: «[Activity: embedded] / Match these definitions to the correct title. / <table>». A line
+	 * that opens with what to do (cue_pattern), or the sentence straight before such a line, ahead of the widget's data
+	 * (lead_body_release.tag_line.untagged_instruction; env BOXLEADASK_OFF).
+	 */
+	static #leadAskLines(bundle, tpl, released, tail) {
+		const parent = tpl?.lead_body_release?.tag_line, cfg = parent?.untagged_instruction;
+		if (!cfg || cfg.enabled === false || (bundle.extraTypes ?? []).some((t) => !(cfg.types ?? []).includes(t))) return;
+		// the instruction straight before the widget's table, past a red note, the widget's picture or its address
+		// (untagged_instruction.past_notes; env BOXLEADPAST_OFF)
+		const pn = cfg.past_notes;
+		const past = !!pn && pn.enabled !== false && (cfg.types ?? []).includes(bundle.type) && !(typeof process !== "undefined" && process.env && process.env[pn.env ?? "BOXLEADPAST_OFF"]);
+		const addrRe = past ? new RegExp(pn.address_pattern, "i") : null, stepTags = new Set(past ? pn.step_over_tags ?? [] : []);
+		const noteRe = past && pn.note_tail_pattern ? new RegExp(pn.note_tail_pattern, "i") : null;
+		let prev = null;
+		const all = [...(bundle.openerItems ?? []), ...(bundle.memberItems ?? [])].filter(Boolean);
+		const deny = new RegExp(parent.deny_pattern, "i"), dataRe = new RegExp(parent.data_start_pattern, "i"), devRe = new RegExp(parent.developer_pattern, "i");
+		let n = 0;
+		for (let i = 0; i < all.length; i++) {
+			const m = all[i];
+			if (released.has(m)) continue;
+			if (tail.has(m)) break;
+			if (m.type === "black") {
+				if (!String(m.text ?? "").trim()) continue;
+				if (past && addrRe.test(String(m.text))) continue;
+				// the bullets that finish an instruction ending in a colon («For each one: / • choose the text type»), with the data after them
+				if (past && prev && /:\s*\**$/.test(String(prev._leadText)) && /^\s*[•▪◦]\s/.test(String(m.text))) {
+					let k = i; while (k < all.length && all[k].type === "black" && /^\s*[•▪◦]\s/.test(String(all[k].text ?? ""))) k++;
+					const set = all.slice(i, k);
+					if (set.length <= (pn.max_bullets ?? 5) && k < all.length && !set.some((x) => dataRe.test(String(x.text)) || deny.test(String(x.text)) || /\u2705|\u{1f534}/u.test(String(x.block?.text ?? x.text)) || (x.block?.marks ?? []).length)) {
+						prev._leadText += "\n" + set.map((x) => String(x.text).trim()).join("\n");
+						i = k - 1; prev = null; continue;
+					}
+				}
+				if (!this.#leadAsk(all, i, bundle, cfg, deny, dataRe, devRe, n)) break;
+				m._leadText = String(m.text).trim(); released.add(m); n++; prev = m;
+				continue;
+			}
+			const p = m.parse?.primary, own = String(m.blackAfter ?? "").trim();
+			if (m.type !== "tag") break;
+			if (past && own) {
+				const nw = own.split(/\s+/).length;
+				if ((!p && addrRe.test(own)) || (stepTags.has(p?.tag) && (addrRe.test(own) || nw <= 4))) continue;       // the widget's picture
+				// the widget's own tag with its title or the address of its source, when no other part has a tag with words
+				if (p?.directive === "INTERACTIVE" && (addrRe.test(own) || nw <= (pn.title_max_words ?? 9))
+					&& !all.some((x) => x !== m && x.type === "tag" && x.parse?.primary?.directive === "INTERACTIVE" && String(x.blackAfter ?? "").trim())) continue;
+				if (p?.tag === "body" && (m.parse?.tags ?? []).length === 1 && !/\n/.test(own) && !m.block?.list && !deny.test(own) && !devRe.test(own)
+					&& own.split(/\s+/).length >= (pn.min_words ?? 5) && !all.some((x) => x !== m && x.block && x.block === m.block)
+					&& all.slice(i + 1).some((x) => x.type === "table") && n < (pn.max_lines ?? 3)) { m._leadText = noteRe ? own.replace(noteRe, "").trim() : own; released.add(m); n++; prev = m; continue; }
+			}
+			if (own) break;   // the widget's own bare tag, or a red note, is stepped over
+			if (past && p && stepTags.has(p.tag)) continue;
+			if (p && p.directive !== "INTERACTIVE" && p.tag !== "activity") break;
+		}
+		if (!n) return;
+		const order = [...released].sort((a, b) => all.indexOf(a) - all.indexOf(b)), keep = released.keepInBox;
+		released.clear();
+		for (const x of order) released.add(x);
+		if (keep) released.keepInBox = keep;
+	}
+
+	static #leadAsk(all, i, bundle, cfg, deny, dataRe, devRe, taken) {
+		if (!cfg || cfg.enabled === false || taken >= (cfg.max_lines ?? 2) || !(cfg.types ?? []).includes(bundle.type)) return false;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "BOXLEADASK_OFF"]) return false;
+		const cue = new RegExp(cfg.cue_pattern, "i"), no = new RegExp(cfg.reject_pattern, "i"), t = (m) => (m?.type === "black" ? String(m.text ?? "").trim() : "");
+		const ok = (x) => x && !/\n/.test(x) && !no.test(x) && !deny.test(x) && !dataRe.test(x) && !devRe.test(x) && /[.:?!]["”’*]*$/.test(x) && x.split(/\s+/).length >= (cfg.min_words ?? 5);
+		const plain = (m) => !m.block?.list && !(m.block?.marks ?? []).length && !/\u{1f534}/u.test(String(m.block?.text ?? ""));
+		const x = t(all[i]);
+		if (!ok(x) || !plain(all[i])) return false;
+		const next = all[i + 1];
+		const rest = all.slice(i + 1).some((m) => m.type === "table" || t(m) || String(m.blackAfter ?? "").trim());
+		if (!rest) return false;
+		return cue.test(x) || (ok(t(next)) && plain(next) && cue.test(t(next)) && all.slice(i + 2).length > 0);
+	}
 
 	/**
 	 * THE LEARNER'S WORDS BEFORE AN UN-BUILT WIDGET'S DATA, IN TWO MORE FORMS. (1) Typed on the widget's own tag line («[Drag and drop]

@@ -1165,6 +1165,17 @@ class PanelsBuilder {
 				tagRe.lastIndex = Math.max(tagRe.lastIndex, last);
 				continue;
 			}
+			// a writer's [H3] opening a Fundamentals panel keeps its level (first_heading_level.writer_h3_fundamentals; env PANELFH3_OFF)
+			const wf3 = cfg.writer_h3_fundamentals;
+			if (wf3 && wf3.enabled !== false && !inqPanel && wdp && (wf3.digits ?? [3]).map(Number).includes(Number(wdp[1]))
+				&& !(typeof process !== "undefined" && process.env && process.env[wf3.env])) {
+				const keep = Number(wf3.keep_level ?? 3), closeF = `</${tag}>`, cf = html.indexOf(closeF, m.index + m[0].length);
+				if (cf < 0 || cur === keep) continue;
+				out += html.slice(last, m.index) + `<h${keep}${m[3]}>` + html.slice(m.index + m[0].length, cf) + `</h${keep}>`;
+				last = cf + closeF.length; changed++;
+				tagRe.lastIndex = Math.max(tagRe.lastIndex, last);
+				continue;
+			}
 			if (cur === lvl) continue;
 			// a writer's level-3 heading (level 4 here) goes to level 3 under the panel's label, not 2 (first_heading_level.writer_h3; env PANELH3_OFF)
 			const w3 = cfg.writer_h3;

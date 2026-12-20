@@ -104,6 +104,10 @@ class MediaListParser {
 		const want = head(first), width = first.rows[0].length, out = [];
 		for (let k = blocks.indexOf(first) + 1; k > 0 && k < blocks.length; k++) {
 			const b = blocks[k];
+			// the same first headings, whatever the last ones say (split_tables.same_first_columns; env MLSPLITCOLS_OFF)
+			const sc = cfg.same_first_columns;
+			if (sc && sc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sc.env]) && b.kind === "table" && b.rows?.length && head(b) !== want
+				&& width >= sc.min && b.rows[0].length >= sc.min && head(b).split("|").slice(0, sc.min).join("|") === want.split("|").slice(0, sc.min).join("|")) { out.push({ block: b, from: 1 }); continue; }
 			if (b.kind !== "table" || !b.rows?.length || b.rows[0].length !== width) continue;
 			if (head(b) === want) out.push({ block: b, from: 1 });
 			else if (b.rows.every((r) => !r.length || r.length === width) && new RegExp(cfg.item_no_pattern).test(this.#cleanCell(b.rows[0][0]))) out.push({ block: b, from: 0 });

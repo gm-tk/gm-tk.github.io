@@ -194,6 +194,7 @@ class MediaBuilder {
 		if (!url && tpl.title_lines?.tag_address && !(typeof process !== "undefined" && process.env && process.env[tpl.title_lines.env ?? "PICSLOT_OFF"]))
 			url = this.CanonicalStockUrl(String(it.text ?? "").match(/https?:\/\/(?:www\.)?istockphoto\.com\/[^\s\]\)"<>]+/)?.[0] ?? "");
 		if (!url && titleLines.size) { const [k, t] = titleLines.entries().next().value; url = this.CanonicalStockUrl(t); titleLines.delete(k); }
+		if (!url) url = this.MediaListPictureByNumber(it, run);   // «[Insert media item 37]»: its Media List row names the picture
 
 		// filename: iStock id when present (data rule), else a slug
 		const istockId = url.match(/gm-?(\d{6,10})/)?.[1] ?? null;
@@ -1270,6 +1271,66 @@ class MediaBuilder {
 		return out + one(src.slice(i));
 	}
 
+	/**
+	 * A LINK ONLY STAFF CAN OPEN IS THE DEVELOPER'S NOTE. The writer's working copies (SharePoint, Outlook, Google Drive / Docs) send a
+	 * learner to a sign-in page: a button keeps its label with an empty address, linked words become plain words, a line that is only
+	 * a file's name or the address goes, and the address stands in a Designer To Do beside it. Hand-off boxes and notes are left.
+	 * Data elements.staff_link; env STAFFLINK_OFF.
+	 * @param {string} bodyHtml - the finished page body
+	 * @param {ConversionRun} run - the run
+	 * @returns {string} the body
+	 */
+	static staffLinkPostpass(bodyHtml, run) {
+		const c = DataService.Data.EmitTemplates.elements?.staff_link, src = String(bodyHtml ?? "");
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env])) return bodyHtml;
+		const host = new RegExp(c.host_pattern, "i"), open = new RegExp(c.open_pattern, "i"), file = new RegExp(c.file_name_pattern, "i"), addr = new RegExp(c.address_pattern, "i");
+		const staff = (h) => { const u = h.replace(/&amp;/g, "&"); return host.test(u) && !open.test(u); };
+		const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+		const form = DataService.Data.EmitTemplates.red_flag?.todo_form ?? "<p class=\"cv2-note\" style=\"color: red; font-weight: bold;\">Designer To Do: {text}</p>";
+		const note = (kind, label, url) => Utils.FillTemplate(form, { text: Utils.FillTemplate(c[`note_${kind}`], { label, url }) });
+		const A = /<a\b([^>]*?)\bhref="(https?:[^"]+)"([^>]*)>((?:(?!<a\b|<\/a>)[\s\S])*)<\/a>/g;
+		const one = (seg) => {
+			// a button: its label stays, its address goes to the note after it
+			// the same file twice in a row, the second button labelled with the bare file name: one button
+			let s = seg.replace(/(<a\b[^>]*\bhref="(https?:[^"]+)"[^>]*>\s*<div\b[^>]*class="[^"]*button[^"]*"[^>]*>[^<]*<\/div>\s*<\/a>)\s*<a\b[^>]*\bhref="\2"[^>]*>\s*<div\b[^>]*class="[^"]*button[^"]*"[^>]*>([^<]*)<\/div>\s*<\/a>/g,
+				(whole, first, href, label) => (staff(href) && file.test(label) ? first : whole));
+			s = s.replace(A, (whole, pre, href, post, inner, off, str) => {
+				if (!staff(href) || !/^\s*<div\b[^>]*class="[^"]*button/i.test(inner)) return whole;
+				const bare = `<a${pre}href=""${post}>${inner}</a>`, next = str.slice(off + whole.length, off + whole.length + 1500);
+				const said = /^(?:\s|<\/div>|<a\b[^>]*>(?:(?!<\/a>)[\s\S])*<\/a>|<p class="cv2-note"[^>]*>(?:(?!<\/p>)[\s\S])*<\/p>)*/.exec(next)[0].includes(href);
+				return said ? bare : `${bare}\n${note("button", text(inner), href)}`;
+			});
+			// words: the innermost line that holds them keeps the words and is followed by the note
+			s = s.replace(/<(p|li|td|th|h[1-6])\b([^>]*)>((?:(?!<(?:p|li|td|th|h[1-6]|div|ul|ol|table)\b|<\/\1>)[\s\S])*)<\/\1>/g, (whole, el, attrs, inner) => {
+				if (/cv2-note/.test(attrs)) return whole;
+				const notes = []; let alone = null;
+				const kept = inner.replace(A, (w, pre, href, post, label) => {
+					if (!staff(href)) return w;
+					const t = text(label), raw = addr.test(t), only = text(inner) === t;
+					if (!t) return w;
+					const gone = raw || (only && file.test(t)); if (gone && only) alone = true;
+					notes.push(note(gone ? "file" : "words", raw ? "linked document" : t, href));
+					return gone ? "" : label;
+				});
+				if (!notes.length) return whole;
+				const N = [...new Set(notes)].join("\n"), left = kept.replace(/\(\s*\)/g, "");
+				if (alone || !text(left)) return el === "p" || /^h/.test(el) ? N : `<${el}${attrs}>${N}</${el}>`;
+				return el === "p" || /^h/.test(el) ? `<${el}${attrs}>${left.trimEnd()}</${el}>\n${N}` : `<${el}${attrs}>${left.trimEnd()}\n${N}</${el}>`;
+			});
+			return s;
+		};
+		let out = "", i = 0, m; const box = /<div class="cv2-interactive/g;
+		while ((m = box.exec(src))) {
+			if (m.index < i) continue;
+			out += one(src.slice(i, m.index));
+			const r = /<div\b|<\/div>/g; r.lastIndex = m.index;
+			let depth = 0, mm, end = src.length;
+			while ((mm = r.exec(src))) { depth += mm[0] === "</div>" ? -1 : 1; if (depth === 0) { end = r.lastIndex; break; } }
+			out += src.slice(m.index, end); i = end; box.lastIndex = end;
+		}
+		return out + one(src.slice(i));
+	}
+
 	/** The production-document pass (see productionDocPostpass). */
 	static #productionDocPass(bodyHtml, run) {
 		const c = DataService.Data.EmitTemplates.elements?.production_doc_link;
@@ -1449,6 +1510,42 @@ class MediaBuilder {
 		// the title-only form: the shared words alone must reach min_score (the same-page weight is not a word)
 		if (titleOnly && (scored[0].s - (page !== null && scored[0].m.wtPage === page ? weight : 0)) < (to.min_score ?? 2)) return undefined;
 		return take(scored[0].m);
+	}
+
+	/**
+	 * The video address of the Media List row a kind-less reference names by number («[Insert media item 27]», row 27 a
+	 * video): only where one row of the list carries that number, its type is a video and its address is one the page embeds.
+	 * Data elements.media_item_video.list_row; env MLNUMVIDEO_OFF.
+	 * @returns {string} the address, or "" (the image path)
+	 */
+	static MediaListVideoByNumber(it, run, hostRe) {
+		const c = DataService.Data.EmitTemplates.elements?.media_item_video?.list_row;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env])) return "";
+		const own = `${it?.text ?? ""} ${it?.blackAfter ?? ""}`;
+		const n = own.match(new RegExp(c.number_pattern, "i"))?.[1];
+		if (!n || new RegExp(c.deny_pattern, "i").test(own)) return "";
+		const rows = (run?.mediaItems ?? []).filter((m) => parseInt(String(m.itemNo ?? "").replace(/\D/g, ""), 10) === +n);
+		if (rows.length !== 1 || !new RegExp(c.row_type_pattern, "i").test(String(rows[0].itemType ?? ""))) return "";
+		const url = String(rows[0].url ?? "").trim();
+		return hostRe.test(url) ? url : "";
+	}
+
+	/**
+	 * The stock picture of the Media List row a picture request names by number, where the request carries no address: one row with
+	 * that number, its type no video or sound, its source a stock picture's address or «Stock photo ID:1217050720».
+	 * Data image.list_row; env MLNUMPICTURE_OFF.
+	 * @returns {string} the picture's stock address (the row's description as its words), or ""
+	 */
+	static MediaListPictureByNumber(it, run) {
+		const c = DataService.Data.EmitTemplates.image?.list_row;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env])) return "";
+		const own = `${it?.text ?? ""}`, n = own.match(new RegExp(c.number_pattern, "i"))?.[1];
+		if (!n || new RegExp(c.deny_pattern, "i").test(own)) return "";
+		const rows = (run?.mediaItems ?? []).filter((m) => parseInt(String(m.itemNo ?? "").replace(/\D/g, ""), 10) === +n);
+		if (rows.length !== 1 || new RegExp(c.row_type_deny, "i").test(String(rows[0].itemType ?? ""))) return "";
+		const u = String(rows[0].url ?? ""), id = u.match(new RegExp(c.id_pattern, "i"))?.[1];
+		if (/^https?:/i.test(u)) return /istockphoto/i.test(u) && /gm-?\d{6,10}/.test(u) ? this.CanonicalStockUrl(u) : "";
+		return id ? `https://www.istockphoto.com/photo/${Utils.Slugify(String(rows[0].description ?? "")) || "picture"}-gm${id}` : "";
 	}
 
 	/** The Media List row's address when the page can embed it (embed_host_pattern); otherwise it is kept on

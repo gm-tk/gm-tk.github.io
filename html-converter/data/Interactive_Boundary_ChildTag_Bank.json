@@ -42,6 +42,33 @@
 				"bold_line_max_words": 12,
 				"max_items": 80
 			},
+			"link_names_widget": {
+				"_doc": "«If so, pop down to the create mahi. [Link to create Click Drop Activity 6].» (XDLS903 lesson 1): the red words ask for a link to another tile. Read as a seventh click drop, they broke the writer's set of six tiles and the whole set stayed on the hand-off page; the published page builds the six.",
+				"enabled": true,
+				"env": "LINKNAMESWIDGET_OFF",
+				"pattern": "^\\[\\s*link\\s+to\\s+(?!external)[^\\]]*\\b(?:click\\s*drop|accordion)\\b[^\\]]*\\]",
+				"read_as": "[link]"
+			},
+			"video_set": {
+				"_doc": "A SLIDESHOW OF VIDEOS HOLDS THE WRITER'S RUN OF VIDEOS. «[Video Slideshow]», two or more «[Video]» lines, then a speech bubble, a heading or a paragraph (XDLS908, XGF9002, ENO2060): the capture ran on into what follows, the builder gave up and the videos stood loose, one under another. «[Insert carousel??]» (XGF9003) and «[insert media] slide show – 5x videos» (HPFUN202) were not read as a request at all. The published pages build one slideshow of the videos.",
+				"enabled": true,
+				"env": "VIDEOSET_OFF",
+				"request_pattern": "^\\s*\\[\\s*insert\\b[^\\]]*(?:\\bcarousel\\b[^\\]]*\\]|\\][^\\[]*\\bslide\\s*show\\b)",
+				"url_pattern": "youtu\\.?be|youtube\\.com|vimeo\\.com",
+				"text_tags": ["body", "h3", "h4", "h5"],
+				"title_tags": ["title bar", "h3", "h4", "h5"],
+				"host_tags": ["click drop", "modal", "accordion", "tabs", "hint slider"],
+				"host_look_back": 40,
+				"max_text_between": 2,
+				"min_videos": 2
+			},
+			"accordion_word_number": {
+				"_doc": "«[Accordion one:] Introduction», «[Accordion two: Safety]» (XDLS903 to XDLS906, ENGI405): the writer numbers the panels in words. Read as «[Accordion 1]», «[Accordion 2: Safety]», the rules for a numbered set apply: a video or a thought bubble inside a panel stays in it, as on the published pages, instead of cutting the accordion in two.",
+				"enabled": true,
+				"env": "ACCWORDNUM_OFF",
+				"words": ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"],
+				"pattern": "(\\[\\s*accordion)\\s+(one|two|three|four|five|six|seven|eight|nine|ten)\\b\\s*[:.–-]?\\s*([^\\]]*)\\]"
+			},
 			"accordion_dash_number": {
 				"_doc": "THE PANEL NUMBER AFTER A DASH. «[Accordion – Tab 1]» … «[Accordion – Tab 4]» (PWY1001 lesson 2.1) and «[accordion – 2]» number the accordion's panels as «[accordion 2]» does. The dash hid the number, so the panel that follows a panel with a table opened a second accordion, and the third and fourth panels stayed on the hand-off page; the published page is one accordion of four. The tag is read as «[accordion N]».",
 				"enabled": true,
@@ -72,6 +99,33 @@
 				"link_pattern": "^\\[?\\s*link\\s*[\\]:]?\\s*$",
 				"label_pattern": "^\\[\\s*label\\b"
 			},
+			"upload_note_on_button": {
+				"_doc": "A NOTE ON THE UPLOAD BUTTON'S OWN LINE IS NOT A SECOND BUTTON. «[Button] Go to dropbox [Dropbox to trigger engagement]» (BLL261–BLL266), «[Button] Upload to dropbox [Upload to checkpoint 2 dropbox]» (HPCH401): the note names the dropbox, so it opened an upload box of its own and the page showed the button twice; the published pages show it once. The note is read as the engagement mark other modules type there.",
+				"enabled": true,
+				"env": "UPNOTEBTN_OFF",
+				"dropbox_pattern": "drop\\s*-?\\s*box",
+				"read_as": "[trigger engagement]"
+			},
+			"character_before_data": {
+				"_doc": "A CHARACTER'S SPEECH BUBBLE BETWEEN THE WIDGET'S TAG AND ITS DATA. «[Activity 1A] [drag and drop]», «[H3] Fact or fiction?», «[insert kea] [kea speech bubble] Do you know the difference …?», the instruction, the table (ENWJ106, WJFUN110 / 111 / 113 / 206, ENWJ108). The bubble is a widget of its own, so it closed the drag and drop with nothing in it, and the bubble, the instruction and the table all left the activity box. The published pages hold title, bubble, instruction and widget in the one box. The widget's tag is read below the bubble; «[Activity N] [widget]» typed in one span is split, the activity staying where it was.",
+				"enabled": true,
+				"env": "CHARLEAD_OFF",
+				"widget_tags": ["drag and drop", "reorder", "memory", "memory game", "mcq", "radio quiz", "dropdown", "dropquiz", "typing", "word drag", "word select", "self check", "wordsearch", "crossword"],
+				"bubble_pattern": "\\[[^\\]]*\\b(?:speech|thought) ?bubble",
+				"bubble_end_pattern": "\\[[^\\]]*(?:\\bend\\b[^\\]]*bubble|bubble ends?\\b)",
+				"closer_text": "[speech bubble ends]",
+				"skip_pattern": "mtk|quick ?eval|go to quiz",
+				"activity_pattern": "^(\\[\\s*activity\\s*\\d{1,2}\\s*[a-z]?\\s*\\])\\s*(\\[.+)$",
+				"lead_tags": ["h3", "h4", "h5", "heading", "activity heading", "body"],
+				"data_stop_tags": ["activity", "h2", "end activity"],
+				"max_lead": 3,
+				"max_bubble": 3,
+				"named_columns_cue": "\\b(?:box(?:es)?|columns?|groups?|categor(?:y|ies))\\b",
+				"lines_to_table_tags": ["body", "correct", "supervisor note"],
+				"lines_to_table_need": "supervisor note",
+				"max_lines_to_table": 4,
+				"data_window": 8
+			},
 			"table_cell_accordion": {
 				"_doc": "AN ACCORDION TYPED AS A TABLE OF NUMBERED CELLS. «[Accordion]» then a table whose cells each open with a numbered accordion tag: one cell a panel («[Accordion 1] Casual vs respectful language / [Body] In Samoan culture …»), or a title cell and a text cell («[accordion 1] / Check the agreement ║ [accordion text 1] / Find the exact term …», in rows or in columns). The panel walk read the table as one member before any panel opened and left the whole accordion on the hand-off page; the published pages build an accordion with one panel per number. The table is unfolded in the scanner into «[accordion N] title» lines, each followed by its cell's lines (the cell's line breaks are its paragraphs), and an «[end accordion]» after the last panel unless the writer typed one. A table with any cell that opens with no numbered accordion tag, a number missing or doubled, or a panel with no title or no text is left as it is.",
 				"enabled": true,
@@ -94,6 +148,18 @@
 					"pattern": "\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*hyper\\s?link[^\\]\\[]*\\[\\/RED TEXT\\]\\u{1f534}\\s*(https?:\\/\\/[^\\s\\u{1f534}]+)\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}",
 					"label_pattern": "(\\p{Lu}[\\p{L}\\p{M}]*(?:\\s+\\p{Lu}[\\p{L}\\p{M}]*)*)\\s*$"
 				},
+				"title_cells": {
+					"_doc": "A TABLE OF TITLES BESIDE THEIR TEXTS, WITH NO TAG IN THE CELLS. «What feedback could you give to the person who created this activity? ║ Give kind and helpful feedback …» under [accordion] (ENGC204), «• Quotation from the text ║ Use the author's exact words …» (ENGS401): the builder's own table reading stops at a title of more than ten words, a bulleted title, a row of red column labels or a video, and left the whole accordion on the hand-off page. Env ACCTITLECELLS_OFF.",
+					"enabled": true,
+					"env": "ACCTITLECELLS_OFF",
+					"min_rows": 2,
+					"max_title_words": 16,
+					"builder_title_words": 10,
+					"min_text_ratio": 1,
+					"label_pattern": "^\\[?\\s*(?:front(?:\\s+panel)?|drop(?:\\s*down)?|title|heading|panel|text|content|body|back)\\s*\\]?$",
+					"rich_pattern": "\\[\\s*video"
+				},
+				"panel_tag_text": { "_doc": "The [Caption] line under a panel's video or picture is the panel's own line (SMFUN01). Env ACCCELLCAPTION_OFF.", "enabled": true, "env": "ACCCELLCAPTION_OFF", "pattern": "^\\[\\s*caption\\s*\\]$" },
 				"panel_tags": ["body", "image", "video", "external link", "link", "caption"]
 			},
 			"body_then_heading_tag": {
@@ -339,6 +405,7 @@
 			"_opener_tags_note": "Tags the activity-ownership LOOK-BACK (InteractiveScanner) crosses when walking from a widget back to its owning [Activity N]: the activity's own lead content (title/heading/body/button/image/list) sits between the [Activity] tag and the widget and must not stop the walk. 'list' is included because of cases like OSAI501-02's Activity 2A, which puts an [unsorted list] (the 'Benefit/Risk/Managing the risk' instructions) before its reorder; without 'list' the look-back would stop at the list, the reorder would not be owned by 2A, and the activity would render as an EMPTY box with its title/list spilled outside. A list in an activity lead is activity content, so crossing it is correct (same basis as [body] being an opener)."
 		},
 		"member_rule": {
+			"format_close_member": { "_doc": "«[end italics]» / «[end bold]» closes the writer's own mark, not the widget (WJFUN304). Env ACCFORMATMEM_OFF.", "enabled": true, "env": "ACCFORMATMEM_OFF", "types": ["accordion"], "tags": ["end format"] },
 			"panel_box": {
 				"_doc": "A COLOURED BOX TYPED INSIDE A PANEL IS PANEL CONTENT. While a box opened inside the widget's capture («[purple coloured box]», read there as a shape sub-tag) is open, its closer «[end coloured box]» (read there as end shape n) is a member, not the end of the widget (ENGJ302 lesson 4).",
 				"enabled": true,
@@ -505,6 +572,7 @@
 					"accordion"
 				],
 				"numbered_pattern": "\\[\\s*{type}\\s+\\d+",
+				"one_item_types": ["infoTrigger"],
 				"min_panels": 2,
 				"tail": true
 			},
@@ -1100,6 +1168,14 @@
 				},
 				"_note": "THE BARE NUMBERED SERIES OPENS ITS WIDGET. A writer numbers [Tab 1] Subtraction in parts / [Tab 2] Add instead of subtract / [Tab 3] Algorithm and never types [tabs], so the scanner — which opens a widget only on a primary tag whose lexicon directive is INTERACTIVE — would never start one, and every numbered part would arrive alone under a red orphan flag. This rule treats the FIRST marker of a qualifying rising series as the widget's opener, leaving the marker itself in memberItems so #tabsPanes (delimiter_tags ['tab n','tab']) and the carousel builder read it exactly as they read a normal bundle. NOTHING ELSE CHANGES: no builder, no template, no member vocabulary. FOUR FENCES: (1) CLEAN NUMBERED FORM ONLY: the marker's parse 'how' must be one of clean_hows AND it must carry a numeric number, so the [New tab] fundamentals panel delimiters, the [Tab Nav] choice-page markers, [Tab layout], [Template tab here] and every other embedded prose form are excluded BY CONSTRUCTION. (2) MIN_GAP: every consecutive pair in the series must be at least min_gap items apart, i.e. there must be CONTENT between the panes. This is what separates a tab strip from the BLL/CED INQUIRY CRUMB LIST, where the writer declares [Tab 1]..[Tab 6] as six CONTIGUOUS items naming the pages of the module and the inquiry panel builders already turn them into inquiry panels correctly (inquiry-crumb pages always have gaps of exactly 1; real tab strips have gaps of 3 or more). (3) AN OPENER ALREADY ON THE PAGE: if any INTERACTIVE invocation of the partner widget exists anywhere on the page, this is a capture or builder question, not a gathering one, and the rule declines. (4) A LABEL IS NEVER INVENTED (tabs only): every marker in the series must carry its own trailing text, within label_max_words. That excludes TWHA901/902/903/906, TWHK903, XGF9003-1.1, HPFUN901, ENGJ102, ENGJ302 (no or partial labels) and MXDI201-9.0, whose 'labels' are whole paragraphs and whose human developer INVENTED four short names. A SLIDE needs no label — many gold slides carry no media and captions are optional, so a slide's content is simply whatever follows its marker. Env: bare_series_opener.enabled plus the per-family env keys (TABOPENER_OFF / SLIDEOPENER_OFF), so the two families switch off independently (the env_by_type pattern).",
 				"_note_gold": "Where the series qualifies (tabs in MXDB202, MXEO301, MXFL301, MXFU301, MXFU202; slides in ANZH105, MXFU302), the human builds a TAB STRIP whose nav labels are the writer's own tails verbatim — nothing is invented — and usually a CAROUSEL for the slide series. Two known divergences follow the writer's own tag rather than the human build: MXFU202-2.0 and ANZH105-7.0, whose humans built an accordion from the same markers. Some bundles are then DECLINED by the builder (ANZH105-4.0/5.0/7.0, MXFU202-3.0 — the reading-book family, whose slides are pages of an external PDF): their content goes into the widget's honest hand-off box and the raw brackets stop leaking. SCFUN01-0.0 does not fire: its writer closes each pane with '[end tab]', a CONTAINER_CLOSE that truncates the inferred series to one pane, so the bundle dissolves."
+			},
+			"upload_button_tail": {
+				"_doc": "THE UPLOAD BUTTON AFTER ANY WIDGET'S DATA IS THE ACTIVITY'S BUTTON. «[typing] <table> / [Button] Go to dropbox / [End activity]» (JPN1004 5.0, PWY1005 2.0, ENWJ108 6.0, SSPE107 5.0, BLL273 2.0): the member walk took the button into the interactive's capture, so the learner had no way to send the work; the published pages show it under the widget, in the activity. The walk ends at a clean [button] tag whose own words name the dropbox, once the capture holds content and no panel or table of the widget follows.",
+				"enabled": true,
+				"env": "UPBTNTAIL_OFF",
+				"except_types": ["clickDrop", "modal"],
+				"clean_hows": ["exact", "denumbered", "denumbered_head", "exception"],
+				"label_pattern": "^(?:(?:go|upload|submit)\\s+(?:it\\s+|your\\s+\\w+\\s+)?(?:in)?to\\s+(?:the\\s+|your\\s+)?)?drop\\s*-?\\s*box\\b.{0,60}$"
 			},
 			"button_tail_terminates": {
 				"enabled": true,

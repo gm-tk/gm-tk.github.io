@@ -138,7 +138,7 @@ class InteractiveBuilder {
 		return Utils.FillTemplate(q.template, { index, id, ref, label, typeName, file: encodeURI(file) });
 	}
 
-	static Build({ bundle, run, templates, renderInline, renderProse, renderBlock, renderNested, renderTable, renderImage } = {}) {
+	static Build({ bundle, run, templates, renderInline, renderProse, renderBlock, renderNested, renderTable, renderImage, renderButton } = {}) {
 		// GUARD: builders not configured at all → nothing to build.
 		if (!templates || typeof templates !== "object") return null;
 		// GUARD: a bundle with no type can't be matched.
@@ -205,9 +205,11 @@ class InteractiveBuilder {
 				case "accordion":
 					// renderTable — the rich panel walk renders a captured data
 					// table INSIDE its panel, exactly as the rich tabs pane already does.
-					html = this.#accordion({ bundle, tpl, renderInline, renderProse, run, renderBlock, renderNested, renderTable })
+					html = this.#accordion({ bundle, tpl, renderInline, renderProse, run, renderBlock, renderNested, renderTable, renderButton })
 						// panels read by the writer's labels, in a table or line by line (accordion.table_sets; env ACCTABLESETS_OFF)
-						?? this.#labelledSets({ bundle, tpl, renderInline, run, kind: "accordion" });
+						?? this.#labelledSets({ bundle, tpl, renderInline, run, kind: "accordion" })
+						// the same panel walk, reading the word beside «accordion» (panel_delimiters.role_words; env ACCROLEWORDS_OFF)
+						?? this.#accordionPanels({ bundle, tpl, renderInline, run, renderBlock, renderNested, renderTable, renderButton, roles: true });
 					// THE WRITER'S LAYOUT WORD IS NOT PART OF THE PANEL TITLE (accordion.head_layout_word; env ACCHEADWORD_OFF): OSSC301 types its
 					// panel table's first column as red «front» then «Netsafe»; the title read «front  Netsafe», the published one «Netsafe»
 					if (html) {
@@ -4455,7 +4457,7 @@ class InteractiveBuilder {
 	 * @param {function} [args.renderNested] - renders an absorbed sub-widget as its own honest placeholder
 	 * @returns {string|null} the built accordion HTML, or null to keep the orange placeholder
 	 */
-	static #accordion({ bundle, tpl, renderInline, renderProse, run, renderBlock, renderNested, renderTable }) {
+	static #accordion({ bundle, tpl, renderInline, renderProse, run, renderBlock, renderNested, renderTable, renderButton }) {
 		// THE WRITER'S LINKS IN A PLAIN PANEL: the panel's paragraphs and bullets are rendered with the bundle's links, as the
 		// richer panels are; the title stays link-free, since it opens the panel (panel_links; env ACCPANELLINK_OFF)
 		const pl = tpl?.panel_links;
@@ -4496,12 +4498,12 @@ class InteractiveBuilder {
 		// exists because an [accordion N] tag is not the only way writers open a
 		// panel — they delimit panels with a table, a repeating heading or a bold
 		// lead just as often. See #accordionPanels. Env ACCPANELS_OFF.
-		const panels = this.#accordionPanels({ bundle, tpl, renderInline, run, renderBlock, renderNested, renderTable });
+		const panels = this.#accordionPanels({ bundle, tpl, renderInline, run, renderBlock, renderNested, renderTable, renderButton });
 		const lma = tpl?.panel_delimiters?.linked_media_address;
 		if (panels !== null || !lma || lma.enabled === false
 			|| !(bundle?.memberItems ?? []).some((m) => this.#linkedMediaAddress(m, tpl.panel_delimiters, "image") || this.#linkedMediaAddress(m, tpl.panel_delimiters, "video"))) return panels;
 		// a set the linked pictures stop from building (a picture between bold panel titles, XLP04) builds as it did without them
-		return this.#accordionPanels({ bundle, tpl: { ...tpl, panel_delimiters: { ...tpl.panel_delimiters, linked_media_address: null } }, renderInline, run, renderBlock, renderNested, renderTable });
+		return this.#accordionPanels({ bundle, tpl: { ...tpl, panel_delimiters: { ...tpl.panel_delimiters, linked_media_address: null } }, renderInline, run, renderBlock, renderNested, renderTable, renderButton });
 	}
 
 	/**
@@ -4943,11 +4945,13 @@ class InteractiveBuilder {
 	 *
 	 * Data interactive_builders.accordion.panel_delimiters; env ACCPANELS_OFF.
 	 */
-	static #accordionPanels({ bundle, tpl, renderInline, run, renderBlock, renderNested, renderTable }) {
+	static #accordionPanels({ bundle, tpl, renderInline, run, renderBlock, renderNested, renderTable, renderButton, roles = false }) {
 		const cfg = tpl?.panel_delimiters;
 		if (!cfg || cfg.enabled === false) return null;
+		const rw = roles ? cfg.role_words : null;
+		if (roles && (!rw || rw.enabled === false || (typeof process !== "undefined" && process.env && process.env[rw.env]))) return null;
 		if (typeof process !== "undefined" && process.env && process.env.ACCPANELS_OFF) return null;
-		const members = bundle?.memberItems ?? [];
+		const members = ListsAndRuns.verseMembers(bundle?.memberItems ?? []);
 		if (!members.length) return null;
 		if (typeof renderBlock !== "function") return null;      // need the body renderer
 		const inline = renderInline ?? ((s) => s);
@@ -4978,9 +4982,22 @@ class InteractiveBuilder {
 			text_tags_note_when_empty: !!mv,
 			skip_go_journal: !!gjCfg,
 		} : undefined;
+		// the writer's [bold] / [italics] marks inside a panel (format_members; env ACCFORMATMEM_OFF) and the writer's own
+		// button inside a panel, drawn by the page's button code (button_member; env ACCBUTTON_OFF)
+		const on = (c, env) => !!c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env ?? env]);
+		if (delims && on(cfg.format_members, "ACCFORMATMEM_OFF")) {
+			delims.format_tags = cfg.format_members.tags ?? ["format", "end format"];
+			delims.format_style_pattern = cfg.format_members.style_pattern;
+			delims.format_join_block = cfg.format_members.join_same_paragraph === true;
+		}
+		if (delims && on(cfg.button_member, "ACCBUTTON_OFF") && typeof renderButton === "function") {
+			delims.button_render = renderButton;
+			delims.button_default_pattern = cfg.button_member.default_pattern;
+		}
 
-		const parts = this.#accMemberParts(members, { tpl, cfg, run, renderTable, notes, delims, flags });
+		const parts = this.#accMemberParts(members, { tpl, cfg, run, renderTable, notes, delims: rw ? { ...(delims ?? {}), role_words: rw } : delims, flags });
 		if (!parts) return null;
+		if (rw && (parts.filter((p) => p.byRole).length < (rw.min_panels ?? 2) || parts.some((p) => p.role === "panel" && !p.byRole))) return null;
 
 		// (2) Resolve the panels from the first delimiter kind that is present.
 		//     Content arriving BEFORE the first panel is the accordion's own LEAD and is
@@ -5053,7 +5070,7 @@ class InteractiveBuilder {
 	 * default is the accordion behaviour.
 	 */
 	static #accMemberParts(members, { tpl, cfg, run, renderTable, notes, delims, flags }) {
-		const parts = [];
+		let infoOpen = null; const parts = [];
 		let lastText = null;   // the last text part a black member opened, with its source paragraph (the panel glue)
 		const idRe = new RegExp(cfg.video_youtube_id_re
 			?? "(?:youtu\\.be/|youtube\\.com/(?:watch\\?v=|embed/))([\\w-]{11})");
@@ -5114,6 +5131,15 @@ class InteractiveBuilder {
 			const layoutMk = this.#imageLayoutMarker(m, tpl);
 			if (layoutMk) { notes.push(layoutMk); continue; }
 
+			// a hover definition typed inside the panel's sentence stays in it, as the page's own pop-up word (role_words)
+			if (m.type === "nested" && delims?.role_words && m.nestedBundle?.type === "infoTrigger" && parts.at(-1)?.role === "text") {
+				const mm = m.nestedBundle.memberItems ?? [], def = mm.map((x) => this.#cellText(x.blackAfter || (x.type === "black" ? x.text : ""))).join(" ").replace(/\s+/g, " ").trim();
+				if (!def || mm.length > 2) return null;
+				parts.at(-1).text = String(parts.at(-1).text).replace(/\s+$/, "") + "\uE000" + def + "\uE001"; infoOpen = parts.at(-1); continue;
+			}
+			if (infoOpen && m.type === "tag" && /^\s*\]\s*$/.test(this.#cellText(String(m.text ?? "")))) {
+				const tail = this.#cellText(m.blackAfter ?? ""); infoOpen.text += (/^[.,;:!?)]/.test(tail.trim()) ? "" : " ") + tail.trim(); infoOpen = null; continue;
+			}
 			if (m.type === "nested") { parts.push({ role: "nested", bundle: m.nestedBundle }); continue; }
 
 			if (m.type === "table") {
@@ -5221,9 +5247,42 @@ class InteractiveBuilder {
 				continue;
 			}
 
+			// THE WORD BESIDE «ACCORDION» NAMES THE PART (accordion.panel_delimiters.role_words; env ACCROLEWORDS_OFF)
+			if (m.type === "tag" && delims?.role_words) {
+				const rw = delims.role_words, sib = new RegExp(rw.sibling_pattern, "gi"), whole = this.#cellText(String(m.text ?? "")).replace(/\s+/g, " ").trim();
+				const sibs = [...whole.matchAll(sib)].map((x) => x[1].toLowerCase()), own = whole.replace(sib, " ").replace(/\s+/g, " ").trim(), hit = (k) => new RegExp(rw[k], "i").exec(own);
+				if (hit("close")) { const after = this.#cellText(m.blackAfter ?? ""); if (after.trim()) parts.push({ role: "text", text: after }); continue; }
+				const body = hit("body"), pic = body ? null : hit("picture"), nam = body || pic ? null : hit("named"), ttl = body || pic ? null : hit("title");
+				const named = nam && !new RegExp(rw.named_deny, "i").test(nam[2]) ? nam[2].trim() : null;
+				if (body || pic || named || ttl) {
+					const black = m.blackAfter ?? ""; if (this.#hasRedText(black)) return null;
+					const words = this.#cellText(black), say = words.trim(), last = parts.filter((p) => p.role === "panel").at(-1), num = (body ?? pic ?? nam ?? ttl).slice(1).find((x) => /^\d+$/.test(x ?? "")) ?? null;
+					if (body || (ttl && sibs.some((x) => /^(?:body|text)/.test(x)) && last && last.num === num)) { if (!last) return null; if (say) parts.push({ role: "text", text: words }); continue; }
+					if (pic) {
+						const url = this.#cellMediaUrl(black); if (!url) { notes.push([own, say].filter(Boolean).join(" ")); continue; }
+						const fn = this.#accImageFilename(url, tpl, cfg); if (!fn) return null;
+						parts.push({ role: "img", filename: fn }); const rest = words.replace(url, " ").replace(/\s+/g, " ").trim(); if (rest) notes.push(rest); continue;
+					}
+					const lines = say.split("\n").map((x) => x.trim()).filter(Boolean), head = (named ?? lines[0] ?? "").replace(/\*\*/g, "").trim();
+					const fold = (x) => String(x ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+					if (last && num && last.num === num) {                              // the same panel named again: its title, or more of it
+						if (!head || fold(head) === fold(last.head)) continue;
+						if (!last.head && last === parts.at(-1)) { last.head = head; continue; }
+						parts.push(sibs.some((x) => /^h/.test(x)) ? { role: "head", level: "h5", text: head } : { role: "text", text: words }); continue;
+					}
+					if (head.split(/\s+/).length > (cfg.head_max_words ?? 14) || /https?:/.test(head)) return null;
+					parts.push({ role: "panel", head, num, byRole: true }); const more = named ? lines : lines.slice(1); if (more.length) parts.push({ role: "text", text: more.join("\n") });
+					continue;
+				}
+			}
+
 			// a writer instruction / noise span — surfaced as a red note, never build content
 			if (m.type === "tag"
 				&& (m.parse?.class === "instruction" || m.parse?.class === "noise" || m.parse?.instructionFragment)) {
+				// the writer's black words beside a red request are the panel's words; only the request is a note (role_words)
+				const bw = delims?.role_words ? this.#cellText(m.blackAfter ?? "").trim() : "";
+				if (bw && bw.toLowerCase() === String(parts.at(-1)?.role === "panel" ? parts.at(-1).head : parts.at(-1)?.role === "head" ? parts.at(-1).text : "").trim().toLowerCase()) continue;
+				if (bw) { if (this.#hasRedText(m.blackAfter ?? "") || /https?:/.test(bw)) return null; parts.push({ role: "text", text: this.#cellText(m.blackAfter ?? "") }); const rq = this.#cellText(m.text ?? "").trim(); if (/\s/.test(rq)) notes.push(rq); continue; }
 				const t = this.#cellText(m.blackAfter ?? "") || this.#cellText(m.text ?? "");
 				if (t) notes.push(t);
 				continue;
@@ -5444,6 +5503,9 @@ class InteractiveBuilder {
 				if (payload) { parts.push({ role: "head", level: tag, text: payload }); continue; }
 				const t = text.replace(/\*\*/g, "").trim();
 				if (!t) continue;
+				// a title is one line: what the writer typed on the next line is the panel's first words (role_words)
+				const tl = delims?.role_words ? text.split("\n").map((x) => x.trim()).filter(Boolean) : null;
+				if (tl && tl.length > 1) { parts.push({ role: "head", level: tag, text: tl[0].replace(/\*\*/g, "").trim() }, { role: "text", text: tl.slice(1).join("\n") }); continue; }
 				parts.push({ role: "head", level: tag, text: t });
 				continue;
 			}
@@ -5598,11 +5660,22 @@ class InteractiveBuilder {
 				if (delims.format_style_pattern && !new RegExp(delims.format_style_pattern, "i").test(own)) return null;
 				let ft = text.trim();
 				if (!ft) continue;
-				if (/ital/.test(own) && !/^\*[^*][\s\S]*\*$/.test(ft)) ft = `*${ft.replace(/^\*+|\*+$/g, "")}*`;
+				if (/\bend\b/.test(own)) { /* the words after a closing mark are plain */ }
+				else if (/ital/.test(own) && !/^\*[^*][\s\S]*\*$/.test(ft)) ft = `*${ft.replace(/^\*+|\*+$/g, "")}*`;
 				else if (/bold/.test(own) && !/^\*\*[\s\S]*\*\*$/.test(ft)) ft = `**${ft.replace(/^\*+|\*+$/g, "")}**`;
 				const prev = parts[parts.length - 1];
-				if (prev && prev.role === "text" && typeof prev.text === "string" && prev.text.trim() && !/[.!?:;)\]"”]\s*$/.test(prev.text)) prev.text = prev.text.replace(/\s*$/, " ") + ft;
+				if (prev && prev.role === "text" && typeof prev.text === "string" && prev.text.trim() && (!/[.!?:;)\]"”]\s*$/.test(prev.text)
+					// the same paragraph of the writer's: �Sentence A (original): [italics] The waka &� is one line (format_join_block)
+					|| (delims.format_join_block && m.block && members[members.indexOf(m) - 1]?.block === m.block))) prev.text = prev.text.replace(/\s*$/, " ") + ft;
 				else parts.push({ role: "text", text: ft });
+				continue;
+			}
+			// THE WRITER'S BUTTON INSIDE A PANEL (accordion.panel_delimiters.button_member; env ACCBUTTON_OFF): the page's own button
+			if (tag === "button" && typeof delims?.button_render === "function") {
+				const bh = delims.button_render(m);
+				// no words and no address of the writer's own: the page would fall back on the journal button (XGF9004, ENGI400)
+				if (!bh || (delims.button_default_pattern && new RegExp(delims.button_default_pattern, "i").test(bh))) return null;
+				parts.push({ role: "embed", html: bh });
 				continue;
 			}
 			return null;                                           // a foreign tag we cannot place
@@ -13798,14 +13871,43 @@ class InteractiveBuilder {
 			return true;
 		};
 
+		// a slide's list number is not its caption; the sentence under its picture's address is (rich_slides.numbered_slides; env CARNUMSLIDE_OFF)
+		const nsCfg = cfg.numbered_slides, ns = nsCfg && nsCfg.enabled !== false && !env[nsCfg.env ?? "CARNUMSLIDE_OFF"] ? nsCfg : null, nsNum = ns ? new RegExp(ns.number_pattern) : null,
+			nsRe = ns && members.filter((m) => m?.type === "black" && nsNum.test(this.#cellText(m.text ?? ""))).length >= (ns.min_numbers ?? 2) ? nsNum : null;
+		// a slide's words that are a link to a video carry that video (rich_slides.slide_video; env CARSLIDEVIDEO_OFF)
+		const vaCfg = cfg.video_address, va = vaCfg && vaCfg.enabled !== false && !env[vaCfg.env ?? "CARVIDADDR_OFF"];
+		const svCfg = cfg.slide_video, sv = svCfg && svCfg.enabled !== false && !env[svCfg.env ?? "CARSLIDEVIDEO_OFF"];
+		// the title typed on the video's own line is the slide's title (rich_slides.video_title; env CARVIDTITLE_OFF)
+		const vtCfg = cfg.video_title, vt = vtCfg && vtCfg.enabled !== false && !env[vtCfg.env ?? "CARVIDTITLE_OFF"] ? vtCfg : null;
+		const videoTitle = (raw) => {
+			let t = this.#cellText(String(raw).replace(/\[LINK:[^\]]*\]/g, " ").replace(/https?:\/\/[^\s\]"<>]+/g, " ")).replace(/\*/g, "").trim();
+			const time = new RegExp(vt.time_pattern).exec(t)?.[0] ?? "";
+			if (time) t = t.replace(time, " ");
+			t = t.replace(new RegExp(vt.lead_pattern, "i"), "").replace(new RegExp(vt.tail_pattern, "i"), "").replace(/\s+/g, " ").trim();
+			return { t: /\p{L}/u.test(t) && !new RegExp(vt.address_pattern, "i").test(t) ? t : "", time: time.replace(/^\(|\)$/g, "") };
+		};
+		// its parts go on the open slide: the title, then the film, then the clip's times (which crop it)
+		const titled = (raw, part) => {
+			const w = vt ? videoTitle(raw) : { t: "", time: "" }, plain = (x) => this.#cellText(String(x)).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+			// a title is set as one (bold here; the video-slide step makes it the KB's h5); a line that leads in to the film is words
+			if (w.t && !cur.parts.some((pt) => plain(pt.h ?? pt.p ?? "").includes(plain(w.t))) && !plain(part.html ?? "").includes(plain(w.t)))
+				cur.parts.push({ p: /:$/.test(w.t) || w.t.split(/\s+/).length > (vt.max_title_words ?? 16) ? w.t : `**${w.t}**` });
+			cur.parts.push(part);
+			if (w.time && part.video && MediaBuilder.CropQueryFromWords(w.time) && new RegExp(tpl.clip_time_caption?.time_pattern ?? "$^", "i").test(w.time)) cur.parts.push({ p: w.time });
+		};
+		const slideVideo = (u) => { const id = String(u).match(idRe)?.[1]; if (id && videoTpl) { flush(); if (!cur) open(); if (!cur.parts.some((pt) => pt.video || pt.img || pt.html)) cur.parts.push({ video: id }); } };
 		for (const m of members) {
 			if (!m) continue;
 			if (tailConsumed.has(m)) continue;                       // a video's own link/title line
+			if (nsRe && m.type === "black" && nsRe.test(this.#cellText(m.text ?? ""))) continue;
 			if (m.type === "table" || m.type === "nested") return null;
 			const tag = m.type === "tag" ? m.parse?.primary?.tag : null;
 			const tags = m.type === "tag" ? (m.parse?.tags ?? []).map((t) => t.tag) : [];
 			const raw = m.type === "tag" ? (m.blackAfter ?? "") : (m.text ?? "");
-			const url = tailUrls.get(m)
+			// several videos typed in one paragraph: each takes the address beside it, not the paragraph's first (video_address; env CARVIDADDR_OFF)
+			const beside = va && m.type === "tag" && (m.block?.links?.length ?? 0) > 1 && members.some((x) => x !== m && x?.block === m.block)
+				? String(raw).match(/https?:\/\/[^\s\]"<>]+/)?.[0] : undefined;
+			const url = tailUrls.get(m) ?? beside
 				?? m.block?.links?.[0]?.target ?? (String(raw).match(/https?:\/\/[^\s\]"<>]+/)?.[0] ?? "");
 
 			// the writer's rollover inside a slide's sentence is the hover of the word before it (rich_slides.rollover_text; env CARROLLOVER_OFF)
@@ -13859,6 +13961,7 @@ class InteractiveBuilder {
 				&& ["instruction", "noise"].includes(m.parse?.class)) {
 				const t = this.#cellText(m.blackAfter ?? "").trim();
 				if (t && !this.#carouselBareMediaRef(m.blackAfter, cfg, env)) pending.push(String(m.blackAfter));
+				else if (t && sv && cur) slideVideo(url);
 				continue;
 			}
 			// the widget's own invocation contributes only its trailing prose.
@@ -13883,6 +13986,9 @@ class InteractiveBuilder {
 			if (slideTags.has(tag) || tags.some((t) => slideTags.has(t))) {
 				if (this.#hasRedText(raw)) return null;
 				flush(); open();
+				// «[Slide 3 …] Hopscotch <address>»: the words are the slide's title, the address its film
+				const film = sv && idRe.test(url), title = film ? (vt ? videoTitle(raw).t : String(raw).replace(/\[LINK:[^\]]*\]/g, " ").replace(/https?:\/\/[^\s\]"<>]+/g, " ").trim()) : "";
+				if (title && this.#cellText(title).trim()) { pending.push(vt && !/:$/.test(title) ? `**${title}**` : title); slideVideo(url); continue; }
 				if (this.#cellText(raw).trim()) pending.push(String(raw));
 				continue;
 			}
@@ -13908,7 +14014,7 @@ class InteractiveBuilder {
 				if (id && videoTpl) {
 					flush();
 					if (!cur || (mediaOpens && cur.parts.some((pt) => pt.img || pt.video))) open();
-					cur.parts.push({ video: id });
+					titled(raw, { video: id });
 					continue;
 				}
 				const alt = (vrCfg.other_hosts !== false) && !env.CARVIDEO_OFF
@@ -13928,7 +14034,7 @@ class InteractiveBuilder {
 				}
 				flush();
 				if (!cur || (mediaOpens && cur.parts.some((pt) => pt.img || pt.video))) open();
-				cur.parts.push({ html: alt });
+				titled(raw, { html: alt });
 				continue;
 			}
 			// an IMAGE — the standard Mode P/D asset, named from the iStock id
@@ -13958,6 +14064,10 @@ class InteractiveBuilder {
 				flush();
 				if (!cur || (mediaOpens && cur.parts.some((pt) => pt.img || pt.video))) open();
 				cur.parts.push({ img: file });
+				if (ns) {
+					const under = this.#cellText(String(raw).replace(/\[LINK:[^\]]*\]/g, " ").replace(/https?:\/\/[^\s\]"<>]+/g, " ").split("\n").slice(1).join("\n")).trim();
+					if (under.split(/\s+/).length >= (ns.min_words ?? 4) && !/stock\s+(?:photo|illustration)/i.test(under)) pending.push(under);
+				}
 				continue;
 			}
 			// AUDIO — the gold ships <audio> players on carousel slides,
@@ -16390,10 +16500,20 @@ class InteractiveBuilder {
 		// after it is the NEXT section's, OSAH401-1.0), so it still declines.
 		const headLabel = (cfg.head_label !== false)
 			&& !(typeof process !== "undefined" && process.env && process.env.CDHEADLABEL_OFF);
+		// THE PICTURE THAT ENDS ITS OWN PANEL: no picture stands before the first button and one closes the last panel, so every
+		// picture typed just before the next button closes the panel above it (general_items.own_trailing_media; env CDPICOWN_OFF)
+		const otm = cfg.own_trailing_media;
+		let ownTail = !!otm && otm.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[otm.env ?? "CDPICOWN_OFF"]);
+		if (ownTail) {
+			const seq = parts.filter((p) => p.role !== "note"), isOpen = (p) => { const l = openerOf(p); return l !== null && l !== undefined; };
+			const first = seq.findIndex(isOpen);
+			ownTail = first >= 0 && !(first > 0 && isMedia(seq[first - 1])) && isMedia(seq[seq.length - 1]) && !isOpen(seq[seq.length - 2] ?? seq[first]);
+		}
 		for (const p of parts) {
 			if (p.role === "note") continue;
 			const label = openerOf(p);
 			if (label !== null && label !== undefined) {
+				if (ownTail) flush();
 				const bare = !String(label).trim() && !p.overlong;
 				const lab = bare ? null : this.#cdLabel(label, cfg);
 				if (!lab && !(bare && headLabel)) return null;
@@ -17207,8 +17327,11 @@ class InteractiveBuilder {
 	 */
 	static #istockFilename(url, tpl) {
 		if (!url || /youtu\.?be|youtube\.com|vimeo/i.test(url)) return null;
-		// iStock ids look like "...gm978974888-..." (sometimes "gm-978974888")
-		const id = url.match(/gm-?(\d{6,10})/)?.[1] ?? null;
+		// iStock ids look like "...gm978974888-..." (sometimes "gm-978974888"); the picture-file address
+		// (media.istockphoto.com/id/<id>/…) is read in the page form (image.istock_cdn_form.in_widgets; env WIDGETCDN_OFF)
+		const cdn = DataService.Data.EmitTemplates.image?.istock_cdn_form?.in_widgets;
+		const cdnOn = cdn && cdn.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[cdn.env ?? "WIDGETCDN_OFF"]);
+		const id = (cdnOn ? MediaBuilder.CanonicalStockUrl(url.trim()) : url).match(/gm-?(\d{6,10})/)?.[1] ?? null;
 		return id ? Utils.FillTemplate(tpl.filename_istock, { id }) : null;
 	}
 
@@ -21833,7 +21956,7 @@ class InteractiveBuilder {
 		if ((bundle?.extraTypes ?? []).some((x) => x !== bundle.type && !(g.extra_types ?? []).includes(x))) return no("another task inside it");
 		const TICK = "\u2705", TYPED = "\uE0D3", GAP = "\uE0D0", A = "\uE0D1", Z = "\uE0D2";   // an answer sign; a gap tag; the ends of a red bracket
 		const unRed = (s) => String(s ?? "").replace(this.#redMarkerRe(), " ").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
-		const notes = [];
+		const notes = [], tl0 = g.typed_lists, typed = !!tl0 && tl0.enabled !== false && !env[tl0.env];
 		const red = (raw) => {
 			const t = unRed(raw); if (!t) return "";
 			const gs = t.match(/^(?:\[[^\][]*\]\s*){2,}$/) ? t.match(/\[[^\][]*\]/g) : null;
@@ -21842,7 +21965,7 @@ class InteractiveBuilder {
 			if (re(g.gap_tag_pattern).test(t)) return GAP;
 			if (re(g.skip_pattern).test(t)) return "\n";
 			if (re(g.note_pattern).test(t)) { if (t.split(" ").length > 3) notes.push(t.replace(/\u2705/g, "")); return "\n"; }
-			return t.startsWith("[") && !re(g.list_pattern).test(t) ? `${A}${t}${Z}` : ` ${t} `;
+			return t.startsWith("[") && !re(g.list_pattern).test(t) ? `${A}${t}${Z}` : typed ? ` \uE0D4${t}\uE0D5 ` : ` ${t} `;
 		};
 		const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
 		const each = (ms) => ms.flatMap((x) => (String(x?.text ?? "").includes("\n") ? String(x.text).split("\n").filter((y) => y.trim()).map((y) => ({ ...x, text: y, nth: undefined })) : [x]));
@@ -21851,10 +21974,11 @@ class InteractiveBuilder {
 			const p = peek(members[k]); if (!p) continue;
 			const tag = String(p.type === "tag" ? p.parse?.primary?.tag ?? "" : "").toLowerCase();
 			if (p.type === "nested" || p.type === "table") return no("a table or another task inside it");
+			if (tag === "button" && typed && re(tl0.key_button_pattern).test(unRed(p.blackAfter))) { used.push(k); text += "\n\uE0D6Answers:\n"; last = null; continue; }
 			if (tag === "button" && re(g.button_pattern).test(`${p.text ?? ""} ${p.blackAfter ?? ""}`)) { used.push(k); last = null; continue; }
 			// «[Insert image] – copilot prompt to …»: a request to the developer, kept as a note
 			if (tag === "image" && re(g.picture_line_pattern).test(unRed(`${p.text} ${p.blackAfter ?? ""}`))) { used.push(k); notes.push(unRed(`${p.text} ${p.blackAfter ?? ""}`)); last = null; continue; }
-			if ((g.stop_tags ?? []).includes(tag)) { if (/[[|(]/.test(text)) break; return no("another tag before its first line"); }
+			if ((g.stop_tags ?? []).includes(tag) || (typed && (tl0.stop_tags ?? []).includes(tag))) { if (/[[|(]/.test(text)) break; return no("another tag before its first line"); }
 			const mk = each((p.block?.marks ?? []).filter((x) => x && String(x.text ?? "").trim()));
 			const mark = (s) => (mk.length ? Utils.MarkAnswers(String(s ?? ""), mk, TICK, p.block?.text ?? null, true) : String(s ?? ""));
 			if (!p.block || p.block !== last) text += "\n"; last = p.block ?? null; used.push(k);
@@ -21862,6 +21986,7 @@ class InteractiveBuilder {
 			text += (k === 0 ? (() => { const t = unRed(p.text); if (t.split(" ").length > 4) notes.push(t); return "\n"; })() : red(mark(p.text))) + mark(p.blackAfter).replace(RED, (x, y) => red(y));
 		}
 		text = text.replace(/\[\s*correct(?:\s+(?:answer|q\s*\d+))?\s*\]/giu, TYPED).replace(/\uE0D1\[\uE0D2/g, "[").split("\n").filter((l) => { if (!re(g.picture_line_pattern).test(l)) return true; notes.push(l.replace(/[\u2705\uE0D0-\uE0D3]/g, "").trim()); return false; }).join("\n");
+		if (typed) text = this.#dropDownTyped(text, tl0, first, TICK, TYPED);
 		if (/https?:|\[IMAGE|\[LINK|\.docx?\b/i.test(text)) return no("a picture or a link inside it");
 		const clean = (s) => s.replace(/[\u2705\uE0D0-\uE0D3]/g, "").replace(/\*\*\s*\*\*/g, " ").replace(/[ \t]+/g, " ").trim(), inline = renderInline ?? ((s) => s);
 		const bare = (s) => clean(s).replace(/[*_]+/g, "").trim(), low = (s) => bare(s).toLowerCase();
@@ -21940,6 +22065,68 @@ class InteractiveBuilder {
 		const tl = lead.length ? /^\d{1,2}\s?[A-Z]\s*[:.–-]?\s+(\p{Lu}[^.?!:]{2,60})$/u.exec(bare(lead[0])) : null;   // «10A Check your understanding»: the activity's title
 		if (tl) lead.shift();
 		return [...(tl ? [`<h3>${inline(tl[1])}</h3>`] : []), ...lead.map(p), ...body, ...tail.map(p)].join("\n");
+	}
+
+	/**
+	 * THE CHOICES TYPED WITH NO BRACKETS (data dropDown.gaps.typed_lists; env DDTYPED_OFF), rewritten as «[a | ✅b | c]» in the sentence: a red
+	 * run of choices between bars, «Yes / No» after the question with the right one red, two words parted by a slash at every line's end.
+	 * The right choice is the highlighted one, the one before «[Correct]», the red one, or the one a key under the questions names
+	 * («Answers: 1. giving him a pat», «1. South Korea + Golf»). Unless every question's choices are read the text returns as typed.
+	 */
+	static #dropDownTyped(src, c, first, TICK, TYPED) {
+		const O = "\uE0D4", C = "\uE0D5", plain = (s) => s.replace(/[\uE0D4\uE0D5]/g, ""), back = plain(src).split("\n").filter((l) => !l.startsWith("\uE0D6")).join("\n"), re = (s) => new RegExp(s, "iu");
+		const word = (s) => plain(s).replace(/[\u2705\uE0D0-\uE0D3\uE0D6*_]/g, "").replace(/\s+/g, " ").trim(), low = (s) => word(s).toLowerCase().replace(/^(?:an?|the)\s+/, "").replace(/[\s.,;:!?)]+$/, "").replace(/^\(/, "");
+		// the key under the questions
+		const lines = src.split("\n"), at = lines.findIndex((l) => re(c.key_pattern).test(word(l))), key = new Map();
+		if (at > 0) for (const m of ` ${lines.slice(at).map(word).join(" ").replace(/^\s*answers?\s*:?/i, "").replace(/\banswers?\s*:/gi, " ")} `.matchAll(/\s(\d{1,2})\s*[.)]\s+([\s\S]*?)(?=\s\d{1,2}\s*[.)]\s|\s*$)/g)) key.set(+m[1], m[2].split("+").map(low));
+		// a question runs from its number or bullet to the next one
+		const qs = [], isQ = (l) => /^\s*(?:\d{1,2}\s*[.)]|[•▪])\s*\S/u.test(plain(l));
+		for (const l of at > 0 && key.size ? lines.slice(0, at) : lines) { if (isQ(l) || !qs.length || !isQ(qs[qs.length - 1])) qs.push(l); else if (word(l)) qs[qs.length - 1] += " " + l; }
+		const asked = qs.filter(isQ);
+		if (asked.length < (c.min_questions ?? 3)) return back;
+		let ok = true;
+		const build = (ps, n, i) => {
+			const dot = /\.\s*$/.test(word(ps[ps.length - 1])) ? "." : "", ws = ps.map((p) => word(p).replace(/\.$/, "").trim());
+			let on = ps.map((p) => p.includes(TICK)); if (on.filter(Boolean).length !== 1) on = ps.map((p) => p.includes(TYPED));
+			if (on.filter(Boolean).length !== 1 && key.size) on = ws.map((w) => low(w) === key.get(n)?.[i]);
+			if (ws.length < 2 || ws.some((w) => !w || w.split(" ").length > (c.max_choice_words ?? 8)) || on.filter(Boolean).length !== 1) { ok = false; return ""; }
+			return ` [${ws.map((w, k) => (on[k] ? TICK : "") + w).join(" | ")}]${dot}`;
+		};
+		const redAnswer = re(c.red_answer_pattern).test(first);
+		const out = qs.map((q0, qi) => {
+			if (!isQ(q0)) return plain(q0);
+			const n = +(/^\s*(\d{1,2})/.exec(plain(q0))?.[1] ?? 0); let q = q0.replace(/\uE0D5\s*\uE0D4/g, " "), hits = 0, from = 0;
+			// «Yes / No» after the question, the right one red
+			const y = redAnswer ? /^([\s\S]*?\?)\s+(\S[\s\S]*)$/u.exec(q) : null;
+			if (y) {
+				const ps = y[2].split(/\s*\/\s*/), r = ps.map((p) => p.includes(O));
+				if (ps.length < 2 || r.filter(Boolean).length !== 1) { ok = false; return q; }
+				return plain(y[1]) + build(ps.map((p, k) => (r[k] ? TICK : "") + p), n, 0);
+			}
+			for (let guard = 0; guard < 12; guard++) {
+				const s = q.indexOf(O, from); if (s < 0) break;
+				let e = q.indexOf(C, s); if (e < 0) break;
+				let a = s, body = q.slice(s + 1, e);
+				if (!body.includes("|")) { from = e + 1; continue; }
+				if (/^\s*(?:\uE0D3|\|)/.test(body)) { const t = q.lastIndexOf(TICK, s); if (t < 0) { ok = false; return q; } a = t; body = q.slice(t, s) + body; }
+				// «happy | ‹angry› [Correct] | amazed»: the marked word between two red runs
+				while (/\|\s*$/.test(body)) {
+					const m = /^\s*(\u2705[^\uE0D3\uE0D4|]*)(?:\uE0D3|\uE0D4\s*(\uE0D3?[^\uE0D5]*)\uE0D5)?/u.exec(q.slice(e + 1)); if (!m) break;
+					body += m[1] + (m[2] ?? TYPED); e += m[0].length;
+				}
+				const g = build(body.split("|").filter((p) => word(p)), n, hits++); if (!ok) return q;
+				q = q.slice(0, a) + g + q.slice(e + 1).replace(/^\s+(?=[.,;:!?])/, ""); from = a + g.length;
+			}
+			// the brackets the sentences already hold, their answers in the key
+			if (key.size) q = plain(q).replace(/\(([^()]*[\/,][^()]*)\)\s*(\.?)/g, (x, l, d) => { const ps = l.split(/\s*[\/,]\s*/); if (!key.get(n)?.[hits]) return x; const g = build(ps, n, hits++); return ok ? g + d : x; });
+			// «… 吧/呢»: two or three words parted by a slash, the last thing on the line
+			const z = hits ? null : /^([\s\S]*?)([^\s\/…]{1,20}(?:\/[^\s\/]{1,20}){1,2}?)\s*$/u.exec(plain(q));
+			if (z && z[2].includes(TICK)) { hits++; const end = /[？?。.]$/u.exec(z[2])?.[0] ?? ""; return `${z[1]}${build(z[2].replace(/[？?。.]$/u, "").split("/"), n, 0)}${end}`; }
+			if (!hits && c.lone_answers !== false && /\uE0D4[YN]\uE0D5\s*$/.test(q)) return plain(q);
+			if (!hits) ok = false;
+			return plain(q);
+		});
+		return ok ? out.join("\n") : back;
 	}
 
 	/**

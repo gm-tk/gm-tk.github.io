@@ -1419,6 +1419,12 @@
 	],
 	"media_table": {
 		"split_tables": {
+			"same_first_columns": {
+				"_doc": "A LATER TABLE OF THE LIST WHOSE LAST HEADINGS ARE WORDED OTHERWISE OR LEFT OUT IS STILL THE LIST. PWY1001 heads its first table «… URL ║ ECR approval» and the lessons' tables «… URL»; PWY1004 ends them «ECR ║ AI» where the first says «ECR Approval ║ AI prompts». The same first headings, in the same order, are enough. Env MLSPLITCOLS_OFF.",
+				"enabled": true,
+				"env": "MLSPLITCOLS_OFF",
+				"min": 5
+			},
 			"_doc": "A Media List split into one table per lesson (CEDW501): the later tables with the same headings, and a heading-less table of the same width whose first cell is an item number, are read as part of the same list. Env MLSPLIT_OFF.",
 			"enabled": true,
 			"env": "MLSPLIT_OFF",

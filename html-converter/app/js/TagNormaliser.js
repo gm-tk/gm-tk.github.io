@@ -313,6 +313,19 @@ class TagNormaliser {
 			if (tags.length) { tags[tags.length - 1].remainder = ""; return tags; }
 		}
 
+		// «[Alert image]», «[Pretzel Man image with Alert]»: the writer asks for an alert box with a picture, not for a picture
+		// (data _meta.alert_picture; env ALERTPICTURE_OFF)
+		const ap = this.#lexicon._meta?.alert_picture;
+		if (ap && ap.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ap.env ?? "ALERTPICTURE_OFF"])
+			&& new RegExp(ap.pattern, "i").test(f) && this.#lexicon.tags[ap.tag])
+			return [{ tag: ap.tag, directive: this.#lexicon.tags[ap.tag].directive, how: "exception", fragment, alias: ap.tag, remainder: "" }];
+
+		// «[This activity was originally 6C in Workbook GR0201]» talks about the activity, it opens none
+		// (data _meta.activity_notes; env ACTNOTEOPEN_OFF)
+		const an = this.#lexicon._meta?.activity_notes;
+		if (an && an.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[an.env ?? "ACTNOTEOPEN_OFF"])
+			&& new RegExp(an.pattern, "i").test(f)) return [{ instruction: true, fragment, remainder: "" }];
+
 		// 3. generic closer — covers every "[End Accordion]", "[/alert]" …
 		const closeMatch = f.match(TagNormaliser.#CLOSE_PREFIX);
 		// «[end of merged content, everything else in this lesson is new content]» is a note about where the words came
@@ -470,6 +483,11 @@ class TagNormaliser {
 		const btw = this.#lexicon?._meta?.bare_tag_words;
 		if (btw && btw.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[btw.env || "BAREACTTAG_OFF"])
 			&& !/[\[\]]/.test(s) && (btw.words ?? []).includes(s.trim().toLowerCase())) s = "[" + s.trim() + "]";
+		// a note's second half, after its link («Please can it be embedded … renamed 1F as a [type the answer] interactive»):
+		// the tag words it quotes belong to the sentence (data _meta.activity_notes.whole_span_pattern; env ACTNOTEOPEN_OFF)
+		const ans = this.#lexicon?._meta?.activity_notes;
+		if (ans?.whole_span_pattern && ans.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ans.env || "ACTNOTEOPEN_OFF"])
+			&& new RegExp(ans.whole_span_pattern, "i").test(s)) s = "[" + s.replace(/[\[\]]/g, " ").trim() + "]";
 		const nbf = this.#lexicon?._meta?.nested_bracket_flatten;
 		if (nbf && nbf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[nbf.env || "NESTBRACKET_OFF"])) {
 			// the outer bracket left open at the end («[Drag and drop [autocheck]»): closed first (nested_bracket_flatten.unclosed_outer)

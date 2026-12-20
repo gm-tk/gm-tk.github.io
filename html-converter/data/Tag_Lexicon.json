@@ -298,6 +298,20 @@
 			"standalone_becomes": "interactive",
 			"_note_standalone": "standalone_becomes (as in AGH1001-01): a BARE standalone '[Interactive]' span (the demoted alias is the span's ONLY tag, matched EXACTLY) is the writer's generic widget INVOCATION, not a qualifier — it is re-tagged as this generic INTERACTIVE opener (canonical 'interactive'; no lexicon tags entry needed — GetWidgetTypes returns [] so the scanner types the bundle 'unclassified', and activity_wrapper.standalone_widget_box then wraps it in the human's `activity interactive` box). Embedded qualifier forms ('[Interactive Stop Watch]') and multi-tag spans still demote-drop as above. Env INTALIAS_OFF gives the bare form the plain demote (instruction class, no bundle, the following data table kept as a plain <table>)."
 		},
+		"alert_picture": {
+			"_doc": "AN ALERT BOX ASKED FOR WITH A PICTURE. «[Alert image]», «[Alert photo]», «[Alert – image]», «[Pretzel Man image with Alert]» (PWY1004, GEFUN06) were read as a picture because of the word «image», and the words after the tag stood outside any box; the published pages show an alert box holding them. Env ALERTPICTURE_OFF.",
+			"enabled": true,
+			"env": "ALERTPICTURE_OFF",
+			"tag": "alert",
+			"pattern": "^(?:alert\\s*[-–:/]?\\s*(?:with\\s+(?:an?\\s+)?)?(?:image|photo|picture)|(?:[\\p{L}]+\\s+){0,3}(?:image|photo|picture)(?:\\s*\\([^)]*\\))?\\s+with\\s+(?:an?\\s+)?alert)\\s*$"
+		},
+		"activity_notes": {
+			"_doc": "A RED NOTE THAT TALKS ABOUT THE ACTIVITY OPENS NO ACTIVITY (TBL-01). GEFUN02: «[This activity was originally 6C in Workbook GR0201 …]», typed under the merged item's line, says where the activity came from; its word «activity» and its number opened an empty box 6C above the real 1F. A bracket that opens with «This activity» and a verb is the designer's note, and so is the rest of it after a link («Please can it be embedded … and renamed 1F as a [type the answer] interactive»). Env ACTNOTEOPEN_OFF.",
+			"enabled": true,
+			"env": "ACTNOTEOPEN_OFF",
+			"pattern": "^(?:this activity\\s+(?:was|is|has|does|will|can|could|needs|comes)|please can it be)\\b",
+			"whole_span_pattern": "^\\s*\\[?\\s*please can it be\\b"
+		},
 		"closer_notes": {
 			"_doc": "A red note that says where merged or earlier-level content ends is not a closing tag: it must not end the page or a box. Env CLOSERNOTE_OFF.",
 			"enabled": true,

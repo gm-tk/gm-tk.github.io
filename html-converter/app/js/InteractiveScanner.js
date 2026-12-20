@@ -123,12 +123,18 @@ class InteractiveScanner {
 		this.#bodyThenHeadingTags(items, normaliser, run);
 		this.#countLedAccordions(items, normaliser, run);
 		// «[Accordion – Tab 3]» is panel 3's tag.  Data: opener_rule.accordion_dash_number   Env: ACCDASHNUM_OFF
+		this.#accordionWordNumbers(items, normaliser, run);
+		this.#linkNamesWidget(items, normaliser, run);
+		this.#videoSet(items, normaliser, run);
 		this.#accordionDashNumbers(items, normaliser, run);
 		this.#tableCellAccordions(items, normaliser, run);
 		// A quiz typed in a table after an accordion's last panel ends it.  Data: opener_rule.quiz_table_ends_accordion   Env: ACCQUIZEND_OFF
 		this.#quizTableEndsAccordion(items, normaliser, run);
 		this.#fileAfterName(items, normaliser, run);
 		this.#linkedPictures(items, normaliser, run);
+		// A character's speech bubble typed between a quiz's tag and its questions stands above the quiz.  Data: opener_rule.character_before_data   Env: CHARLEAD_OFF
+		this.#characterBeforeData(items, normaliser, run);
+		this.#uploadNoteOnButton(items, normaliser, run);
 
 		// rolling context: the most recent heading/element text, so each
 		// bundle can say where it sits ("After heading …") for the manifest
@@ -2742,6 +2748,121 @@ class InteractiveScanner {
 		return false;
 	}
 
+	/**
+	 * A slideshow of videos holds the writer's run of videos and ends after the last one: «[Video Slideshow]», two «[Video]» lines, then a
+	 * speech bubble. A request no tag names («[Insert carousel??]», «[insert media] slide show – 5x videos») is read as the opener where the run
+	 * stands under it (opener_rule.video_set; env VIDEOSET_OFF). Between the videos a title or a paragraph belongs to its video.
+	 */
+	static #videoSet(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.video_set;
+		if (!cfg || cfg.enabled === false || !normaliser) return;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "VIDEOSET_OFF"]) return;
+		const ask = new RegExp(cfg.request_pattern, "i"), url = new RegExp(cfg.url_pattern, "i"), texts = new Set(cfg.text_tags ?? []), heads = new Set(cfg.title_tags ?? []);
+		const tag = (x) => (x?.type === "tag" ? String(x.parse?.primary?.tag ?? "").toLowerCase() : "");
+		const blank = (x) => (x.type === "black" && !String(x.text ?? "").trim()) || (x.type === "tag" && !x.parse?.primary && !/\[/.test(String(x.text ?? "")) && !String(x.blackAfter ?? "").trim());
+		const plays = (x) => (tag(x) === "video" || tag(x) === "slide n") && (url.test(`${x.text ?? ""} ${x.blackAfter ?? ""}`) || (tag(x) === "video" && (x.block?.links ?? []).some((l) => url.test(String(l.target ?? "")))));
+		for (let i = 0; i < items.length; i++) {
+			const it = items[i];
+			if (it.type !== "tag" || it.consumedBy !== undefined) continue;
+			const unread = !it.parse?.primary && ask.test(String(it.text ?? ""));
+			if (!unread && (tag(it) !== "carousel" || it.parse.primary.directive !== "INTERACTIVE" || String(it.blackAfter ?? "").trim())) continue;
+			let last = -1, videos = 0, lead = 0, between = 0, sinceVideo = 0, k = i + 1;
+			const titles = [];
+			for (; k < items.length; k++) {
+				const x = items[k];
+				if (x.consumedBy !== undefined) break;
+				if (blank(x)) continue;
+				if (plays(x)) { if (sinceVideo && videos) between++; videos++; last = k; sinceVideo = 0; continue; }
+				const t = tag(x);
+				if (!(heads.has(t) || texts.has(t)) || ++sinceVideo > (cfg.max_text_between ?? 2)) break;
+				if (heads.has(t)) titles.push(k);
+				if (!videos) lead++;
+			}
+			if (videos < (cfg.min_videos ?? 2)) continue;
+			// the writer's own closer follows: nothing to add
+			if (!unread && k < items.length && items[k].parse?.primary?.directive === "CONTAINER_CLOSE" && /carousel|slide/i.test(tag(items[k]))) continue;
+			// a set that a paragraph, a link or a button follows already ends well: only another interactive or a title after it is mistaken for a slide
+			let nx = last + 1;
+			while (nx < items.length && blank(items[nx])) nx++;
+			const after = items[nx]?.parse?.primary;
+			if (!unread && !titles.length && after?.directive !== "INTERACTIVE") continue;
+			// the next pop-up, tile or panel of the set these videos stand in: the set goes on
+			if (!unread && after?.directive === "INTERACTIVE" && (cfg.host_tags ?? []).includes(String(after.tag).toLowerCase()) && items.slice(Math.max(0, i - (cfg.host_look_back ?? 40)), i).some((x) => (cfg.host_tags ?? []).includes(tag(x)))) continue;
+			if (!unread && titles.some((q) => q > last)) continue;
+			// «[Video] … [Body] …» over and over: the paragraph after the last video is that video's too
+			if (!lead && between >= (videos - 1) / 2 && between) for (let q = last + 1; q < items.length; q++) { if (blank(items[q])) continue; if (texts.has(tag(items[q]))) last = q; break; }
+			const op = normaliser.Parse("[carousel] "), cl = normaliser.Parse("[end carousel] "), hd = normaliser.Parse("[h4] ");
+			if (op?.primary?.tag !== "carousel" || cl?.primary?.directive !== "CONTAINER_CLOSE") return;
+			if (unread) {
+				it.text = "[carousel]"; it.parse = op; it.blackAfter = "";
+				// two slides typed in one paragraph: each keeps its own address only
+				for (const x of items.slice(i + 1, last + 1)) {
+					const own = `${x.text ?? ""} ${x.blackAfter ?? ""}`, links = (x.block?.links ?? []).filter((l) => l.target && own.includes(String(l.target).trim()));
+					if (links.length && links.length < x.block.links.length) x.block = { ...x.block, links };
+				}
+			}
+			for (const q of titles) if (q < last && items[q].parse.primary.directive === "SECTION_MARKER") {
+				// «[title] Short film», then its paragraph: the title leads the paragraph, above the video
+				const nextText = items[q + 1], words = String(items[q].blackAfter ?? "").trim();
+				if (words && tag(nextText) === "body" && String(nextText.blackAfter ?? "").trim()) {
+					nextText.blackAfter = `**${words.replace(/\*\*/g, "")}**\n${String(nextText.blackAfter).trim()}`;
+					items[q] = { type: "black", text: "", block: items[q].block };
+				} else { items[q].text = "[H4]"; items[q].parse = hd; }
+			}
+			items.splice(last + 1, 0, { type: "tag", text: "[end carousel]", parse: cl, blackAfter: "", block: items[last].block, _tableCell: true });
+			run?.AddNote?.("info", "InteractiveScanner", `a slideshow of ${videos} videos ends after its last video (video_set).`);
+			// the writer's red words between the slides («Use from 0.30min to 3.24 only.») stay on the page, under the slideshow
+			const said = [];
+			if (unread) for (let q = last; q > i; q--) if (items[q].type === "tag" && !items[q].parse?.primary && String(items[q].text ?? "").trim()) said.unshift(items.splice(q, 1)[0]);
+			last -= said.length;
+			items.splice(last + 2, 0, ...said);
+			i = last + 1 + said.length;
+		}
+	}
+
+	/** «[Link to create Click Drop Activity 6]»: a link to another activity, not a new click drop (opener_rule.link_names_widget; env LINKNAMESWIDGET_OFF). */
+	static #linkNamesWidget(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.link_names_widget;
+		if (!cfg || cfg.enabled === false || !normaliser) return;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "LINKNAMESWIDGET_OFF"]) return;
+		const re = new RegExp(cfg.pattern, "i");
+		for (const it of items) {
+			if (it.type !== "tag" || it.consumedBy !== undefined || it.parse?.primary?.directive !== "INTERACTIVE" || !re.test(String(it.text ?? "").trim())) continue;
+			const p = normaliser.Parse(cfg.read_as);
+			if (!p?.primary) continue;
+			run?.AddNote?.("info", "InteractiveScanner", `«${String(it.text).trim()}» read as a link to another part of the page (link_names_widget).`);
+			it.parse = { ...p, remainders: [String(it.text).replace(/[\[\]]/g, "").trim()] };
+		}
+	}
+
+	/** «[Accordion two: Safety]»: the panel number written as a word, re-read as «[Accordion 2: Safety]» (opener_rule.accordion_word_number; env ACCWORDNUM_OFF). */
+	static #accordionWordNumbers(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.accordion_word_number;
+		if (!cfg || cfg.enabled === false || !normaliser) return 0;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "ACCWORDNUM_OFF"]) return 0;
+		const re = new RegExp(cfg.pattern, "i");
+		let n = 0;
+		for (const it of items) {
+			if (it.type !== "tag" || it.consumedBy !== undefined || it.parse?.primary?.tag !== "accordion") continue;
+			const m = String(it.text ?? "").match(re);
+			const no = m ? (cfg.words ?? []).indexOf(m[2].toLowerCase()) + 1 : 0;
+			if (!no) continue;
+			// �[Accordion one:] Introduction�, the title typed in the writer's red after the bracket
+			const after = String(it.text).slice(m.index + m[0].length).trim();
+			const title = String(m[3] ?? "").trim() || (after && !/[\[\]]/.test(after) && after.split(/\s+/).length <= (cfg.max_title_words ?? 8) ? after : "");
+			const own = title && !String(it.blackAfter ?? "").trim();   // �[Accordion one: Introduction]� with nothing typed after it: the title is the panel's
+			const text = String(it.text).replace(re, () => `${m[1]} ${no}${title && !own ? `: ${title}` : ""}]`);
+			const p = normaliser.Parse(text);
+			if (p?.primary?.tag !== "accordion") continue;
+			it.text = text;
+			it.parse = p;
+			if (own) it.blackAfter = title;
+			n++;
+		}
+		if (n) run?.AddNote?.("info", "InteractiveScanner", `${n} accordion tag(s) numbered in words read as numbered panels (accordion_word_number).`);
+		return n;
+	}
+
 	/** «[Accordion – Tab 3]» / «[accordion – 2]»: the panel number after a dash, re-read as «[accordion 3]» (opener_rule.accordion_dash_number; env ACCDASHNUM_OFF). */
 	static #accordionDashNumbers(items, normaliser, run) {
 		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.accordion_dash_number;
@@ -2859,6 +2980,97 @@ class InteractiveScanner {
 		return n;
 	}
 
+	/**
+	 * A NOTE ON THE UPLOAD BUTTON'S OWN LINE IS NOT A SECOND BUTTON: «[Button] Go to dropbox [Dropbox to trigger engagement]». The note names the
+	 * dropbox, so it opened an upload box of its own and the page showed the button twice. It reads as the engagement mark the writers
+	 * type on the same buttons (opener_rule.upload_note_on_button; env UPNOTEBTN_OFF).
+	 */
+	static #uploadNoteOnButton(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.upload_note_on_button;
+		if (!cfg || cfg.enabled === false || !normaliser) return 0;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "UPNOTEBTN_OFF"]) return 0;
+		const box = new RegExp(cfg.dropbox_pattern, "i"), mark = normaliser.Parse(cfg.read_as);
+		let n = 0;
+		for (let i = 1; i < items.length; i++) {
+			const x = items[i], b = items[i - 1];
+			if (x?.type !== "tag" || b?.type !== "tag" || !x.block || x.block !== b.block || x.consumedBy !== undefined || String(x.blackAfter ?? "").trim()) continue;
+			if (b.parse?.primary?.tag !== "button" || !box.test(String(b.blackAfter ?? "")) || !box.test(String(x.text ?? ""))) continue;
+			if (x.parse?.primary?.directive !== "INTERACTIVE" || /^\W*(?:add |insert )?button\b/i.test(String(x.text).replace(/\[\/?RED TEXT\]/g, ""))) continue;
+			x.text = cfg.read_as; x.parse = mark; n++;
+		}
+		if (n) run?.AddNote?.("info", "InteractiveScanner", n + " note(s) naming the dropbox on the upload button's own line read as that button's mark (upload_note_on_button).");
+		return n;
+	}
+
+	/**
+	 * A CHARACTER'S SPEECH BUBBLE BETWEEN THE WIDGET'S TAG AND ITS DATA: «[Activity 1A] [drag and drop]», «[H3] Fact or fiction?», «[insert kea]
+	 * [kea speech bubble] Do you know …?», then the words and the table to sort. The bubble is a widget of its own, so it ended the drag and
+	 * drop empty and the table left the box. The widget's tag moves below the bubble (opener_rule.character_before_data; env CHARLEAD_OFF).
+	 */
+	static #characterBeforeData(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.character_before_data;
+		if (!cfg || cfg.enabled === false || !normaliser) return 0;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "CHARLEAD_OFF"]) return 0;
+		const R = (k) => new RegExp(cfg[k], "i"), bubble = R("bubble_pattern"), end = R("bubble_end_pattern"), skip = R("skip_pattern"), act = R("activity_pattern");
+		const types = new Set(cfg.widget_tags ?? []), lead = new Set(cfg.lead_tags ?? []), stop = new Set(cfg.data_stop_tags ?? []);
+		const bare = (t) => String(t ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").replace(/\s+/g, " ").trim();
+		const tag = (x) => (x?.type === "tag" ? String(x.parse?.primary?.tag ?? "").toLowerCase() : "");
+		let n = 0;
+		for (let i = 0; i + 2 < items.length; i++) {
+			const it = items[i];
+			if (it.consumedBy !== undefined || !types.has(tag(it)) || skip.test(bare(it.text)) || bubble.test(bare(it.text))) continue;
+			// the lines between the tag and the bubble: a title and a sentence or two, nothing else
+			let b = i + 1;
+			while (b < items.length && b <= i + (cfg.max_lead ?? 3) && items[b].consumedBy === undefined && !bubble.test(bare(items[b].text)) && (lead.has(tag(items[b])) || (items[b].type === "black" && !bare(items[b].text)))) b++;
+			const sb = items[b];
+			if (!sb || sb.consumedBy !== undefined || sb.type !== "tag" || !bubble.test(bare(sb.text)) || end.test(bare(sb.text)) || !bare(sb.blackAfter)) continue;
+			let e = b;
+			for (let k = b + 1; k < items.length && k <= b + (cfg.max_bubble ?? 3); k++) if (items[k].type === "tag" && end.test(bare(items[k].text))) { e = k; break; }
+			// the widget's own words must follow: something before the next activity, widget or section heading
+			let data = false;
+			for (let k = e + 1; k < items.length && k <= e + (cfg.data_window ?? 8); k++) {
+				const x = items[k], d = x.parse?.primary?.directive;
+				if (x.type === "table") { data = true; break; }
+				if (x.type === "tag" && (d === "INTERACTIVE" || d === "PAGE_BOUNDARY" || stop.has(tag(x)))) { data = data || types.has(tag(x)); break; }
+				if (x.type === "black" && bare(x.text) || d === "SUBTAG") data = true;
+			}
+			if (!data) continue;
+			// the bubble's own closing tag would close the activity's box before the widget: it is read as the form that ends the bubble only
+			if (e > b && items[e].parse?.primary?.directive === "CONTAINER_CLOSE" && cfg.closer_text) { const t = /\bkea\b/i.test(bare(sb.text)) ? cfg.closer_text.replace("[", "[kea ") : cfg.closer_text; items[e].text = t; items[e].parse = normaliser.Parse(t); }
+			// the instruction and a note to the supervisor between the bubble and the widget's table are the activity's lines: the tag goes below them
+			let t = e + 1;
+			while (t < items.length && t <= e + (cfg.max_lines_to_table ?? 4) && items[t].type === "tag" && (cfg.lines_to_table_tags ?? []).includes(tag(items[t]))) t++;
+			if (t > e + 1 && items[t]?.type === "table" && items.slice(e + 1, t).some((x) => tag(x) === (cfg.lines_to_table_need ?? "supervisor note"))) {
+				// «which of these sentences are fact and which are fiction? Drag them to the right box» over «Fact ║ Fiction»: the headings the
+				// instruction names are the boxes of a sort, not its first pair
+				const row = (items[t].block?.rows ?? [])[0], said = items.slice(e + 1, t).map((x) => bare(x.blackAfter)).join(" ").toLowerCase();
+				const heads = Array.isArray(row) ? row.map((c) => bare(c).replace(/\*/g, "").trim()) : [];
+				if (cfg.named_columns_cue && new RegExp(cfg.named_columns_cue, "i").test(said) && heads.length > 1
+					&& heads.every((h) => h && h.split(" ").length <= 3 && new RegExp("(?:^|[^\\p{L}])" + h.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?:$|[^\\p{L}])", "u").test(said)))
+					items[t].block.rows[0] = heads.map((h) => "\u{1f534}[RED TEXT] [column title] [/RED TEXT]\u{1f534}" + h);
+				e = t - 1;
+			}
+			sb._characterLead = true;
+			let w = it;
+			const m = bare(it.text).match(act);
+			if (m) {
+				// «[Activity 1A] [drag and drop]» in one span: the activity stays, the widget's own tag goes down
+				const own = normaliser.Parse(m[1]), rest = normaliser.Parse(m[2]);
+				if (own?.primary?.tag !== "activity" || !types.has(String(rest?.primary?.tag ?? "").toLowerCase())) continue;
+				w = { ...it, text: m[2], parse: rest, blackAfter: "", block: it.block && typeof it.block === "object" ? { ...it.block, text: m[2] } : it.block };
+				it.text = m[1]; it.parse = own;
+				items.splice(e + 1, 0, w);
+			} else {
+				items.splice(i, 1);
+				items.splice(e, 0, w);
+			}
+			w._belowCharacter = true;
+			n++; i = e;
+		}
+		if (n) run?.AddNote?.("info", "InteractiveScanner", n + " widget tag(s) read below the character's speech bubble typed before its data (character_before_data).");
+		return n;
+	}
+
 	/** The address a writer types in a red link tag inside a cell («YouthLaw [hyperlink https://…] can …») → the words before it carry it. */
 	static #cellLinkTags(seg, cfg) {
 		const re = new RegExp(cfg.pattern, "giu"), lab = new RegExp(cfg.label_pattern, "u");
@@ -2874,6 +3086,38 @@ class InteractiveScanner {
 			last = m.index + m[0].length + (rest.length - rest.replace(/^\s+/, "").length);
 		}
 		return links.length ? { text: out + seg.slice(last), links } : null;
+	}
+
+	/**
+	 * A TABLE OF TITLE CELLS BESIDE THEIR TEXTS under the writer's [accordion] (ENGC204, ENGS401), read only where the builder's own table
+	 * reading stops: a title over its word limit, a bulleted title, a row of red column labels, a video in a text.
+	 * Data table_cell_accordion.title_cells; env ACCTITLECELLS_OFF. Returns a Map number → {title, body}, or null.
+	 */
+	static #titleCellPanels(block, cfg, brk) {
+		const c = cfg.title_cells;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env || "ACCTITLECELLS_OFF"])) return null;
+		const bare = (s) => String(s ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").replace(/\s+/g, " ").trim();
+		const black = (s) => String(s ?? "").replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\s+/g, " ").trim();
+		let rows = (block?.rows ?? []).map((r) => (r ?? []).map((x) => String(x ?? ""))).filter((r) => r.some((x) => bare(x)));
+		const labelRe = new RegExp(c.label_pattern, "i");
+		let need = false;
+		if (rows.length > 1 && rows[0].every((x) => !bare(x) || (!black(x) && labelRe.test(bare(x))))) { rows = rows.slice(1); need = true; }
+		if (rows.length < (c.min_rows ?? 2)) return null;
+		const out = new Map();
+		for (const r of rows) {
+			const cells = r.filter((x) => bare(x));
+			if (cells.length !== 2 || !bare(r[0])) return null;
+			const [a, b] = cells;
+			if (/\[RED TEXT\]/.test(a) || a.trim().includes("\n") || a.trim().split(brk).filter((s) => s.trim()).length !== 1 || /https?:/.test(a)) return null;
+			let title = a.replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+			if (/^•\s*/.test(title)) { title = title.replace(/^•\s*/, ""); need = true; }
+			title = title.replace(/\s*:$/, "");
+			const words = title.split(" ").length;
+			if (!title || words > (c.max_title_words ?? 16) || bare(b).length < title.length * (c.min_text_ratio ?? 1)) return null;
+			if (words > (c.builder_title_words ?? 10) || new RegExp(c.rich_pattern, "i").test(b)) need = true;
+			out.set(out.size + 1, { title, body: b.split(brk).map((s) => s.trim()).filter((s) => s) });
+		}
+		return need ? out : null;
 	}
 
 	static #tableCellAccordions(items, normaliser, run) {
@@ -2930,6 +3174,9 @@ class InteractiveScanner {
 				if (!ok) break;
 				above = here;
 			}
+			// a title cell beside its text, with no tag of its own, where the builder's own table reading stops (title_cells; env ACCTITLECELLS_OFF)
+			const titled = !ok || !panels.size ? this.#titleCellPanels(tbl.block, cfg, brk) : null;
+			if (titled) { ok = true; panels.clear(); for (const [k, v] of titled) panels.set(k, v); }
 			if (!ok || panels.size < (cfg.min_panels ?? 1)) continue;
 			const nums = [...panels.keys()].sort((a, b) => a - b);
 			if (nums.some((v, j) => v !== j + 1)) continue;
@@ -2949,7 +3196,9 @@ class InteractiveScanner {
 				// CLEAN PANELS ONLY: a writer's note or instruction inside a panel («[Audioplayer] for [Audiovisual item 76]») is
 				// read by the panel walk as a note it does not show — such a table stays whole on the hand-off page
 				const allowedT = new Set((cfg.panel_tags ?? []).map((s) => String(s).toLowerCase()));
-				const bad = cfg.clean_panels_only === false ? null : made.find((x) => x.type === "tag" && (!x.parse?.primary || x.parse?.class === "instruction"
+				const okText = cfg.panel_tag_text;
+				const okRe = okText && okText.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[okText.env || "ACCCELLCAPTION_OFF"]) ? new RegExp(okText.pattern, "i") : null;
+				const bad = cfg.clean_panels_only === false ? null : made.find((x) => x.type === "tag" && !(okRe && okRe.test(clean(x.text))) && (!x.parse?.primary || x.parse?.class === "instruction"
 					|| x.parse?.class === "noise" || x.parse?.instructionFragment
 					|| (allowedT.size && x.parse.primary.directive !== "INLINE" && !allowedT.has(String(x.parse.primary.tag || "").toLowerCase()))));
 				if (bad) {
@@ -3243,6 +3492,17 @@ class InteractiveScanner {
 		let j = startJ;
 		for (; j < items.length; j++) {
 			const next = items[j];
+			// «[end italics]» closes the writer's own mark, not the widget: it stays a member and the panel goes on
+			// (member_rule.format_close_member; env ACCFORMATMEM_OFF)
+			{
+				const fc = DataService.Data.BoundaryBank._meta.member_rule.format_close_member;
+				if (fc && fc.enabled !== false && (fc.types ?? []).includes(bundle.type) && next?.type === "tag"
+					&& (fc.tags ?? []).includes(next.parse?.primary?.tag)
+					&& !(typeof process !== "undefined" && process.env && process.env[fc.env ?? "ACCFORMATMEM_OFF"])) {
+					this.#collectMember(bundle, next, run);
+					continue;
+				}
+			}
 			if (_dbxStop && !InteractiveBuilder.UploadBoxMemberOk(next, _ddTpl)) {
 				run?.AddNote?.("info", "InteractiveScanner", `dropbox upload area: the capture ends before «${String(next.blackAfter || next.text || "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").trim().slice(0, 60)}» — the activity after the marker stays on the page (opener_stops).`);
 				// the writer's own dropbox [button] further down the same activity is the activity's upload button: the marker
@@ -3724,6 +3984,29 @@ class InteractiveScanner {
 				if (_entryID?.uses_data_table && _nextTable) {
 					this.#collectMember(bundle, next, run);
 					continue;
+				}
+			}
+
+			// THE UPLOAD BUTTON AFTER ANY WIDGET'S DATA IS THE ACTIVITY'S BUTTON: «<table> / [Button] Go to dropbox / [end activity]». The walk
+			// ends at it, so it shows on the page (member_rule.upload_button_tail; env UPBTNTAIL_OFF)
+			{
+				const ub = DataService.Data.BoundaryBank._meta.member_rule.upload_button_tail;
+				if (ub && ub.enabled !== false && p?.tag === "button" && (ub.clean_hows ?? []).includes(p?.how) && !(ub.except_types ?? []).includes(bundle.type)
+					&& !(typeof process !== "undefined" && process.env && process.env[ub.env ?? "UPBTNTAIL_OFF"])
+					&& new RegExp(ub.label_pattern, "i").test(String(next.blackAfter ?? "").replace(/[*_]+/g, "").trim())
+					&& bundle.memberItems.some((m) => m && (m.type === "table" || String(m.type === "black" ? m.text : m.blackAfter ?? "").trim()))
+					&& (bundle.canonTag === "activity" || !this.#panelDelimiterAhead(items, j + 1, bundle, DataService.Data.BoundaryBank._meta.member_rule.button_tail_terminates ?? {}))) {
+					// no table of the widget's still to come before the activity ends
+					let more = false;
+					for (let k = j + 1; k < items.length; k++) {
+						const x = items[k], d = x?.parse?.primary?.directive;
+						if (x?.type === "table") { more = true; break; }
+						if (x?.type === "tag" && (["CONTAINER_OPEN", "CONTAINER_CLOSE", "PAGE_BOUNDARY", "SECTION_MARKER", "INTERACTIVE"].includes(d) || /^h[1-6]$|^heading$|^body$/.test(x.parse?.primary?.tag ?? ""))) break;
+					}
+					if (!more) {
+						run?.AddNote?.("info", "InteractiveScanner", `${bundle.type}: the capture ends before the activity's upload button «${String(next.blackAfter).trim().slice(0, 40)}» (upload_button_tail).`);
+						break;
+					}
 				}
 			}
 
@@ -4870,6 +5153,8 @@ class InteractiveScanner {
 					run.AddNote("info", "InteractiveScanner", `${bundle.activityId ? "Activity " + bundle.activityId : bundle.type}: the quiz request [${p.tag}] closes the capture before it (quiz_after_request).`);
 					break;
 				}
+				// the widget whose tag was read below the character's bubble is never part of the bubble (opener_rule.character_before_data)
+				if (next._belowCharacter && bundle.type === "speechBubble") break;
 				if (meta.same_activity_multi_widget && normaliser && !displayTerminates
 					&& (sameType || bundle.activityId)) {
 					(bundle.extraTypes ??= []).push(extra);
@@ -6498,7 +6783,21 @@ class InteractiveScanner {
 			startIndex: j, endIndex: j + 1, nested: true,
 		};
 		this.#collectMember(sub, next, run);             // the nested widget's own opener tag
-		const subEnd = this.#swallowMembers(sub, items, j + 1, subHeadingTerm, absolute, run, normaliser);
+		// a word's hover note holds its own words only: the panel's text goes on after it (numbered_series_absorb.one_item_types; env ACCWORDNUM_OFF)
+		const one = DataService.Data.BoundaryBank._meta?.member_rule?.numbered_series_absorb?.one_item_types ?? [];
+		// only where the rest of the panel is plain content: a panel that also holds a table or another interactive is read as before
+		const plainPanel = () => {
+			for (let k = j + 1; k < items.length; k++) {
+				const q = items[k].parse?.primary;
+				if (items[k].type === "table") return false;
+				if (items[k].type !== "tag" || !q) continue;
+				if (q.tag === bundle.type || q.directive === "CONTAINER_CLOSE" || q.directive === "PAGE_BOUNDARY") return true;
+				if (q.directive === "INTERACTIVE" && !one.includes(this.#widgetTypeFor(q.tag, q.alias, normaliser))) return false;
+			}
+			return true;
+		};
+		const alone = one.includes(extra) && plainPanel() && !(typeof process !== "undefined" && process.env && process.env.ACCWORDNUM_OFF);
+		const subEnd = alone ? j + 1 : this.#swallowMembers(sub, items, j + 1, subHeadingTerm, absolute, run, normaliser);
 		sub.endIndex = subEnd;
 		bundle.memberItems.push({ type: "nested", nestedBundle: sub });
 		(bundle.nestedBundles ??= []).push(sub);

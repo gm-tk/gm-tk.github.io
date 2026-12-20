@@ -3524,6 +3524,7 @@ class DocxExtractor {
 		// and attach them to the next block that actually survives — the
 		// nearest real element after the anchor point.
 		let pendingComments = [];
+		let _lastParaEnd = -1;   // where the last kept paragraph ended (a blank paragraph or a table after it leaves text between)
 		const findComments = (chunkXml, isTable = false) => {
 			const found = [];
 			if (!comments.size) return found;
@@ -3721,6 +3722,10 @@ class DocxExtractor {
 					const all = pendingComments.length ? [...pendingComments, ...found] : found;
 					pendingComments = [];
 					if (all.length) block.comments = all;
+					// typed straight under the paragraph before it, no blank line or table between (read by the verse rule,
+					// Emit_Templates body_region.list_nesting.verse_lines)
+					if (_lastParaEnd >= 0 && !body.slice(_lastParaEnd, at).trim()) block.tight = true;
+					_lastParaEnd = end;
 					this.#pushWithPictures(blocks, block, rels, rules, _pstate);
 				} else {
 					this.#admitPastedFiles(rels?.pictures, block, blocks, _pstate);   // files only: a picture-only paragraph is dropped as before; its pictures are admitted

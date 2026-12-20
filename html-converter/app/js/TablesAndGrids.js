@@ -1026,6 +1026,108 @@ class TablesAndGrids {
 	};
 
 	/**
+	 * A KEPT TABLE WHOSE CELLS ASK FOR A PICTURE, A SOUND, A BOX OR A PLACE TO TYPE. Called only for a table the leak guard would
+	 * keep raw: each request the cells hold («[image] <address>» after a title, «[audio]», «[alert] …», «[typeable box]») becomes
+	 * a token, the table renders through its usual path, and the tokens become the elements. One row of pictures or boxes is a row
+	 * of columns; one column is the cells one under another. Data body_region.layout_table_grid.cell_requests; each kind has its env.
+	 *
+	 * @returns {string|null} the table's HTML, or null when no cell holds a request of a kind that is on
+	 */
+	static cellRequestsTable(block, run, norm) {
+		const cfg = DataService.Data.EmitTemplates.body_region?.layout_table_grid?.cell_requests;
+		const on = (c) => !!c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env]);
+		if (!cfg || cfg.enabled === false || !norm || !block?.rows?.length) return null;
+		if (cfg.deny_pattern && block.rows.flat().some((c) => new RegExp(cfg.deny_pattern, "iu").test(String(c ?? "")))) return null;   // an interactive's own data
+		const { picture: cp, sound: cs, box: cb, typing: ct } = cfg;
+		const links = block.links ?? null, frags = [], used = new Set();
+		const token = (html) => `⟦CV2CELL${frags.push(html) - 1}⟧`;
+		const canonOf = (b) => { try { return norm.Parse(`[${b}]`)?.primary?.tag ?? null; } catch { return null; } };
+		const re = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}((?:\s*\/)?\s*\*{0,2}https?:\/\/[^\s\]\)"<>\[*]+\*{0,2})?/gu;
+		const read = (cell) => {
+			let s = String(cell ?? "").replace(/\[\/RED TEXT\]\u{1f534}\s*\u{1f534}\[RED TEXT\]/gu, " ");
+			if (!/\[RED TEXT\]/.test(s)) return null;
+			let hit = false, boxAt = false;
+			const fileRe = cs?.file_name_pattern ? new RegExp(cs.file_name_pattern, "gi") : null;
+			const visible = (fileRe ? s.replace(fileRe, " ") : s).replace(re, " ").replace(/\[[^\]]*\]/g, " ").replace(/\*/g, "").replace(/\s+/g, " ").trim();
+			s = s.replace(re, (whole, inner, after, at, all) => {
+				const br = [...inner.matchAll(/\[([^\]\[]*)\]?/g)].map((m) => m[1].trim()).filter(Boolean);
+				if (!br.length) return whole;
+				const url = (inner.match(/https?:\/\/[^\s\]\)"<>\[]+/) ?? String(after ?? "").match(/https?:\/\/[^\s*]+/))?.[0] ?? "";
+				const note = inner.replace(/\[[^\]\[]*\]?/g, " ").replace(/https?:\/\/\S+/g, " ").replace(/[\]\[]/g, " ").replace(/\s+/g, " ").trim();
+				const canons = br.map(canonOf);
+				const all1 = (p) => p && br.some((b) => new RegExp(p, "i").test(b));
+				if (on(ct) && all1(ct.tag_pattern)) { hit = true; used.add("typing"); return " / " + token(ct.form) + " / " + (after ?? ""); }
+				if (on(cp) && all1(cp.caption_pattern) && br.length === 1) { hit = true; used.add("picture"); return ` ${note} ${after ?? ""}`; }
+				if (on(cp) && url && (canons.includes("image") || all1(cp.tag_pattern)) && !canons.includes("video") && !canons.includes("audio")) {
+					hit = true; used.add("picture");
+					return " / " + token(this.cellImage(`${note} ${url}`, run, links).join("") + (/\p{L}{3}/u.test(note) ? NotesAndComments.redFlag(note, run, "cs") : "")) + " / ";
+				}
+				if (on(cs) && all1(cs.tag_pattern) && !canons.includes("image")) {
+					hit = true; used.add("sound");
+					const no = br.join(" ").match(/\b(?:item|track)\s*#?\s*(\d+)/i)?.[1];
+					const word = Utils.Fold(visible).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").slice(0, cs.max_words ?? 4).join("-");
+					return token(Utils.FillTemplate(cs.hover_form && all1(cs.hover_pattern) ? cs.hover_form : cs.form, { name: no ? `${cs.numbered_name}${no}` : word })) + " ";
+				}
+				if (on(cb) && !boxAt && canons.length === 1 && (cb.tags ?? []).includes(canons[0])) { hit = true; boxAt = true; used.add("box"); return ` / ${token(cb.open)} / ${note} ${after ?? ""}`; }
+				return whole;
+			});
+			if (!hit) return null;
+			if (used.has("sound") && fileRe) {
+				s = s.replace(fileRe, " ");
+				// «[Audio button] / [Audiovisual item 15]» is one sound: the numbered tag names the button before it
+				s = s.replace(/⟦CV2CELL(\d+)⟧(?:\s|\/)*⟦CV2CELL(\d+)⟧/g, (w, a, b) => {
+					const num = new RegExp(`"${cs.numbered_name}\\d+"`), snd = /audioName=/;
+					if (!snd.test(frags[+a]) || !snd.test(frags[+b]) || num.test(frags[+a]) || !num.test(frags[+b])) return w;
+					frags[+a] = frags[+b]; frags[+b] = "";
+					return `⟦CV2CELL${a}⟧`;
+				});
+			}
+			if (boxAt) s += " / " + token(cb.close);
+			return s.split(/\s+\/(?=\s|$)|^\s*\/\s/).map((p) => p.trim()).filter(Boolean);
+		};
+		const rows = [], paras = [];
+		let any = false;
+		block.rows.forEach((r, ri) => {
+			paras.push([]);
+			rows.push((r ?? []).map((c, ci) => {
+				const p = read(c);
+				paras[ri][ci] = p ?? block.cellParas?.[ri]?.[ci] ?? null;
+				if (p) any = true;
+				return p ? p.join(" / ") : c;
+			}));
+		});
+		if (!any || !used.size) return null;
+		if (used.has("sound") && cs.file_name_pattern) rows.forEach((r, ri) => r.forEach((c, ci) => {
+			if (c && !String(c).replace(new RegExp(cs.file_name_pattern, "gi"), "").trim()) { r[ci] = ""; paras[ri][ci] = null; }   // the recording request's file name alone
+		}));
+		const b2 = { ...block, rows, cellParas: paras };
+		const full = rows.map((r) => r.map((c, ci) => ({ c, ci })).filter((x) => String(x.c ?? "").trim()));
+		const pics = Array.isArray(block.cellPics) && block.cellPics.flat(2).filter(Boolean).length > 0;
+		const grid = DataService.Data.EmitTemplates.body_region.layout_table_grid;
+		const cell = (c, ri, ci) => this.renderCellParts(c, run, norm, links, this.gridCellNumbered(b2, rows, ri, ci)).filter(Boolean).join("\n");
+		let html;
+		if (!pics && full.every((r) => r.length <= 1)) {
+			html = `${grid.row_open}\n${grid.col_open.replace("{colClass}", cfg.stack_col)}\n${full.flatMap((r, ri) => r.map((x) => cell(x.c, ri, x.ci))).join("\n")}\n${grid.col_close}\n${grid.row_close}`;
+		} else if (!pics && rows.length === 1 && (used.has("picture") || used.has("box")) && full[0].length <= 4) {
+			const col = grid.col_class_by_count?.[String(full[0].length)] || grid.col_class_default;
+			html = `${grid.row_open}\n${full[0].map((x) => `${grid.col_open.replace("{colClass}", col)}\n${cell(x.c, 0, x.ci)}\n${grid.col_close}`).join("\n")}\n${grid.row_close}`;
+		} else html = this.contentTable(b2, run, false, norm);
+		if (frags.some((f, i) => f && !html.includes(`⟦CV2CELL${i}⟧`))) return null;   // a token the rendering lost: the raw form stands
+		// «你好 [Audio hover] [track 1]»: the sound goes on the word beside it
+		frags.forEach((f, i) => {
+			if (!/^<span class="audioTrigger"/.test(f)) return;
+			const word = '(<span class="ch-text">[^<]+</span>|<span class="jp-text">[^<]+</span>|[^<>⟦⟧]*[\\p{L}\\p{N}][^<>⟦⟧]*)';
+			const put = (w) => f.replace("{word}", () => w.trim());
+			html = html.replace(new RegExp(`${word}\\s*⟦CV2CELL${i}⟧|⟦CV2CELL${i}⟧\\s*${word}`, "u"), (w, a, b) => put(a ?? b));
+			frags[i] = put("");
+		});
+		html = this.fillImageRefs(html, frags.map((f, i) => (html.includes(`⟦CV2CELL${i}⟧`) ? f : "")), null, "CV2CELL");
+		// a sound button is a block: it stands before its line, never inside the paragraph
+		html = html.replace(/<p>((?:(?!<\/?p\b|<div)[\s\S])*)(<div class="audioButton"[^>]*><\/div>)((?:(?!<\/?p\b|<div)[\s\S])*)<\/p>/g, "$2<p>$1$3</p>");
+		return html.replace(/(<div class="col-12">)\s*<br\s*\/?>|<br\s*\/?>\s*(<\/div>)/g, "$1$2");
+	}
+
+	/**
 	 * Renders an image reference found inside a layout-table cell. The cell
 	 * text is typically a pasted asset reference such as
 	 * "iStock. https://www.istockphoto.com/photo/...-gm1234567890-...jpg" —
