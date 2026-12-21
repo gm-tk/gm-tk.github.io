@@ -266,6 +266,12 @@ class ActivitiesBuilder {
 				let lk;
 				while ((lk = linkRe.exec(seg))) { if (types.has(lk[1])) { owns = true; break; } }
 			}
+			// a box holding a BUILT task of the named kinds is one too (activity_interactive_postpass.built_types; env ACTINTBUILT_OFF)
+			const bt = cfg.built_types;
+			if (!owns && bt && bt.enabled !== false && Array.isArray(bt.classes) && !(typeof process !== "undefined" && process.env && process.env[bt.env ?? "ACTINTBUILT_OFF"])) {
+				const at = seg.indexOf(">") + 1;
+				owns = bt.classes.some((c) => new RegExp(`<div class="${c}[\\s"]`).test(seg.slice(at)));
+			}
 			// insert right after the literal `activity` word so the class reads
 			// "activity interactive{mods}" (the human's order): `<div class="`=12 + `activity`=8
 			if (owns) inserts.push(m.index + 20);

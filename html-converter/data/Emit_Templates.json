@@ -6351,6 +6351,69 @@
 				"_doc": "THE DRAG AND DROP READ FROM ITS TABLE, where every other form declined. The writers label the cells for the developer: «[Q1] Should ║ [Q1 correct] Makes it seem like the best choice.» (ENGC403), «[H3] Person ║ [H3] Likely perspective» with the partner's name after each answer (XGF9004), «Word/Words ║ Definition (answers)» (CEDR203), answers typed red in brackets (SCBI301). The labels are the writer's and leave the page; the rows are pairs where the request or the headings say match, columns to sort into where they say sort or the headings are each other's opposite. Neither said: the hand-off box stays.",
 				"enabled": true,
 				"env": "DDTABLEREAD_OFF",
+				"forms": {
+					"_doc": "THE TABLE SET OUT ANOTHER WAY, read only where every reading above declined. Each form is rewritten as the plain table of pairs or columns and read again: a «[static]» column beside a «[move]» column whose empty cells belong to the statement above (OSOH301, OSOH401); the «[Show Answer]» words typed inside the answer's cell (OSGM401); a picture beside the scenario it shows, and two sets in one table (OSBY501); a title or a picture alone in the first row (OSAI201); pictures or names over the columns to sort into, the writer's own first column of labels left out (OSAH301, OSOH201, ENGR301); pictures over their words, set across the page (ENGJ201, ENGJ202, OSSM401); a category at the head of each row (WJFUN110). Env DDTABLEFORMS_OFF.",
+					"enabled": true,
+					"env": "DDTABLEFORMS_OFF",
+					"static": "\\b(?:static|fixed)\\b",
+					"moves": "\\b(?:mov(?:e|able|ing)|drag|correct\\s+answers?)\\b",
+					"drop_rows": "^\\[?\\s*(?:end\\s+(?:of\\s+)?activity|draggable\\s+content\\s*:?|empty\\s+box)\\s*\\]?$",
+					"tile_list": "\\b(?:draggable|full\\s+list|movable)\\b.*\\b(?:tiles?|prompts?|answers?|options?|items?)\\b",
+					"head_max_words": 45
+				},
+				"lines": {
+					"_doc": "A DRAG AND DROP TYPED AS LINES, WITH NO TABLE, read only where every other reading declined: «[word] Exposition [answer] Where characters, setting and problem are introduced.» one pair after another (ENGI405), the same with numbered labels «[Q1] … [Q1 answer] …» (a picture between them keeps the hand-off box: ENGS404), a line and the picture it goes with (SSPE107), and a category tag over its bullet points (WJFUN110). The lines are read as the rows of a table, so every check of the table reading still applies. Env DDLINEPAIRS_OFF.",
+					"enabled": true,
+					"env": "DDLINEPAIRS_OFF",
+					"word": "^(?:word|term|q\\s*\\d{1,2})$",
+					"answer": "^(?:q\\s*\\d{1,2}\\s*)?(?:correct\\s+)?(?:answer|definition|meaning)$",
+					"picture": "^(?:q\\s*\\d{1,2}\\s*)?(?:image|picture|photo)\\b",
+					"not_category": "\\b(?:drag|drop|body|image|picture|button|h\\d|title|heading|activity|sentences?|note|insert|answers?|statements?|instructions?|autocheck|shuffle|mix|interactive|word|options?)\\b",
+					"min": 3
+				},
+				"orders": {
+					"_doc": "STEPS TO PUT IN ORDER, typed as a drag and drop: one step a row («Order the main plot points», ENGS302) or one step a cell along a row (a timeline ENGI303, a flow chart AGH1004), or plain lines under a request to jumble or order them (ENGR302, ENGI405). The published pages build the ordering list (ENGS302, ENGR302, SCBI401), so it is built here, the steps in the writer's order, which the page's script shuffles. Read only where every other reading declined and the request speaks of an order. Env DDORDERS_OFF.",
+					"enabled": true,
+					"env": "DDORDERS_OFF",
+					"said": "\\b(?:(?:right|correct|logical)\\s+order|order\\s+the|in\\s+order|sequenc\\w*|time-?line|flow\\s?-?chart|(?:un-?)?jumbled?)\\b",
+					"line_said": "currently\\s+in\\s+(?:the\\s+)?(?:correct|right)\\s+order|order\\s+the\\s+(?:sentences|steps|events|lines)",
+					"request": "\\b(?:drag|drop|order|put|place|sort|jumbled?|below|following|sentences)\\b",
+					"not_said": "\\bany\\s+of\\s+the\\b|\\bany\\s+order\\b|\\bright\\s+part\\b",
+					"min": 4,
+					"max": 14
+				},
+				"wide": {
+					"_doc": "THREE OR MORE COLUMNS MATCHED ACROSS (r1578): «Type of deduction ║ Explanation ║ Example» (PWY1011), «Character ║ Perspective ║ Agenda» (ENGR302): the first column stays, every other is a column of drops, numbered on across the columns, the published form. A column the writer marks to move, or types all red, moves and the rest stay. A last column headed «[show answer]» is the feedback behind the button (OSSM501); a table whose cells are lists is a sort. Env DDWIDEMATCH_OFF.",
+					"enabled": true,
+					"env": "DDWIDEMATCH_OFF",
+					"feedback": "^\\[?\\s*show\\s+(?:the\\s+)?answers?\\s*\\]?$",
+					"feedback_tag": "\\[\\s*show\\s+(?:the\\s+)?answers?\\s*\\]?",
+					"show_button": "<div class=\"activityButton hidden showAnswer\"><span>Show</span><span>Hide</span> answers</div>",
+					"show_open": "<div class=\"showAnswerContent\">",
+					"show_close": "</div>",
+					"fixed_head": "\\b(?:static|fixed)\\b"
+				},
+				"several": {
+					"_doc": "MORE THAN ONE TABLE (r1578): a table of the loose tiles beside the table that holds them in place (CEDK501, CEDW501, CEDO502: the tiles' column is the one that moves), an empty table and its filled-in key (CBI1005), or a whole table with the lesson going on after it (SCBI401). The tiles' table and the empty one leave the page with the widget; what follows the first table stays. Env DDSEVERALTAB_OFF.",
+					"enabled": true,
+					"env": "DDSEVERALTAB_OFF",
+					"min_share": 0.8
+				},
+				"head_pictures": {
+					"_doc": "A PICTURE AT THE HEAD OF A COLUMN TO SORT INTO (r1578): «Glow [Image] ║ Grow [Image]» (CEDK501 6B). The published columns carry the name, then the picture, over the drops (726 columns have one). Env DDHEADPICS_OFF.",
+					"enabled": true,
+					"env": "DDHEADPICS_OFF"
+				},
+				"plain": {
+					"_doc": "TWO FULL COLUMNS AND NO WORD OF MATCHING (r1578): «-ful ║ Full of something» (BLL265), «Cost ║ Cover the toy in strong solid gold» (TEFUN05): the published pages match them. «Similes ║ Not Similes» (WJFUN114), a heading row over one row of lists (GEO1006) and «Ok to share [Q1]» over «first name [answer Q1]» (HPRE203) are sorts. Env DDPLAINPAIR_OFF.",
+					"enabled": true,
+					"env": "DDPLAINPAIR_OFF",
+					"answer_first": "^answer\\s*q?\\s*(\\d+)$",
+					"not_heads": "\\b(?:instructions?|ngā\\s+tohutohu)\\b",
+					"max_groups": 4,
+					"shapes": ["[.?!…]['\"”’)*]*$", "\\d", "_{3,}", "^\\(", "^\\[?[+−-]"],
+					"note": "\\s*\\((?:either|any)\\s+answer[^)]*\\)|^\\[Math\\]\\s*"
+				},
 				"patterns": {
 					"pic_tag": "^(?:insert\\s+)?(?:item\\s*#?\\s*\\d+|media\\s+item\\s*#?\\s*\\d*|(?:image|picture|photo)(?:\\s*#?\\s*\\d+)?(?:\\s*:\\s*istock\\s*:?)?)$",
 					"drop": "^(?:body(?:\\s*text)?|bold|unbold|paragraph|table|correct(?:\\s+answers?)?\\s*\\d*|example|[\\s.,;:/|•–-]*)$",
@@ -6707,6 +6770,12 @@
 				"pattern": "^\\[\\s*hint\\s*-?\\s*slider(?:\\s+(?:\\d+|front|back|text|label|hint|answer|reveal)){0,3}\\s*\\]\\s*",
 				"_doc": "KB constraint 5, never render a [tag] as visible text. The table-form builder (#hintSliderTable) reads each cell through #cellText, which strips the writer's red style but keeps the marker words, so a writer who typed the face marker at the head of each cell — `[Hintslider front] Start with a suitable greeting.` | `[Hintslider back] e.g., Guten Tag…` (GENO901-7.3) or `[hint slider 1] Employee` | `[hint slider text 1] The person who…` (PWY1009-1.1) — would show the marker as face text. The human's faces are the bare text (GENO901_0_7, PWY1009_1_0). A leading bracket matching pattern is removed from each face. Env HINTFACEMARK_OFF keeps the markers."
 			},
+			"face_inner_tag": {
+				"_doc": "A LAYOUT TABLE IS NOT A SLIDER ROW. TEDC402 lesson 2 lays a page out in a two-column table: the left cell holds a heading, a sentence, «[hint sliders]» over three «• Input 🡪 …» bullets and a second «[hint sliders]» under «Examples:», the right cell a picture and a speech bubble. The table form read the two cells as one row, front and back, and printed «[hint sliders]» in the front. A cell that still holds a hint slider tag once its head marker is stripped keeps the hand-off box (KB constraint 5, never render a [tag] as visible text). Env HSLINNERTAG_OFF.",
+				"enabled": true,
+				"env": "HSLINNERTAG_OFF",
+				"pattern": "\\[\\s*hint\\s*-?\\s*sliders?\\b[^\\]]*\\]"
+			},
 			"labelled_pairs": {
 				"enabled": true,
 				"min_rows": 1,
@@ -6836,6 +6905,37 @@
 				"_doc": "THE PANEL'S BULLETS ARE A LIST: the strict text-only and image accordion paths (InteractiveBuilder.#accordionTextOnly / #accordionWithImages) render each panel body line as its own <p>, so without this the writer's `• …` bullets would show the glyph in a paragraph (BLL116 2.0 `<p>• Where do you think Sant and Nat are playing?</p>`) where the human lists them (`accContent > ul > li`). A run of consecutive `•` lines is ONE <ul> of <li>s (glyph dropped); other lines keep their <p>; a panel with no bullet is unchanged. The rich / panel-delimiter paths already list bullets through the page renderer. Env ACCBULLETLIST_OFF."
 			},
 			"panel_delimiters": {
+				"later_forms": {
+					"_doc": "A SET THAT WOULD LOSE WORDS IS READ AGAIN. When the first reading of an accordion leaves some of the writer's lines out (XDLS906 lesson 1's headings inside its panels, HIS1002 lesson 2), the set went to the hand-off page; it is now read once more by the panel walk, which places every line. The same check then runs again. Env ACCLATER_OFF.",
+					"enabled": true,
+					"env": "ACCLATER_OFF"
+				},
+				"last_forms": {
+					"_doc": "PANELS READ FROM THE WRITER'S OWN LAYOUT, where every other form declined. Four forms, tried in order: (words) «[front] title» over «[drop] words» (OSSM401, SSCI104), «[Tab 1] title» (ENGJ402), «[First tab of accordion]» over «[Inside tab]», «[accordion text]» under a titled tag (BLLR207), «[Source A] title» (HIS1002); (numbers) short lines numbered 1, 2, 3 … (HPFUN403, XGF9003), the number kept in the title as published; (bold) short whole lines in bold (PHE1006); (heading) one tagged heading over its words (HPCH401). Env ACCLASTFORMS_OFF.",
+					"enabled": true,
+					"env": "ACCLASTFORMS_OFF",
+					"title": "^\\[\\s*(?:front|tab\\s*\\d+|(?:first|second|third|fou?rth|fifth|sixth|seventh|eighth)\\s+(?:tab|bar|panel|heading)\\s+of\\s+(?:the\\s+)?acc?ord[ia]on|source\\s+[a-h])\\s*(?:[:.]?\\s*\\]|[:.]\\s*$)",
+					"body": "^\\[\\s*(?:drop|inside\\s+tab|(?:drop\\s*-?\\s*down|acc?ord[ia]on)\\s+(?:text|content|information))\\s*[:.]?\\s*\\]",
+					"deny": "\\bhighlight\\b",
+					"hover_note": {
+						"_doc": "A rollover or hover request typed as its own red line inside a panel, with the words it explains («[rollover for [sic]: as it was written …]», HIS1002 3.0's sources), is the writer's note on a word of the panel: it goes to the developer as a note and the panels are built, as the published page builds them. Env ACCSOURCES_OFF.",
+						"enabled": true,
+						"env": "ACCSOURCES_OFF",
+						"pattern": "^\\s*\\[\\s*(?:rollover|hover)\\b[^:]{0,40}:\\s*\\S"
+					},
+					"dropdown": {
+						"_doc": "A PANEL MARKED BY THE WORD «DROPDOWN»: its title on the line before, then «[Dropdown]», then its words (CEDR401 0.0: «Kererū – a keystone species» [Dropdown] … «[Second accordion bar] Winter trapping» [Dropdown] …, which the published page builds as two panels). The title is a black line, or the words after an «[accordion bar]» tag. At least two panels. Env ACCDROPMARK_OFF.",
+						"enabled": true,
+						"env": "ACCDROPMARK_OFF",
+						"marker": "^\\[\\s*drop\\s*-?\\s*down\\s*\\]$",
+						"title": "^\\[\\s*(?:(?:first|second|third|fou?rth|fifth|sixth|seventh|eighth)\\s+)?acc?ord[ia]on\\s+(?:bar|tab|heading|title)\\s*\\]"
+					},
+					"title_max_words": 12,
+					"line_max_words": 8,
+					"min_numbered": 3,
+					"min_bold": 2,
+					"join": " — "
+				},
 				"role_words": {
 					"_doc": "THE WORD BESIDE «ACCORDION» NAMES THE PART. Writers split a panel over several accordion tags: «[accordion 1] A 'locate it' question» then «[accordion text] …» (BLLR205, BLLR207), «[accordion 1 title]», «[accordion 1 image]», «[accordion 1 text]» (SCES201, SCBI202), «[accordion 1 sub information]» (WJFUN109), «[Accordion tab 2]» (GEFUN01, CEDR501), «[First tab of accordion]» (ENGJ402), «[Accordion 1: INCOME]» (CEDK501). Each such tag was read as one more panel, and the whole set went to the hand-off page. Read last, where every other form declined: a title, label, heading, tab or bar opens a panel; text, body, content or information is its words; image is its picture; a closing tag closes it. A panel's number repeated with its own title again is the same panel. Env ACCROLEWORDS_OFF.",
 					"enabled": true,
@@ -6851,6 +6951,12 @@
 				},
 				"format_members": { "_doc": "The writer's [bold] / [italics] marks inside a panel are formatting of its words (WJFUN212, WJFUN304, ENWJ112). Env ACCFORMATMEM_OFF.", "enabled": true, "env": "ACCFORMATMEM_OFF", "tags": ["format", "end format"], "style_pattern": "ital|bold", "join_same_paragraph": true },
 				"button_member": { "_doc": "A button typed inside a panel is drawn there by the page's own button code (XTAS102, TWHK907, SCBI401). Env ACCBUTTON_OFF.", "enabled": true, "env": "ACCBUTTON_OFF", "default_pattern": ">\\s*Go to your journal\\s*<" },
+				"black_brackets": {
+					"_doc": "WORDS IN BRACKETS THE WRITER TYPED IN BLACK ARE THE TEXT. A quoted source carries its editor's marks in square brackets («As a Maori [sic] I understood …», «[People] were scared», «[anti-nuclear activists]»), pasted in black with the source, and the published page shows them as typed (HIS1002 3.0, Sources A–E). The last check before an accordion is shown reads past a bracket that stands in the writer's own black lines of the accordion, unless it names a tag (deny). Env ACCSOURCES_OFF.",
+					"enabled": true,
+					"env": "ACCSOURCES_OFF",
+					"deny": "^\\[\\s*(?:image|picture|photo|video|audio|sound|body|h[1-6]|acc?ord[ia]on|tabs?|button|link|caption|insert|note|hover|rollover|alert|drop|front|back|activity|interactive|title|heading|bold|italics?|table|slide)\\b"
+				},
 				"nested_reference_code": {
 					"_doc": "AN UN-BUILT INTERACTIVE INSIDE A PANEL KEEPS ITS OWN BOX, NOT THE WHOLE ACCORDION. The last check before an accordion is shown looks for a bracketed writer's tag left in its words; the box of an interactive that is handed off prints its reference code in brackets too («[PWY1005-INT-01-01-selectionBox]»), so every accordion holding one was refused and all of its panels went to the hand-off page. The code is PageForge's own and is left out of the check. Env ACCREFCODE_OFF.",
 					"enabled": true,
@@ -7518,6 +7624,22 @@
 				"card_image": "<div class=\"col-md-4 col-12 paddingLR\"><div class=\"flipCard\"><div class=\"front flipImage\">{front}</div><div class=\"back\">{back}</div></div></div>",
 				"_doc": "THE FACE-LABELLED CELLS (KB constraint 5). A flip-card table whose every cell opens with the writer's face label — «(front)» / «(back)» — fronts and backs alternating in reading order, all in one row or one card per row. Each cell's label and structural tags ([H4], [Body]) go; a front's picture and title build the gold's image front (front flipImage + img + h5), a back's parts its paragraphs. Without it the one-row form stayed a hand-off box and the one-card-per-row form showed «(front)» / «(Back)» as learner text and lost the picture. Env FLIPFACECELL_OFF."
 			},
+			"last_forms": {
+				"_doc": "CARDS READ BY THE WRITER'S OWN WORD FOR EACH SIDE, where every other reading declined. Lines: «[flip card 1 front] …» over «[flip card 1 back] …» (SCES401, SCFUN05, CEDO204), «Facing» over «Reverse side» (TWHR907, HPFUN301), «facing – X – flip over – Y» (PHE1007), a picture, a heading and its body (PHE1007). Tables: a row naming each column's side, repeated pairs included (ENGJ302, OSBY401, CEDT102), a first column naming each row's side (ENGJ301, TEDC402), «Facing:» / «Reverse:» at the head of the cells (TWHA906, HPFUN901), a side typed alone on a row (ENO2060), titles and pictures over their words (SCBI401, CEDR101). Every card needs both sides and no words may be left out. Env FLIPLASTFORMS_OFF.",
+				"enabled": true,
+				"env": "FLIPLASTFORMS_OFF",
+				"front": "\\b(?:front|facing|one side)\\b",
+				"back": "\\b(?:back|reverse|flip(?:ped|s)?\\s+(?:over|side|text)|is\\s+flipped|other\\s+side)\\b",
+				"front_column": "\\b(?:image|picture|photo|link|word|title|name|heading)\\b",
+				"back_column": "\\b(?:text|explanation|answer|description)\\b",
+				"card": "^\\[?\\s*(?:flip\\s*-?\\s*)?cards?\\s*(\\d+)\\b",
+				"picture_wanted": "^link\\s+(?:for|to)\\s+(?:the\\s+)?(?:image|photo|picture)$",
+				"picture_request": "^(?:please\\s+)?(?:cut|crop|trim)\\b",
+				"min_cards": 2,
+				"front_max_words": 14,
+				"label_max_words": 9,
+				"back_min_words": 6
+			},
 			"general_cards": {
 				"enabled": true,
 				"card_tags": ["flip card"],
@@ -7769,6 +7891,16 @@
 				"env": "TABBULLET_OFF",
 				"marks": "•●▪◦",
 				"min_lines": 1
+			},
+			"last_forms": {
+				"_doc": "TABS EVERY OTHER READING LEFT AS A BOX. (a) One table whose first row names the tabs and whose rows below are their words (SMFUN02, PWYWHA2, TEDC402); what the writer typed after the table stays on the page. (b) One cell a row, «[Tab 1] title» at its head (SMFUN06, JPFUN02). (c) A tab marker typed as «[tabs 2]» is tab 2 (OSBY501), and where the first heading follows «[Tabs]» with no marker of its own, it is the first tab (TWHR907). Every tab needs a short title and words; a request the page cannot show leaves the set in the hand-off. Env TABLASTFORMS_OFF.",
+				"enabled": true,
+				"env": "TABLASTFORMS_OFF",
+				"marker": "^\\[?\\s*tabs?\\s*(?:title)?\\s*\\d*\\s*(?:heading|title|label)?\\s*\\]?\\s*:?$",
+				"aside": "\\b(?:RHS|LHS|avatar)\\b",
+				"deny": "\\b(?:quiz|radio|type(?:able)?|audio|drag|drop|reorder|button|modal|reveal|feedback|correct|slide\\s*show|carousel|audiovisual|hover)",
+				"max_label_words": 8,
+				"min_words": 4
 			},
 			"button_after_set": {
 				"enabled": true,
@@ -8589,6 +8721,25 @@
 				"min_items": 2,
 				"min_panel_ratio": 2,
 				"panel_heading": "h5"
+			},
+			"last_forms": {
+				"_doc": "CLICK-TO-REVEALS READ BY THE WRITER'S OWN WORD FOR EACH SIDE, where every other reading declined; the same reading as flipCard.last_forms, with «drop» for the side behind. A picture is itself clicked, its words above it; anything else is a button. Lines: «[Clickdrop 1] title» over its words (PWY1004, WJFUN306), «[Click drop 1 image]» over «[Click drop 1 text]» (WJFUN212). Tables: «Front» and «Drop» inside each cell (OSOH201), a title or a picture beside its words on each row (HPFUN402, ENGI401), pictures over their words (ENGI203, SCBI401), a side named for each column or row (OSAH401, ENGJ301), one cell under a numbered title (CEDO501). Env CDLASTFORMS_OFF.",
+				"enabled": true,
+				"env": "CDLASTFORMS_OFF",
+				"front": "\\b(?:front|facing|image|button)\\b",
+				"back": "\\b(?:back|reverse|(?<!click\\s*-?\\s*)drops?|text|reveal|content|captions?)\\b",
+				"front_column": "\\b(?:images?|picture|photo|link|word|title|name|heading)\\b",
+				"back_column": "\\b(?:text|explanation|answer|description|captions?)\\b",
+				"card": "^\\[?\\s*click\\s*-?\\s*drops?(?:\\s+tab)?\\s*(\\d+)\\b",
+				"deny": "\\b(?:speech\\s*bubbles?|quiz|radio|type(?:able)?|audio|accordion|carousel|modal|merge|map|timeline)\\b",
+				"picture_wanted": "^link\\s+(?:for|to)\\s+(?:the\\s+)?(?:image|photo|picture)$",
+				"picture_request": "^(?:please\\s+)?(?:cut|crop|trim)\\b",
+				"click": true,
+				"min_cards": 1,
+				"front_max_words": 14,
+				"label_max_words": 9,
+				"back_min_words": 6,
+				"caption": "<h5>{caption}</h5>"
 			},
 			"picture_table": {
 				"_doc": "CLK-CAP-E: A TABLE OF PICTURES AND THE WORDS BEHIND THEM. XDLS912, XFUN02 and TWHA902 type a picture and its words on each row, XTAS103 a row of pictures over a row of words, OSSM401 the same under «front» and «drop»: the whole set went to the hand-off page. Each picture is now clicked to show its words. Only iStock pictures and plain words; anything else keeps its hand-off box. Env CDPICTABLE_OFF.",
@@ -9634,6 +9785,11 @@
 				"_doc": "THE QUIZ'S BUTTON ROW. The component's own button reference gives the multi-choice quiz a Reset button (mcqReset) and, for a quiz checked on request, a hidden Check answers button (mcqAswers, spelled without the n), and 401 of the 676 multi-choice quizzes on the published pages of the pool close with such a row inside the quiz: Reset alone on 166 of the autoCheck quizzes (marked as the learner goes), Reset and the hidden Check answers on 122 of the others. PageForge built none of the 108 it builds. Each built quiz now closes with html, an autoCheck quiz with autocheck_html; a quiz whose own content already holds a button keeps it.",
 				"enabled": true,
 				"env": "MCQBUTTONS_OFF",
+				"any_place": {
+					"_doc": "A QUIZ BUILT BY ANOTHER TYPE'S READER, OR INSIDE ANOTHER INTERACTIVE, HAS ITS BUTTONS TOO. The row was added only where the tag itself named a multiple-choice quiz: 15 of the pool's 234 quizzes (OSBY201 lesson 2 «Choose the right action», SCES401 lesson 8, SCCH301 lesson 7, WJFUN307 2A) closed with no Reset and, where the quiz does not check itself, no Check answers, so a learner could not find out whether they were right. The published ones have the row inside the quiz. Env MCQBUTTONSANY_OFF.",
+					"enabled": true,
+					"env": "MCQBUTTONSANY_OFF"
+				},
 				"html": "<div class=\"row\">\n<div class=\"activityButton mcqReset\">Reset</div>\n<div class=\"activityButton hidden mcqAswers\">Check answers</div>\n</div>",
 				"autocheck_html": "<div class=\"row\">\n<div class=\"activityButton mcqReset\">Reset</div>\n</div>"
 			},
@@ -14656,6 +14812,12 @@
 		"activity_interactive_postpass": {
 			"enabled": true,
 			"read_link_types": true,
+			"built_types": {
+				"_doc": "A box that holds a BUILT task of one of these kinds is an interactive task too: the published pages name the box «activity interactive» around 94% of drag and drops (1,791 of 1,911), 95% of drop-down tasks, 97% of put-in-order tasks, 87% of quizzes and 84% of self-checks; PageForge added the name only when the box held an unbuilt placeholder, so a task it built inside an activity the writer typed (OSOH301 3A) lost it. Accordions, flip cards, hints and tabs stay as they are: most published boxes around them carry no such name. Env ACTINTBUILT_OFF.",
+				"enabled": true,
+				"env": "ACTINTBUILT_OFF",
+				"classes": ["dragAndDrop", "dropDown", "reorder", "multiChoiceQuiz", "selfCheck"]
+			},
 			"read_link_types_note": "A box that holds a quiet placeholder is read for its widget type from the placeholder's hand-off link («#CODE-INT-01-02-dragAndDrop») as well as from the type marker, so a box that a held-open activity or a closer hold made the widget's home is classed interactive as the human's is. Env ACTINTLINK_OFF.",
 			"_note": "Post-pass that adds .interactive to a free-body activity div whose depth-balanced span contains a cv2-interactive placeholder declaring an interactive-task widget type (the set in activity_wrapper.interactive_widget_types). It covers activities whose interactive widget is a SEPARATE inner bundle (not the activity-owner bundle's own type), which the emit-time forceInt at #activityOpen misses — e.g. BLL135-01/BLL216 dragAndDrop, BLL145/BLL155 selfCheck, CEDK102/CEDO105 multiChoiceQuiz. Same human convention as the emit rule (the human usually marks such activities .interactive, e.g. CEDO102/CEDK101/CEDW101's overview class=\"activity interactive\"). Env ACTINT_OFF turns it off.",
 			"marker_format_note": "the placeholder type marker 'INTERACTIVE (un-built) #N: TYPE' is a structural constant of interactive_placeholder; the DECISION CONTENT (which types count) is data here via interactive_widget_types."
