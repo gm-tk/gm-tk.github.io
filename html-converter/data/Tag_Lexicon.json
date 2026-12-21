@@ -55,6 +55,12 @@
 				"env": "ENDSUMALERT_OFF"
 			},
 			{
+				"_doc": "«[alert close]» CLOSES THE BOX. MXDB303 opens «[alert solid]», types its lines and closes them with «[alert close]»; the closer was read as a second, empty box.",
+				"tag": "end alert",
+				"aliases": ["alert close", "alert closed", "alert box close", "alert box closed"],
+				"env": "ALERTCLOSE_OFF"
+			},
+			{
 				"_doc": "«[SLIDESHOW ENDS]» CLOSES THE SLIDESHOW. BLL251 lesson 2 types «[slideshow]», four «[image N] <picture address>» lines and «[slideshow ends]»; the human builds the four pictures as a slideshow. The closer resolved to no tag, so the slideshow read an unknown member and went to the hand-off page. These spellings of the slideshow\u2019s end (each typed once in the finished modules) join the container closers.",
 				"tag": "end other",
 				"aliases": ["slideshow ends", "slideshow ends here", "slide show ends", "slide show end", "carousel end here"],
@@ -177,6 +183,12 @@
 				"tag": "drag and drop",
 				"aliases": ["dragdrop"],
 				"env": "SPELLVAR_OFF"
+			},
+			{
+				"_doc": "ACT-35: the activity tag a letter or two off («[Activty 5A]» TWHA906, «[Activty] 6 (2 parts)» TEDC401, «[Actiivty 6A]» TWHA906). It matched no tag, so no box opened round the activity.",
+				"tag": "activity",
+				"aliases": ["activty", "actiivty", "actvity", "acitivity", "acivity", "activtity"],
+				"env": "ACTSPELL_OFF"
 			}
 		],
 		"dropbox_task_opener": {
@@ -323,6 +335,14 @@
 			"enabled": true,
 			"rules": [
 				{
+					"_doc": "MED-13: SCPH301 types «[image to the right of paragraph above]»: the words that place the picture were read as the tag, and the picture was lost. A tag that opens with the picture and then says where it stands is the picture.",
+					"from": "body",
+					"to": "image",
+					"to_directive": "ELEMENT",
+					"when_match": "^\\W*(?:insert\\s+)?(?:images?|pictures?|photos?)\\s+(?:to|on|at|next|beside|below|under|above|in|left|right|rhs|lhs)\\b",
+					"env": "IMGPLACETAG_OFF"
+				},
+				{
 					"from": "supervisor button",
 					"to": "supervisor note",
 					"to_directive": "CONTAINER_OPEN",
@@ -438,7 +458,34 @@
 			"env": "BOLDIDACT_OFF",
 			"id_pattern": "^\\s*\\*\\*\\s*(\\d{1,2}[A-Za-z])\\s*\\*\\*"
 		},
+		"typed_activity_openers": {
+			"_doc": "ACT-35: an activity named without the activity tag. in_heading: «[H3] Activity 2: Proposal» (ART1004), «[H2] Activity 3E …» (JPN1004): the published page boxes it, the name's own words the title; a number with no letter takes the page's next letter. icon_tag: «[Insert image – icon for each Dig deeper activity]» over «[H3] Dig deeper» (XGF9002, eight lessons). own_label: «[Inline interactive]» (CBI1004). A heading just after an activity tag is left alone.",
+			"enabled": true,
+			"look_back": 3,
+			"in_heading": {
+				"enabled": true,
+				"env": "ACTINHEAD_OFF",
+				"pattern": "^[\\s*_]*activity\\s*(\\d{1,2})\\s*([a-h])?(?![\\d\\w])[\\s*_]*[:.–—-]?[\\s*_]*(?=\\S)"
+			},
+			"icon_tag": {
+				"enabled": true,
+				"env": "ACTICONTAG_OFF",
+				"pattern": "^\\[[^\\]]*\\bicon\\b[^\\]]*\\bactivity\\s*\\]"
+			},
+			"own_label": {
+				"enabled": true,
+				"env": "ACTOWNLABEL_OFF",
+				"pattern": "^\\[\\s*inline\\s+interactive\\s*\\]$"
+			}
+		},
 		"activity_heading_cotag": {
+			"numbered_widgets": {
+				"_doc": "ACT-35: the activity's own numbered bracket typed with the name of an interactive this converter does not build («[Activity 2B] [word select]» WJFUN114, WJFUN206; «[Activity 2A] [word highlight]» ENWJ112): the interactive's name took the span, so no box opened and the number was lost. The activity opens; the lines stay on the page as before.",
+				"enabled": true,
+				"env": "ACTWORDSEL_OFF",
+				"tags": ["word select"],
+				"pattern": "^\\s*\\[\\s*activity\\s*\\d+\\s*[a-z]?\\s*\\]\\s*\\[\\s*word"
+			},
 			"_doc": "THE ACTIVITY GOVERNS A HEADING CO-TAG. A writer types the activity opener and the title's heading level in ONE red span, either order — `[Activity 1A] [H3] Examples of Factors` (HES1007) / `[H3] [Activity 2A] Emotion patterns check-in` (XGF9002). The heading tag is an ELEMENT (precedence 6) and outranks the activity's CONTAINER_OPEN (5), so without this rule no box opens, the title renders as a bare <hN>, and the heading fragment's digit joins the ids (`[\"3\",\"2b\"]`). The gold puts that heading inside an activity box in the large majority of cases. When a span's tags are ONLY the activity tag plus heading_tags and a heading won the primary slot, the activity takes it (the black tail is the box's title, as for a plain `[Activity 1A] Title`) and each heading fragment's digit leaves `numbers`. A span that also carries a widget (INTERACTIVE) or any other tag is untouched. Env ACTHDCOTAG_OFF.",
 			"enabled": true,
 			"env": "ACTHDCOTAG_OFF",

@@ -79,6 +79,8 @@ class InteractiveScanner {
 		const items = page.items;
 		const bundles = [];
 		InteractiveScanner.#choiceBoxes(items);
+		InteractiveScanner.#boxTableOpener(items);   // a one-cell table whose first red run names the box with another word (env CALLOUTOPEN_OFF)
+		InteractiveScanner.#redWordBeforeHover(items, normaliser);
 
 		// BILINGUAL reoMode flag (mirrors the equivalent check in ContentConverter's own setup:
 		// dual_language enabled + reoTranslate body_class / mtkFlag / TRR|PNR code prefix). Used by
@@ -482,7 +484,7 @@ class InteractiveScanner {
 			// [image] url" table rows — the invocation lives in a CELL, so
 			// the table itself is the whole bundle (verified on OSAH401).
 			// the rest of a lesson table that held a table is the lesson's own rows, never a widget (Input_Doc_Rules.nested_tables)
-			if (it.type === "table" && it.consumedBy === undefined
+			if (it.type === "table" && it.consumedBy === undefined && !it.block?._oneBox
 				&& !(it.block?.continuesTable === true && BilingualBuilder.nestedTablesOn())) {
 				// reoMode SAFETY CHECK: a bilingual English|Māori CONTENT table is NOT a widget, even
 				// when one of its body cells happens to embed an `[Interactive] [X]` reference (the
@@ -511,6 +513,7 @@ class InteractiveScanner {
 				// table stays content and is NOT captured. Data dual_language.content_table_guard.headerless_sections;
 				// env REOSECTIONTABLE_OFF.
 				if (cellType && !personaType && _ctgOn && InteractiveScanner.#headerlessSectionTable(it.block, cellType.type)) cellType = null;
+				if (cellType?.type === "dropDown" && _ctgOn && InteractiveScanner.#uploadCellTable(it.block)) cellType = null;
 				// a two-column table headed with a card's front and back is flip cards (member_rule.face_header_table; env FLIPHEADTABLE_OFF)
 				if (!cellType && !(_ctgOn && this.#bilingualContentTable(it.block))) {
 					const fht = DataService.Data.BoundaryBank?._meta?.member_rule?.face_header_table;
@@ -939,6 +942,26 @@ class InteractiveScanner {
 							const IT0 = String.fromCharCode(0xE000), IT1 = String.fromCharCode(0xE001);
 							const sentinel = IT0 + infoInside + IT1;
 							const continuation = String(it.blackAfter ?? "").trim();
+							// THE WORD TYPED IN RED WITH ITS TRIGGER: «prompts about the ‹kaupapa [Hover trigger: topics]› you want to hear» — the
+							// red words before the bracket are the hovered words, and stand in the sentence. A label («[H3]») is no word.
+							// Data info_trigger_inline.own_word; env TRIGOWNWORD_OFF.
+							const _ow = _itCfg?.own_word;
+							if (_ow?.enabled && !(typeof process !== "undefined" && process.env && process.env[_ow.env])) {
+								const word = rawMarker.slice(0, Math.max(0, rawMarker.lastIndexOf("["))).trim();
+								if (/\p{L}/u.test(word) && !/[[\]]/.test(word) && word.split(/\s+/).length <= (_ow.max_words ?? 6)) {
+									const mine = String.fromCharCode(0xE005) + word + String.fromCharCode(0xE006) + sentinel
+										+ (continuation ? (/^[.,;:!?)’”]/.test(continuation) ? "" : " ") + continuation : "");
+									let p = i - 1;
+									while (p >= 0 && !String((items[p].type === "black" ? items[p].text : items[p].blackAfter) ?? "").trim()) p--;
+									const key = p >= 0 && items[p].block === it.block ? (items[p].type === "black" ? "text" : "blackAfter") : null;
+									it.type = "black"; it.blackAfter = "";
+									if (key) {
+										const t = String(items[p][key]).replace(/[ \t]+$/, "");
+										items[p][key] = t + (/[\n(“‘]$/.test(t) ? "" : " ") + mine; it.text = "";
+									} else it.text = mine;
+									continue;
+								}
+							}
 							// anchor host = nearest PRECEDING item that still carries text — skip
 							// already-consumed empties so back-to-back triggers (kaitiaki THEN taonga in
 							// one sentence) each anchor on their own word, not on a hollow sibling.
@@ -1488,6 +1511,14 @@ class InteractiveScanner {
 			&& new RegExp(cfg?.header_maori || "māori|maori|te reo", "i").test(fold(rows[0][1]));
 	};
 
+	/** Do a bilingual table's cells name the student upload box and no drop-down quiz? (dual_language.content_table_guard.upload_cell; env REOUPLOADCELL_OFF) */
+	static #uploadCellTable(block) {
+		const cfg = DataService.Data.EmitTemplates?.elements?.dual_language?.content_table_guard?.upload_cell;
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env || "REOUPLOADCELL_OFF"])) return false;
+		const t = (block?.rows ?? []).flat().map((c) => String(c?.text ?? c ?? "")).join("\n");
+		return new RegExp(cfg.pattern, "i").test(t) && !new RegExp(cfg.refuse_pattern, "i").test(t);
+	}
+
 	/**
 	 * Is this a HEADERLESS bilingual section table — no «English ║ Māori» header row, but a first row whose two
 	 * cells both open with a heading tag — whose cue would make a widget the cell renderer builds in place? Such a
@@ -1611,6 +1642,13 @@ class InteractiveScanner {
 	 * @returns {boolean}
 	 */
 	static #inquiryOpenerMarker(it, bundle, run) {
+		// «[Side tab navigation] The Smaller Pattern» opens the page's next section: an interactive left open before it ends there, or
+		// the section would lose its name and its place (side_tab_nav.stops_capture; env SIDETABSTOP_OFF)
+		const nav = DataService.Data.EmitTemplates?.body_region?.inquiry_tabs?.side_tab_nav, sc = nav?.stops_capture;
+		if (sc && sc.enabled !== false && nav.enabled !== false && it?.type === "tag" && !(typeof process !== "undefined" && process.env && process.env[sc.env ?? "SIDETABSTOP_OFF"])) {
+			const red = String(it.text ?? "");
+			if (new RegExp(nav.nav_tag_pattern, "i").test(red) && (String(it.blackAfter ?? "").trim() || red.replace(/\[[^\]]*\]/g, " ").trim())) return true;
+		}
 		const cfg = DataService.Data.EmitTemplates?.body_region?.inquiry_tabs?.opener_stops_capture;
 		if (!cfg || cfg.enabled === false) return false;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "INQOPENER2_OFF"]) return false;
@@ -1738,6 +1776,19 @@ class InteractiveScanner {
 		const lk = `${subj}|${phase}`.toLowerCase();
 		return Object.keys(reg.groups || {}).some((k) => k.toLowerCase() === lk);
 	};
+
+	/**
+	 * Does this tag ask for the writer's next numbered item («[Insert item 7: …]») while the open widget was itself asked for
+	 * as a numbered item («[insert item 6: carousel …]»)? Data member_rule.next_item_terminates; env NEXTITEM_OFF.
+	 */
+	static #nextNumberedItem(bundle, next) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.member_rule?.next_item_terminates;
+		if (!cfg || cfg.enabled === false || !(cfg.types ?? []).includes(bundle?.type) || next?.type !== "tag") return false;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "NEXTITEM_OFF"]) return false;
+		const id = (x) => new RegExp(cfg.pattern, "i").exec(String(x.text ?? ""))?.[1]?.toLowerCase();
+		const a = [bundle.opener, ...(bundle.openerItems ?? []), ...(bundle.memberItems ?? []).slice(0, 1)].map((x) => (x ? id(x) : null)).find(Boolean), b = id(next);
+		return !!a && !!b && a !== b;
+	}
 
 	/**
 	 * Is this red span one of the Writers Template's own prompt lines (red_flag.omit_placeholders.phrases — the template's
@@ -2847,10 +2898,10 @@ class InteractiveScanner {
 			const m = String(it.text ?? "").match(re);
 			const no = m ? (cfg.words ?? []).indexOf(m[2].toLowerCase()) + 1 : 0;
 			if (!no) continue;
-			// �[Accordion one:] Introduction�, the title typed in the writer's red after the bracket
+			// �[Accordion one:] Introduction�, the title typed in the writer's red after the bracket
 			const after = String(it.text).slice(m.index + m[0].length).trim();
 			const title = String(m[3] ?? "").trim() || (after && !/[\[\]]/.test(after) && after.split(/\s+/).length <= (cfg.max_title_words ?? 8) ? after : "");
-			const own = title && !String(it.blackAfter ?? "").trim();   // �[Accordion one: Introduction]� with nothing typed after it: the title is the panel's
+			const own = title && !String(it.blackAfter ?? "").trim();   // �[Accordion one: Introduction]� with nothing typed after it: the title is the panel's
 			const text = String(it.text).replace(re, () => `${m[1]} ${no}${title && !own ? `: ${title}` : ""}]`);
 			const p = normaliser.Parse(text);
 			if (p?.primary?.tag !== "accordion") continue;
@@ -3245,6 +3296,33 @@ class InteractiveScanner {
 			const tail = String(it.blackAfter ?? "").replace(/\*/g, "").replace(/\s+/g, " ").trim();
 			const black = red ? null : tail.match(tailRe);
 			const id = red ? (red[1] ?? red[2]) : black?.[1];
+			// the quiz tag over a title heading, after an activity that already has its widget: the quiz is the next activity (heading_title)
+			{
+				const h = c.heading_title;
+				let hx = i + 1;
+				while (hx < items.length && items[hx].type === "black" && !String(items[hx].text ?? "").trim()) hx++;
+				const title = String(items[hx]?.blackAfter ?? "").replace(/\*/g, "").trim();
+				if (h && h.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[h.env || "QUIZHEADBOX_OFF"])
+					&& (h.tags ?? []).includes(items[hx]?.parse?.primary?.tag) && items[hx].consumedBy === undefined && title && !title.includes("\n")) {
+					let op = i - 1, widget = false;
+					while (op >= 0 && !isOpener(items[op]) && !["PAGE_BOUNDARY", "CONTAINER_CLOSE"].includes(items[op].parse?.primary?.directive)) { if (items[op].parse?.primary?.directive === "INTERACTIVE") widget = true; op--; }
+					const parse = op >= 0 && isOpener(items[op]) && widget ? normaliser.Parse(`[Activity${id ? " " + id : ""}] `) : null;
+					if (parse?.primary?.tag === "activity" && !items.some((x) => id && isOpener(x) && (x.parse.numbers ?? []).some((v) => String(v).toUpperCase() === id))) {
+						if (red) it.text = String(it.text).replace(tagRe, (m) => m.replace(id, "")).trim();
+						let to = hx + 1;
+						for (; to < items.length; to++) {
+							const x = items[to], p = x.parse?.primary, words = String(x.type === "black" ? x.text : x.blackAfter ?? "").replace(/\*/g, "").trim();
+							if (x.consumedBy !== undefined || questionRe.test(words) || x.type === "table") break;
+							if (x.type !== "black" && !(x.type === "tag" && p?.directive === "ELEMENT" && lead.has(p.tag))) break;
+						}
+						it._numberedQuizTag = true;
+						items.splice(i, to - i, { type: "tag", text: `[Activity${id ? " " + id : ""}]`, parse, blackAfter: title, block: it.block, _numberedQuiz: true }, ...items.slice(hx + 1, to), it);
+						i = to - (hx - i);
+						n++;
+						continue;
+					}
+				}
+			}
 			if (!id) continue;
 			let pv = i - 1;
 			while (pv >= 0 && items[pv].type === "black" && !String(items[pv].text ?? "").trim()) pv--;
@@ -3495,10 +3573,11 @@ class InteractiveScanner {
 			// «[end italics]» closes the writer's own mark, not the widget: it stays a member and the panel goes on
 			// (member_rule.format_close_member; env ACCFORMATMEM_OFF)
 			{
-				const fc = DataService.Data.BoundaryBank._meta.member_rule.format_close_member;
-				if (fc && fc.enabled !== false && (fc.types ?? []).includes(bundle.type) && next?.type === "tag"
+				// …and in a quiz, where the question is the words in italics (member_rule.quiz_format_close_member; env QUIZFORMATMEM_OFF)
+				const mr = DataService.Data.BoundaryBank._meta.member_rule;
+				if ([mr.format_close_member, mr.quiz_format_close_member].some((fc) => fc && fc.enabled !== false && (fc.types ?? []).includes(bundle.type) && next?.type === "tag"
 					&& (fc.tags ?? []).includes(next.parse?.primary?.tag)
-					&& !(typeof process !== "undefined" && process.env && process.env[fc.env ?? "ACCFORMATMEM_OFF"])) {
+					&& !(typeof process !== "undefined" && process.env && process.env[fc.env ?? "ACCFORMATMEM_OFF"]))) {
 					this.#collectMember(bundle, next, run);
 					continue;
 				}
@@ -3760,7 +3839,13 @@ class InteractiveScanner {
 				// widget whose only table is a callout-led cell keeps it. Data member_rule.callout_table_terminates; env CALLOUTTBLEND_OFF.
 				{
 					const ctt = mrT.callout_table_terminates;
-					if (ctt && ctt.enabled !== false && normaliser && bundle.tables.length > 0
+					// an activity whose data is typed as lines (a reorder's sentences, a quiz's options) ends before the box in the same way,
+					// once it holds words of its own (callout_table_terminates.text_fence; env CALLOUTTXT_OFF)
+					const tf = ctt?.text_fence;
+					const hasWords = !!tf && tf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tf.env ?? "CALLOUTTXT_OFF"])
+						&& !(tf.exclude_types ?? []).includes(bundle.type)
+						&& bundle.memberItems.filter((m) => m && ((m.type === "black" && String(m.text ?? "").trim() !== "") || (m.type === "tag" && String(m.blackAfter ?? "").trim() !== ""))).length >= (tf.min_lines ?? 2);
+					if (ctt && ctt.enabled !== false && normaliser && (bundle.tables.length > 0 || hasWords)
 						&& !(typeof process !== "undefined" && process.env && process.env[ctt.env ?? "CALLOUTTBLEND_OFF"])
 						&& !(ctt.exclude_reo !== false && InteractiveScanner.#reoModeFor(run))) {
 						const box = this.#oneCellCalloutTable(next.block, normaliser, ctt);
@@ -3938,6 +4023,12 @@ class InteractiveScanner {
 			// introduction and its video. The prompt line itself still renders through the body path, where the placeholder
 			// rule omits it. Data member_rule.template_prompt_terminates; env PROMPTFENCE_OFF.
 			if (!p && this.#templatePromptLine(next)) break;
+			if (this.#nextNumberedItem(bundle, next)) {
+				// the writer's one [body text] before the next item is the page's own text again («Watch this video …», ART1006)
+				const bodies = []; for (let k = startJ + 1; k < j; k++) if (items[k]?.type === "tag" && items[k].parse?.primary?.tag === "body") bodies.push(k);
+				if (bodies.length === 1) { const back = new Set(items.slice(bodies[0], j)); bundle.memberItems = (bundle.memberItems ?? []).filter((m) => !back.has(m)); j = bodies[0]; }
+				break;
+			}
 			// A TILE-PAGE marker (`[Tile N content]` / `[Tile N]`, the WJFUN family's phase
 			// boundary) is a HARD terminator too: it resolves to the `shape n` SUBTAG, so without
 			// this a widget open at the end of a tile would swallow the next tile's marker (and its
@@ -4503,6 +4594,18 @@ class InteractiveScanner {
 					&& bundle.memberItems.some((m) => m && m.type === "black" && new RegExp(slb.list_line_pattern, "m").test(String(m.text ?? "")))) break;
 			}
 
+			// A CLICK-TO-REVEAL TYPED IN LINES ENDS AT THE NEXT [Body]: «**Who** – …», «**What** – …» under one tag are its buttons
+			// and panels, and what the writer tags after them is the page's (member_rule.typed_lines_end; env CDLINESET_OFF)
+			{
+				const tle = _mrB.typed_lines_end;
+				if (tle && tle.enabled !== false && (tle.types ?? []).includes(bundle.type) && (tle.tags ?? ["body"]).includes(p?.tag)
+					&& !(typeof process !== "undefined" && process.env && process.env[tle.env ?? "CDLINESET_OFF"])) {
+					const mem = bundle.memberItems ?? [], re = new RegExp(tle.line_pattern, "u");
+					if (mem.filter((m) => m?.type === "tag" && m.parse?.primary?.directive === "INTERACTIVE").length === 1 && !String(mem[0]?.blackAfter ?? "").trim()
+						&& !mem.some((m) => m?.type === "table") && mem.slice(-(tle.min_lines ?? 3)).filter((m) => m?.type === "black" && re.test(String(m.text ?? "").trim())).length >= (tle.min_lines ?? 3)) break;
+				}
+			}
+
 			// THE ONE-STATEMENT WIDGET ENDS AT THE NEXT HEADING.A slider typed as its opener's own statement («[slider] I know
 			// about Te Wheke») plus a red scale note holds no table and no member of its own, so neither the table-data
 			// section break below nor the lone-heading rule (which waits for a captured member, and keeps a heading followed by a
@@ -4565,7 +4668,9 @@ class InteractiveScanner {
 				const _psb = _mrB.panel_scoped_table_break;
 				const _psbPat = (isBreak && _psb && _psb.enabled !== false
 					&& !(typeof process !== "undefined" && process.env && process.env[_psb.env ?? "ACCPANELBREAK_OFF"]))
-					? _psb.types?.[bundle.type] : null;
+					? _psb.types?.[bundle.type]
+						// a click-to-reveal's own numbered panels (more_types; env CDPANELTABLE_OFF)
+						?? (p?.tag !== "body" || typeof process !== "undefined" && process.env && process.env[_psb.more_types?.env ?? "CDPANELTABLE_OFF"] ? null : _psb.more_types?.[bundle.type]) : null;
 				if (_psbPat) {
 					// only the item RIGHT AFTER the writer's new numbered delimiter (the panel's opening [Body] / heading):
 					// once the panel has opened, the ordinary break applies again, so a panel the writer left empty
@@ -6090,6 +6195,44 @@ class InteractiveScanner {
 		return re.test(String(text ?? "").trim());
 	}
 
+	/**
+	 * THE RED WORD WITH ITS OWN HOVER MEANING IS A WORD OF ITS SENTENCE: «… helps you organise your 🔴whakaaro [Hover trigger: thoughts]🔴
+	 * and makes your writing clearer», «you can never 🔴erase🔴 🔴[hover – delete]🔴 what you post». The word, in one red run with the
+	 * request or in the run before it, goes back to the black text it follows; the request then reads as one typed after black words.
+	 * Data hover_definition_inline.split_bracket.red_word; env HOVERREDWORD_OFF.
+	 */
+	static #redWordBeforeHover(items, normaliser) {
+		const c = DataService.Data.EmitTemplates.elements?.hover_definition_inline?.split_bracket?.red_word;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "HOVERREDWORD_OFF"])) return;
+		const own = (m) => String(m?.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").trim();
+		const oneRe = new RegExp(c.one_run_pattern, "iu"), markRe = new RegExp(c.request_pattern, "iu"), wordRe = new RegExp(c.word_pattern, "u");
+		const denyRe = new RegExp(c.deny_pattern, "iu"), beforeRe = new RegExp(c.before_pattern, "u"), afterRe = new RegExp(c.after_pattern, "u");
+		for (let i = 1; i < items.length; i++) {
+			const it = items[i];
+			if (it?.type !== "tag") continue;
+			const t = own(it), m = t.match(oneRe), lone = !m && wordRe.test(t) && !it.parse?.primary && !String(it.blackAfter ?? "").trim()
+				&& items[i + 1]?.type === "tag" && items[i + 1].block === it.block && markRe.test(own(items[i + 1]));
+			const word = m ? m[1].trim() : lone ? t : null;
+			if (!word || !wordRe.test(word) || denyRe.test(word)) continue;
+			if (!afterRe.test(String((m ? it : items[i + 1]).blackAfter ?? ""))) continue;
+			const host = items[i - 1], key = host?.type === "black" ? "text" : "blackAfter", said = String(host?.[key] ?? "");
+			if (!host || host.block === undefined || host.block !== it.block || !beforeRe.test(said) || InteractiveScanner.#urlTailHost(said)) continue;
+			const mark = lone ? items[i + 1] : it, mm = (m ? m[2] : own(mark)).match(new RegExp(c.meaning_pattern, "iu")), def = mm?.[1]?.trim(), stop = mm?.[2] ?? "";
+			host[key] = said.replace(/\s+$/, "") + " " + (/\s/.test(word) || def ? String.fromCharCode(0xE005) + word + String.fromCharCode(0xE006) : word);
+			// the meaning is inside the request: the sentence is put whole here, wherever it stands (a panel, a quiz's lead)
+			if (def && !InteractiveScanner.#hoverDefIsInstruction(def)) {
+				const rest = stop + (stop ? " " : "") + String(mark.blackAfter ?? "").replace(/^\s+/, "");
+				host[key] += String.fromCharCode(0xE000) + def.replace(/^\p{Ll}/u, (x) => x.toUpperCase()) + String.fromCharCode(0xE001) + (rest && !/^[.,;:!?)]/.test(rest) ? " " : "") + rest;
+				if (mark.links?.length) host.links = [...(host.links ?? []), ...mark.links];
+				items.splice(i, lone ? 2 : 1); i--;
+				continue;
+			}
+			if (lone) { items.splice(i, 1); i--; continue; }
+			it.text = ` ${m[2].trim()} `;
+			it.parse = normaliser.Parse(it.text);
+		}
+	}
+
 	static #weaveHoverDefinition(items, i, normaliser) {
 		const it = items[i];
 		if (!it || it.type !== "tag") return false;
@@ -6592,32 +6735,45 @@ class InteractiveScanner {
 		const filled = (tables[0].block?.rows ?? []).filter((r) => (r ?? []).some((c) => String(c ?? "").trim()));
 		if (filled.length !== 1) return false;
 		const cells = filled[0].map((c) => String(c ?? "")).filter((c) => c.trim());
-		if (cells.length < 2) return false;
+		// an activity typed whole in ONE box of a table, its words tagged or not (layout_row.one_box; env LAYOUTBOX_OFF)
+		const ob = cfg.one_box && cfg.one_box.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[cfg.one_box.env || "LAYOUTBOX_OFF"]) ? cfg.one_box : null;
+		if (cells.length < (ob ? 1 : 2)) return false;
 		const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
-		const prose = new Set(cfg.prose_tags ?? []), side = new Set(cfg.side_tags ?? []), inner = new Set(cfg.inner_tags ?? []);
+		const prose = new Set([...(cfg.prose_tags ?? []), ...(ob?.prose_tags ?? [])]), side = new Set(cfg.side_tags ?? []);
+		const inner = new Set([...(cfg.inner_tags ?? []), ...(ob?.inner_tags ?? [])]);
+		const dropbox = ob?.dropbox_pattern ? new RegExp(ob.dropbox_pattern, "i") : null;
 		let hasProse = false, hasSide = false;
+		const wordsIn = (c) => c.replace(RED, " ").replace(/https?:\S+/g, " ").split(/[^\p{L}\p{N}’'-]+/u).filter(Boolean).length;
 		for (const c of cells) {
 			let first = null;
 			for (const m of c.matchAll(RED)) {
 				const t = normaliser.Parse(m[1])?.primary?.tag;
 				if (!t) continue;
-				if (!inner.has(t)) return false;
+				if (!inner.has(t) && !dropbox?.test(m[1])) return false;
 				if (first === null) first = t;
 			}
-			if (first === null || !/^\s*\u{1f534}\[RED TEXT\]/u.test(c)) return false;
+			const opens = first !== null && /^\s*\u{1f534}\[RED TEXT\]/u.test(c);
+			if (ob && (!opens || (side.has(first) && cells.length === 1))) {
+				if (wordsIn(c) < (ob.min_prose_words ?? 12)) return false;
+				hasProse = true;
+				continue;
+			}
+			if (!opens) return false;
 			if (prose.has(first)) {
 				const w = c.replace(RED, " ").split(/[^\p{L}\p{N}’'-]+/u).filter(Boolean).length;
 				if (w >= (cfg.min_prose_words ?? 8)) hasProse = true;
 			} else if (side.has(first)) hasSide = true;
 			else return false;
 		}
-		if (!hasProse || !hasSide) return false;
+		if (!hasProse || !(hasSide || (ob && cells.length === 1))) return false;
+		if (ob?.deny_pattern && new RegExp(ob.deny_pattern, "iu").test(cells.join(" "))) return false;
 		const cellWords = cells.map((c) => c.replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, " ").replace(/https?:\S+/g, " ")).join(" ");
 		const words = (span.filter((x) => x.type !== "table")
 			.map((x) => (x.type === "black" ? (x.text ?? "") : `${x.text ?? ""} ${x.blackAfter ?? ""} ${(x.parse?.remainders ?? []).join(" ")}`))
 			.join(" ") + " " + cellWords).replace(new RegExp(cfg.ignore_pattern || "$^", "gi"), " ");
-		if (new RegExp(ut.widget_pattern, "i").test(words) || new RegExp(ut.request_pattern, "i").test(words)) return false;
+		if (new RegExp(ob?.widget_pattern || ut.widget_pattern, "i").test(words) || new RegExp(ut.request_pattern, "i").test(words)) return false;
 		tables[0].block._layoutRow = true;
+		if (ob) tables[0].block._oneBox = true;
 		return true;
 	}
 
@@ -7291,6 +7447,33 @@ class InteractiveScanner {
 		const tags = [...first.matchAll(/\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu)]
 			.map((m) => normaliser.Parse(m[1]).primary?.tag ?? "");
 		return tags[0] === cfg.first_tag && tags.slice(1).includes(cfg.with_tag);
+	}
+
+	/** THE BOX'S NAME STANDS ALONE. A one-cell table opening «[Alert] [Body]» in one red run, «[Alert Activity]» or «[Alert top / image]» read
+	 *  as a body, an activity or a picture: its first run becomes the box's own tag, and any further tag of that run follows in its own. Data
+	 *  member_rule.callout_table_terminates.opener_words {pattern, rename}; env CALLOUTOPEN_OFF. */
+	static #boxTableOpener(items) {
+		const c = DataService.Data.BoundaryBank?._meta?.member_rule?.callout_table_terminates?.opener_words;
+		if (!c || c.enabled === false || !Array.isArray(items) || (typeof process !== "undefined" && process.env && process.env[c.env ?? "CALLOUTOPEN_OFF"])) return;
+		const re = new RegExp(c.pattern, "iu");
+		for (const it of items) {
+			const rows = it?.block?.rows;
+			if (!Array.isArray(rows)) continue;
+			const full = rows.flatMap((r, y) => (Array.isArray(r) ? r : []).map((v, x) => [y, x, String(v ?? "")])).filter((z) => z[2].trim());
+			if (full.length !== 1) continue;
+			const [y, x, cell] = full[0], m = cell.match(/^\s*\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/u), k = m && m[1].match(re);
+			if (!k) continue;
+			// a box of notes and a picture to draw alone has nothing to hold
+			if (!/\p{L}/u.test(cell.replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\[image:[^\]]*\]/gi, " "))) continue;
+			const wrap = (v) => "\u{1f534}[RED TEXT] " + v + " [/RED TEXT]\u{1f534}";
+			// the cell's own paragraphs (what the body path unfolds) take the same two
+			const paras = it.block.cellParas?.[y]?.[x], pm = Array.isArray(paras) ? String(paras[0] ?? "").match(/^\s*\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/u) : null;
+			if (pm && pm[1].trim() === m[1].trim()) {
+				const left = ((k[2]?.trim() ? wrap(k[2].trim()) : "") + String(paras[0]).slice(pm[0].length)).trim();
+				paras.splice(0, 1, wrap("[" + k[1].trim() + "]"), ...(left ? [left] : []));
+			}
+			rows[y][x] = wrap("[" + k[1].trim() + "]") + " / " + (k[2]?.trim() ? wrap(k[2].trim()) : "") + cell.slice(m[0].length).replace(/^\s*(?:\/ )?/, "");
+		}
 	}
 
 	static #oneCellCalloutTable(block, normaliser, cfg) {

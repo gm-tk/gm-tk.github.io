@@ -414,7 +414,19 @@ class ListsAndRuns {
 			&& !(typeof process !== "undefined" && process.env && process.env.IMGREFTITLE_OFF)) {
 			const lineRe = new RegExp(_refCfg.line_pattern
 				?? "download image now|stock (?:photo|illustration|vector)\\b[^\\n]*[\\u2013\\u2014-]\\s*istock\\s*$", "i");
-			text = String(text ?? "").split("\n").filter((l) => !(l.trim() && lineRe.test(l.trim()))).join("\n");
+			// THE TITLE'S LINK IS THE PICTURE: the line gives way to the address its words link to, which the bare-address step makes
+			// the picture (or drops, when the page shows that picture already). A stock video's title, or a title with no link,
+			// is dropped as before (image_reference_title_drop.keep_picture; env STOCKTITLEPIC_OFF)
+			const kp = _refCfg.keep_picture;
+			const kpOn = kp && kp.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[kp.env ?? "STOCKTITLEPIC_OFF"]);
+			const flat = (x) => String(x ?? "").toLowerCase().replace(/[*_]+/g, "").replace(/\s+/g, " ").trim();
+			const pictureOf = (l) => (kpOn ? (links ?? []).find((k) => k?.target && !k._exampleOnly && new RegExp(kp.address_pattern, "i").test(k.target)
+				&& flat(k.text).length >= (kp.min_title_length ?? 12) && flat(l).includes(flat(k.text)))?.target : null);
+			text = String(text ?? "").split("\n").flatMap((l) => {
+				if (!(l.trim() && lineRe.test(l.trim()))) return [l];
+				const u = pictureOf(l);
+				return u ? [u] : [];
+			}).join("\n");
 		}
 		// SENTINEL-PAIR ATOMICITY. A hover/infoTrigger definition woven into the raw text
 		// as a U+E000…U+E001 sentinel pair must never be CUT by the per-line split below —

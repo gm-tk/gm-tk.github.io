@@ -1217,6 +1217,46 @@ class PageAssembler {
 	}
 
 	/**
+	 * THE ACTIVITY NAMED WITHOUT ITS TAG. The heading that names it («[H3] Activity 2: Proposal»), the picture tag that marks
+	 * it («[Insert image – icon for each Dig deeper activity]» over «[H3] Dig deeper») or a label of its own («[Individual
+	 * activity]», «[Inline interactive]») opens the activity box, the heading its title. A heading that follows an open
+	 * activity tag is that activity's title already. Data Tag_Lexicon _meta.typed_activity_openers; one env a form.
+	 */
+	static #typedActivityOpeners(items, run, normaliser) {
+		const cfg = DataService.Data.TagLexicon?._meta?.typed_activity_openers;
+		if (!cfg || cfg.enabled === false || !normaliser) return;
+		const form = (k) => { const c = cfg[k]; return c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env]) ? { ...c, re: new RegExp(c.pattern, "i") } : null; };
+		const inHead = form("in_heading"), icon = form("icon_tag"), label = form("own_label");
+		const head = (it) => it?.type === "tag" && /^h[2-5]$/.test(String(it.parse?.primary?.tag ?? "")), act = (it) => (it?.parse?.tags ?? []).some((t) => t.tag === "activity");
+		const bare = (it) => String(it?.text ?? "").replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, " ").replace(/\s+/g, " ").trim();
+		const near = (i) => { for (let k = i - 1, n = 0; k >= 0 && n < (cfg.look_back ?? 3); k--, n++) if (act(items[k]) && !icon?.re.test(bare(items[k]))) return true; return false; };
+		// an id an activity tag above already carries, on the tag or in the words after it, is that activity's
+		const taken = (i, id) => !!id && items.slice(0, i).some((x) => act(x) && new RegExp("(?<![\\d\\w])" + id + "(?![\\d\\w])", "i").test(`${bare(x)} ${x.blackAfter ?? ""}`));
+		const open = (it, id) => { const text = `[Activity${id ? " " + id : ""}]${head(it) ? ` [${String(it.parse.primary.tag).toUpperCase()}]` : ""}`, np = normaliser.Parse(text); if (np?.primary?.tag !== "activity") return false; it.parse = np; it.text = text; return true; };
+		let n = 0, last = null;
+		for (let i = 0; i < items.length; i++) {
+			const it = items[i]; if (it?.type !== "tag") continue;
+			if (head(it) && !act(it) && !near(i)) {
+				const m = inHead?.re.exec(String(it.blackAfter ?? ""));
+				if (m) { if (!taken(i, m[2] ? m[1] + m[2] : "") && open(it, m[2] ? m[1] + m[2] : "")) { it.blackAfter = String(it.blackAfter).slice(m[0].length).replace(/^\s*\*\*\s*\*\*/, ""); n++; } continue; }
+				if (icon) for (let k = i - 1; k >= Math.max(0, i - 2); k--) if (items[k]?.type === "tag" && icon.re.test(bare(items[k]))) { if (open(it, "")) n++; break; }
+			}
+			if (label && !it.parse?.primary?.tag?.startsWith("h") && label.re.test(bare(it))) {
+				const next = items[i + 1];
+				if (!String(it.blackAfter ?? "").trim() && head(next)) { if (open(next, "")) { it.text = ""; it.parse = { ...it.parse, primary: null, tags: [] }; items.splice(i, 1); n++; } }
+				else if (String(it.blackAfter ?? "").trim() && open(it, "")) {
+					n++;
+					// the box ends where the page's own section headings go on: the next heading no deeper than the one above the label
+					const e = last ? items.findIndex((x, k) => k > i && (x?.parse?.primary?.tag === "activity" || x?.parse?.primary?.directive === "PAGE_BOUNDARY" || (head(x) && x.parse.primary.tag <= last))) : -1;
+					if (e > 0 && head(items[e]) && !label.re.test(bare(items[e - 1]))) items.splice(e, 0, { ...it, type: "tag", text: "[End activity]", blackAfter: "", parse: normaliser.Parse("[End activity]") });
+				}
+			}
+			if (head(it)) last = it.parse.primary.tag;
+		}
+		if (n) run.AddNote("info", "PageAssembler", `${n} activity box${n > 1 ? "es" : ""} opened from the heading, label or icon that names the activity (typed_activity_openers).`);
+	}
+
+	/**
 	 * THE CO-TAG'S DUPLICATE-ID GUARD. TagNormaliser gives an `[Activity 2] [H3] Title` span the activity's
 	 * primary slot (Tag_Lexicon _meta.activity_heading_cotag); but when the SAME id opens another activity later on the same
 	 * page, the writer put the id on a section heading AND on the real activity (MXEX202 lesson 2: `[Activity 2] [H3] Double
@@ -1576,6 +1616,7 @@ class PageAssembler {
 		PageAssembler.#textBoxDisplayAlert(items, run, normaliser);   // TEXTBOXALERT_OFF
 		PageAssembler.#cotagDuplicateId(items, run);   // ACTHDCOTAG_OFF — the co-tag rule's own guard
 		PageAssembler.#boldIdWidgetActivity(items, run, normaliser);   // BOLDIDACT_OFF
+		PageAssembler.#typedActivityOpeners(items, run, normaliser);   // ACTINHEAD_OFF, ACTICONTAG_OFF, ACTOWNLABEL_OFF
 		PageAssembler.#untaggedProverb(items, run, normaliser);   // UNTAGPROVERB_OFF
 		PageAssembler.#blackDeveloperNote(items, run, normaliser);   // BLACKDEVNOTE_OFF
 		PageAssembler.#highlightRequestInSentence(items, run);   // FMTREQHILITE_OFF — before the scanner reads the request as a widget tag

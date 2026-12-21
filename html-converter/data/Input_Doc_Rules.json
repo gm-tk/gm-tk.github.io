@@ -79,6 +79,12 @@
 			"title_bar_pattern": "\\[\\s*title bar\\s*\\]",
 			"overview_note": "the writer pasted lesson material above the [TITLE BAR] of the Writers Template (with the merge table). It is not on these pages: copy it into its lessons from the document."
 		},
+		"lesson_before_title": {
+			"_doc": "A LESSON BEFORE THE FIRST «[Title]» IS CONTENT. HIS1001 has no [TITLE BAR]; its first «[Title]» is the name of a map inside lesson 2, so lesson 1 and half of lesson 2 were trimmed as front matter. A red lesson marker with a number (lesson_pattern, read on the paragraph) before that start opens the document.",
+			"enabled": true,
+			"env": "LESSONFIRST_OFF",
+			"lesson_pattern": "^\\u{1f534}\\[RED TEXT\\]\\s*\\[?\\s*lesson\\s+\\d+\\b"
+		},
 		"module_intro_rescue": {
 			"_doc": "THE MODULE INTRODUCTION IS NEVER FRONT MATTER. A template with no literal [TITLE BAR] opens at chain step 2's first red span resolving to the 'lesson content' canonical — the Fundamentals [Fundamental 1 code] opener. On a few templates (ART1004, TWHK902, SSFUN02) that span is a LESSON's [Lesson content] lying AFTER the template's own [MODULE INTRODUCTION] — each opening [H1] Tirohanga Whānui | Overview → the overview → [MODULE INTRODUCTION] → the lessons — so the whole overview and introduction would be trimmed as template front matter and appear on no page. Constraint 1 + KB 01B (the [MODULE INTRODUCTION] is the overview page's body): after the drop-down and title-bar-table rescues, when the start is not a title-bar start and a [MODULE INTRODUCTION] paragraph lies before it, the document opens at the first structural red span (content_start_fallback_directives) when that span precedes the [MODULE INTRODUCTION], else at the [MODULE INTRODUCTION]. Env MIRESCUE_OFF.",
 			"enabled": true,
@@ -759,6 +765,12 @@
 					"has_button_pattern": "\\[\\s*(?:button|go to (?:your |the )?journals?|journal button)\\b"
 				},
 				"opener_pattern": "^\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*journal\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*(?:activity\\s+)?(\\d{1,2}[A-Z])\\s*[:.\\-–]?\\s*(.+)$"
+			},
+			"trigger_tag": {
+				"_doc": "ACT-37: The same box whose journal tag is followed by an engagement-trigger tag, in one red run or two («[Learning journal] [Engagement trigger] 3C: Editing» PWY1005, PWY1001, PWY1009, PWY1011): the published pages build the numbered box. With «[Dropbox button]» in the cell it was read as a drop-down quiz and handed off whole. Off: the cell is read as before.",
+				"enabled": true,
+				"env": "JOURNALTRIGGER_OFF",
+				"opener_pattern": "^\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*learning journal\\s*\\](?:\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*\\u{1f534}\\[RED TEXT\\])?\\s*\\[\\s*engagement[^\\]\\u{1f534}]*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*(?:activity\\s+)?(\\d{1,2}[A-Z])\\s*[:.\\-–]?\\s*(.+)$"
 			},
 			"dropbox_tag": {
 				"_doc": "The same box opened by the dropbox tag, with or without a journal or engagement-trigger tag after it, in one or several red runs («[Dropbox] [Learning journal + engagement trigger] 3B: Skills in use», «[Dropbox] [Engagement trigger] 3D: Complete a draft CV»): the published pages build the activity dropbox box with that number and title. Read as the drop-down quiz, the whole cell went to the hand-off page and every later box number moved up one. Off: the cell is read as before.",

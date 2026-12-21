@@ -1885,6 +1885,7 @@ class ContentConverter {
 			?? this.#tilePagesPrepass(bodyItems, run, fundPanelMode, singleFilePage, menuItems);
 		this.#lessonPhasesPrepass(bodyItems, run, fundPanelMode, singleFilePage, menuType);   // the lesson-phase menu (LESSONPHASEMENU_OFF) — fills run._levelMenu, returns null
 		this.#sideTabRequest(page, bodyItems, run);
+		this.#redTailBoxes(bodyItems, run);
 		this.#overviewTagOpensMenu(page, menuType, menuItems, bodyItems, run);   // after the phase menus: only a menu none of them filled (OVERVIEWGOALS_OFF)
 
 		// INQUIRY TABBED TEMPLATE (the BLL "[Tab N] label-list" family): some modules present
@@ -2035,7 +2036,10 @@ class ContentConverter {
 			const black = String(it.blackAfter || "").replace(/\*/g, "").trim();
 			if (black) return black;
 			// the label typed inside the red span: the tag text minus its bracketed words
-			return String(it.text || "").replace(/\[[^\]]*\]/g, " ").replace(/\*/g, "").replace(/\s+/g, " ").trim();
+			const lost = _stCfg.stops_capture;   // «Side tab navigation] Hearing the link», its first bracket lost (env SIDETABSTOP_OFF)
+			const red = lost && lost.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[lost.env ?? "SIDETABSTOP_OFF"])
+				? String(it.text || "").replace(/^[^\[\]]*\]/, " ") : String(it.text || "");
+			return red.replace(/\[[^\]]*\]/g, " ").replace(/\*/g, "").replace(/\s+/g, " ").trim();
 		};
 		const _navItems = _stOn ? bodyItems.filter(isNavItem) : [];
 		const _navLabelled = _navItems.filter((it) => navLabelOf(it).length > 0).length;
@@ -2730,7 +2734,7 @@ class ContentConverter {
 		const emitMediaComments = (it) => {
 			for (const k of itemMatchKeys(it)) {
 				for (const entry of (urlComments.get(k) ?? [])) {
-					if (entry.anchorBlock === it.block || emittedMedia.has(entry)) continue;
+					if ((entry.anchorBlock === it.block && !it.block?._oneBox) || emittedMedia.has(entry)) continue;
 					emittedMedia.add(entry);
 					const note = NotesAndComments.commentNoteFor(entry.c);
 					if (note) { breakRow(); parts.push(note); }
@@ -3010,6 +3014,10 @@ class ContentConverter {
 			if (marker._mtkQuizEmitted) return true;
 			if (mtk && mtk.marker === marker) return true;      // the same marker reached twice (primary + co-tag test)
 			mtk = { phase: "run", marker, frame: mtkTop(), kept: 0, isOpener, keepUntil: mtkInsideMarkerAt(marker) ?? mtkTableBeforeButton(marker) };
+			// the learner's instruction typed on the quiz tag's own line (omit_quiz_content.own_line; env QUIZOWNLINE_OFF)
+			const ol = mtkCfg.own_line, own = String(marker.blackAfter ?? "").trim();
+			if (ol && ol.enabled !== false && own && new RegExp(ol.pattern, "i").test(own)
+				&& !(typeof process !== "undefined" && process.env && process.env[ol.env || "QUIZOWNLINE_OFF"])) emit(...ListsAndRuns.renderBlackText(marker.blackAfter, run, marker.block?.links));
 			return true;
 		};
 		// does an EXPLICIT closer ([end quiz] / [end activity] / [end MTKQuiz] — any
@@ -3467,6 +3475,16 @@ class ContentConverter {
 			// item (matched by URL, per the media-key matching set up above); placed at body
 			// level, immediately before the box that displays that media.
 			emitMediaComments(it);
+
+			// a stock picture linked in a red line as an example for the designer is not the page's picture
+			// (elements.image_reference_title_drop.keep_picture.example_pattern)
+			if (it.block?.links?.length) {
+				const _kp = tpl.elements?.image_reference_title_drop?.keep_picture;
+				if (_kp?.example_pattern) {
+					const _ex = it.type === "tag" && new RegExp(_kp.example_pattern, "i").test(String(it.text ?? ""));
+					for (const _l of it.block.links) if (_l) _l._exampleOnly = _ex;
+				}
+			}
 
 			// A go-to-journal [button] that the activity box it belongs to has ALREADY
 			// absorbed (#goJournalTail, at the bundle-owned close site just above in
@@ -4223,7 +4241,11 @@ class ContentConverter {
 								const _gjUrl = lead.block?.links?.[0]?.target ?? (String(lead.blackAfter ?? "").match(/https?:\/\/[^\s\]]+/)?.[0] ?? "");
 								const _gjLbl = (this.#norm.RenderText(lead.text) || "").replace(/\*/g, "").trim()
 									|| String(lead.blackAfter ?? "").replace(/\*/g, "").trim();
-								if (!_gjUrl && _gjLbl && new RegExp(_gjCfgL.label_match, "i").test(_gjLbl)) {
+								const _gjTf = _gjCfgL.lead_button.tag_form;
+								const _gjTag = !!_gjTf && _gjTf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_gjTf.env ?? "LEADJOURNALTAG_OFF"])
+									&& new RegExp(_gjCfgL.raw_match, "i").test(Utils.Fold(String(lead.text ?? "")).trim())
+									&& !String(lead.blackAfter ?? "").replace(/https?:\/\/\S+/g, "").trim();
+								if (_gjTag || !_gjUrl && _gjLbl && new RegExp(_gjCfgL.label_match, "i").test(_gjLbl)) {
 									flushLead();
 									emit(Utils.FillTemplate(_gjCfgL.form, { label: Utils.EscapeHtml(_gjCfgL.label ?? "Go to your journal") }));
 									actProse = true;
@@ -4385,7 +4407,10 @@ class ContentConverter {
 						// "widget" mode: the shell replaces the widget itself.
 						if (mtkMode === "lead") { emit(...this.#mtkQuizEmit(bundle.activityOwner, run)); markContent(); }
 						if (mtkMode === "widget") emit(...this.#mtkQuizShellPre(bundle, it, run, bodyItems, stack, renderedHeading));
-						else if (!this.#mtkQuizBundleThin(bundle)) emit(this.#interactivePlaceholder(bundle, run, { reo: reoMode, tailOut: true }) + this.#firstTabMark(bundle));
+						else if (!this.#mtkQuizBundleThin(bundle)) {
+							if (actProse && this.#plainActivity(bundle, bodyItems[i])) { bundle.built = false; bundle._plainActivity = true; }
+							else emit(this.#interactivePlaceholder(bundle, run, { reo: reoMode, tailOut: true }) + this.#firstTabMark(bundle));
+						}
 						// [MTKquiz] markers riding this bundle (captured member or opener co-tag)
 						// ship their button + To Do note here, inside the still-open box
 						// (CL-0038; see #mtkQuizBundleTail).
@@ -4473,6 +4498,7 @@ class ContentConverter {
 						if (mtkShellI === "widget") emit(...this.#mtkQuizShellPre(bundle, it, run, bodyItems, stack, renderedHeading));
 						else if (!this.#mtkQuizBundleThin(bundle)) {
 							const _phHtml = this.#interactivePlaceholder(bundle, run, { reo: reoMode });
+							bundle._shownHtml = _phHtml;
 							const _tabSet = bundle.type === "tabs" && !bundle.built && stack.every((x) => x.tag === "activity") && !reoMode ? this.#openTabSet(bodyItems, i, bundle, run) : null;
 							if (_tabSet !== null) { if (_tabSet) emit(_tabSet); markContent(); continue; }
 							const _placeholderHtml = _phHtml + this.#firstTabMark(bundle);
@@ -6133,6 +6159,20 @@ class ContentConverter {
 					}
 					// single-file modules keep boundary tags in-stream as
 					// section separations — a fresh row reads as the break
+					// «[Lesson summary] You now know …» (a label the guard kept in the lesson) with its words typed on its own line: the
+					// words stand in the lesson's closing box, after the activity. Data lesson_boundary_guard.label_words; env LABELWORDS_OFF.
+					{
+						const _lw = DataService.Data.EmitTemplates.page_split?.lesson_boundary_guard?.label_words;
+						if (it._boundaryDenied === "label" && it.blackAfter?.trim() && _lw?.enabled
+							&& !(typeof process !== "undefined" && process.env && process.env[_lw.env])
+							&& new RegExp(_lw.pattern, "i").test(String(it.text ?? "").replace(/\[\/?RED TEXT\]/g, "").trim())) {
+							while (stack.length && stack[stack.length - 1].tag === "activity") emit(stack.pop().close);
+							breakRow();
+							rowFor("block");
+							emit(_lw.open, ...actDeBold(ListsAndRuns.renderBlackText(it.blackAfter, run, it.block?.links)), _lw.close);
+							markContent();
+						}
+					}
 					breakRow();
 					headingHold = false;
 					break;
@@ -6802,7 +6842,7 @@ class ContentConverter {
 				// (fundamentals_panels.level_pages; env LEVELPAGE_OFF)
 				levelRow: lvInfo?.row, levelLabels: lvInfo?.labels })), run), run), run);   // "run" is passed through for the newTabNav registry lookup; #titleIdEcho runs outermost, after the numbering
 		// one bulleted list stays one list (body_region.adjacent_list_merge; env ADJLISTMERGE_OFF)
-		const bodyHtml1 = this.#seriesBoxHeading(bodyHtml0, run);
+		const bodyHtml1 = this.#cutSentenceJoin(this.#bracketRequestSpan(this.#seriesBoxHeading(bodyHtml0, run), run), run);   // a sentence cut by a stray return (elements.cut_sentence_join; env CUTSENT_OFF)
 		const bodyHtml = this.#devInstructionParen(this.#captionLabelWord(this.#spentFormatNote(this.#journalButtonHeading(this.#drawnTextBox(this.#joinSameLinks(this.#adjacentListMerge(this.#leadLinesList(this.TypedBullets(this.#oneCellTableProse(bodyHtml1)))))), run))));
 		// INQUIRY-mode wrapping also runs OUTERMOST: it turns the assembled body into
 		// "div.crumbs" + "div.inquiryPanel" elements at each "[Tab N]" sentinel position.
@@ -7254,9 +7294,22 @@ class ContentConverter {
 		const run = new RegExp(`${para}(?:\\s*${para}){${Math.max(1, (cfg.min_run ?? 2) - 1)},}`, "g");
 		const widget2 = this.#widgetRanges(out, skip);
 		const lead = new RegExp(`^\\s*<p>\\s*${glyph}\\s+`);
-		return out.replace(run, (m, off) => {
+		out = out.replace(run, (m, off) => {
 			if (widget2.some(([a, b]) => off >= a && off < b)) return m;
 			const items = m.split(/<\/p>/).map((s) => s.trim()).filter(Boolean).map((s) => `<li>${s.replace(lead, "")}</li>`);
+			return `<ul>\n${items.join("\n")}\n</ul>`;
+		});
+		// a tick box, a symbol-font bullet, a ring or a hyphen typed against its word (typed_bullets.more_marks; env TYPEDMARK_OFF)
+		const mm = cfg.more_marks;
+		if (!mm || mm.enabled === false || !mm.mark || (typeof process !== "undefined" && process.env && process.env[mm.env ?? "TYPEDMARK_OFF"])) return out;
+		const para2 = `[ \\t]*<p>\\s*${mm.mark}(?:(?!</p>|${mm.not_twice})[\\s\\S])+?</p>`;
+		const run2 = new RegExp(`${para2}(?:\\s*${para2}){${Math.max(1, (mm.min_run ?? 2) - 1)},}`, "gu"), lead2 = new RegExp(`^\\s*<p>\\s*${mm.mark}\\s*`, "u");
+		const widget3 = this.#widgetRanges(out, new Set([...skip].filter((c) => !(mm.inside ?? []).includes(c))));   // the panels of a set of tabs, an accordion and a flip card hold prose too
+		// one such line standing between two lists is the item that joins them (MXS1004 «Pros: / -Considers all of the data. / Cons:»)
+		out = out.replace(new RegExp(`</ul>(\\s*)<p>\\s*${mm.mark}\\s*((?:(?!</p>|${mm.not_twice})[\\s\\S])+?)</p>\\s*<ul>`, "gu"), (m, ws, inner, off) => (widget3.some(([a, b]) => off >= a && off < b) ? m : `${ws}<li>${inner}</li>`));
+		return out.replace(run2, (m, off) => {
+			if (widget3.some(([a, b]) => off >= a && off < b)) return m;
+			const items = m.split(/<\/p>/).map((s) => s.trim()).filter(Boolean).map((s) => `<li>${s.replace(lead2, "")}</li>`);
 			return `<ul>\n${items.join("\n")}\n</ul>`;
 		});
 	};
@@ -7621,6 +7674,21 @@ class ContentConverter {
 		while (q >= 0 && items[q].type === "black" && !String(items[q].text ?? "").trim()) q--;
 		const p = items[q];
 		return p?.type === "tag" && (c.opener_tags ?? []).includes(p.parse?.primary?.tag) && !String(p.blackAfter ?? "").trim();
+	}
+
+	/**
+	 * A «[Title]» IN THE MIDDLE OF A LESSON PAGE IS A HEADING, NEVER THE PAGE'S TITLE: a lesson page whose own title came another way
+	 * took the first «[Title]» anywhere on it as its title and the words were printed nowhere. Data header.title_split.mid_page_title; env MIDTITLE_OFF.
+	 */
+	static #titleMidPage(items, i, page) {
+		const c = DataService.Data.EmitTemplates.header?.title_split?.mid_page_title;
+		if (!c || c.enabled === false || page.isOverview || (typeof process !== "undefined" && process.env && process.env[c.env])) return false;
+		let n = 0;
+		for (let k = 0; k < i; k++) {
+			const p = items[k].type === "table" ? { tag: "table" } : items[k].type === "tag" ? items[k].parse?.primary : null;
+			if (p && ((c.content_tags ?? []).includes(p.tag) || (c.content_directives ?? []).includes(p.directive))) n++;
+		}
+		return n >= (c.min_before ?? 1);
 	}
 
 	/** KB CL-0129: a numbered activity box with no heading says so in a red flag (body_region.untitled_activity_flag; env NOTITLEFLAG_OFF). */
@@ -10481,7 +10549,7 @@ class ContentConverter {
 
 			// ---- the title bar feeds the header, never the body ----------
 			if (it.type === "tag" && it.parse.primary?.tag === "title bar"
-				&& titleBar.english === "" && !this.#titleInActivity(items, i)) {
+				&& titleBar.english === "" && !this.#titleInActivity(items, i) && !this.#titleMidPage(items, i, page)) {
 				// payload → header titles, per Emit_Templates header.title_split:
 				// strip a leading module-code token (writers prepend it), then
 				// split English | Te Reo on a pipe, else a line break, else a
@@ -13449,10 +13517,14 @@ class ContentConverter {
 		const anyRe = anyCfg && anyCfg.enabled !== false && anyCfg.pattern
 			&& !(typeof process !== "undefined" && process.env && process.env[anyCfg.env || "TITLEANYID_OFF"])
 			? new RegExp(anyCfg.pattern, "i") : null;
+		// «2D shape monsters»: a dimension word is not a number (title_id_echo.dimension_word; env TITLEDIM_OFF)
+		const dimCfg = cfg.dimension_word;
+		const dimRe = dimCfg && dimCfg.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[dimCfg.env || "TITLEDIM_OFF"])
+			? new RegExp(dimCfg.pattern) : null;
 		let n = 0;
 		const out = html.replace(/(<div class="[^"]*\bactivity\b[^"]*"[^>]*\bnumber="([^"]+)"[^>]*>)((?:\s*<div class="(?:row|col-[^"]*)[^"]*">)*\s*)(<h([2-5])\b[^>]*>)(\s*)([\s\S]*?)(<\/h\5>)/g,
 			(whole, open, num, wrap, hOpen, _lvl, lead, inner, hClose) => {
-				if (wrap.length > gap) return whole;
+				if (wrap.length > gap || (dimRe && dimRe.test(inner))) return whole;
 				const m = inner.match(new RegExp("^" + esc(num) + "\\s+(?=[^\\s<])", "i")) ?? (anyRe ? inner.match(anyRe) : null);
 				if (!m || !inner.slice(m[0].length).replace(/<[^>]+>/g, "").trim()) return whole;
 				n++;
@@ -13500,6 +13572,66 @@ class ContentConverter {
 		});
 		if (nDrop + nEdge && run && typeof run.AddNote === "function")
 			run.AddNote("info", "ContentConverter", `the parsed bold marker: ${nDrop} marker-only block${nDrop === 1 ? "" : "s"} dropped, ${nEdge} unpaired edge marker${nEdge === 1 ? "" : "s"} removed (bold_marker_residue).`);
+		return out;
+	}
+
+	/** A REQUEST TO THE DESIGNERS OVER SEVERAL LINES IS ONE NOTE. «[Please have hover words over the yellow highlighted words …» / … /
+	 *  «… not commonly used.]»: the paragraph opening the bracket asks for something, a paragraph soon after closes it, and nothing but
+	 *  paragraphs stand between. The lines become one red note; a line left with only the closing bracket of a request whose first line is
+	 *  already a note joins that note. Data body_region.bracket_request_span; env BRACKETSPAN_OFF. */
+	static #bracketRequestSpan(html, run) {
+		const c = DataService.Data.EmitTemplates.body_region?.bracket_request_span;
+		if (!c || c.enabled === false || !html || (typeof process !== "undefined" && process.env && process.env[c.env ?? "BRACKETSPAN_OFF"])) return html;
+		const ask = new RegExp(c.request_pattern, "i"), P = "<p(?: (?:reo|eng))?(?: class=\"cv2-note\"[^>]*)?>(?:(?!</?p\\b)[\\s\\S])*</p>";
+		const txt = (x) => x.replace(/<[^>]+>/g, " ").replace(/^\s*(?:Writers Note|Designer To Do):\s*/, "").replace(/\s+/g, " ").trim();
+		const count = (x, ch) => x.split(ch).length - 1;
+		let n = 0;
+		const out = html.replace(new RegExp(`(?:${P}\\s*){2,}`, "g"), (block) => {
+			const ps = [...block.matchAll(new RegExp(P, "g"))].map((m) => m[0]), gap = /\s*$/.exec(block)[0], res = [], n0 = n;
+			for (let i = 0; i < ps.length; i++) {
+				const t = txt(ps[i]), note = ps[i].includes('class="cv2-note"');
+				const opens = /^\[/.test(t) && count(t, "[") > count(t, "]") && ask.test(t);
+				const loose = !note && /\]$/.test(t) && !t.includes("[") && ask.test(t) && i > 0 && res[res.length - 1]?.includes('class="cv2-note"');
+				if (loose) { res.push(Utils.FillTemplate(c.note_form, { text: t })); n++; continue; }
+				if (!opens) { res.push(ps[i]); continue; }
+				let z = -1;
+				for (let k = i + 1; k < ps.length && k <= i + (c.max_lines ?? 6); k++) {
+					const u = txt(ps[k]);
+					if (/\]$/.test(u) && !u.includes("[")) { z = k; if (!(k + 1 < ps.length && /\]$/.test(txt(ps[k + 1])) && !txt(ps[k + 1]).includes("["))) break; }
+					else if (z >= 0) break;
+				}
+				if (z < 0) { res.push(ps[i]); continue; }
+				const lines = [...new Set(ps.slice(i, z + 1).map(txt))];
+				res.push(Utils.FillTemplate(c.note_form, { text: lines.join("<br />") }));
+				n++; i = z;
+			}
+			return n === n0 ? block : res.join("\n") + gap;   // nothing found: the block stands as it was
+		});
+		if (n && run && typeof run.AddNote === "function") run.AddNote("info", "ContentConverter", `${n} request${n === 1 ? "" : "s"} to the designers typed over several lines made one note (bracket_request_span).`);
+		return out;
+	}
+
+	/** A SENTENCE CUT IN TWO IS ONE PARAGRAPH. «This water is often» / «channeled into drier areas …»: two plain paragraphs next to each
+	 *  other, the first a long line that begins as a sentence and does not end one, the second carrying it on in lower case. A line of
+	 *  verse, a list typed without bullets and a pair of short lines stay as they are (the word counts). Outside the un-built hand-off
+	 *  boxes. Data elements.cut_sentence_join {min_words, near_words, near_pattern, start / end / next patterns}; env CUTSENT_OFF. */
+	static #cutSentenceJoin(html, run) {
+		const c = DataService.Data.EmitTemplates.elements?.cut_sentence_join;
+		if (!c || c.enabled === false || !html || (typeof process !== "undefined" && process.env && process.env[c.env ?? "CUTSENT_OFF"])) return html;
+		const plain = (x) => Utils.DecodeEntities ? Utils.DecodeEntities(x.replace(/<[^>]+>/g, "")) : x.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&(?:#39|rsquo|lsquo);/g, "’").replace(/&quot;/g, "\"").replace(/&amp;/g, "&");
+		const startRe = new RegExp(c.start_pattern, "u"), endRe = new RegExp(c.end_pattern, "u"), nextRe = new RegExp(c.next_pattern, "u");
+		const nearA = new RegExp(c.near_end_pattern, "iu"), nearB = new RegExp(c.near_next_pattern, "u"), denyRe = new RegExp(c.deny_pattern, "iu");
+		let n = 0;
+		const out = html.replace(/(<p>)((?:(?!<\/p>)[\s\S])*)<\/p>(?=\s*<p>((?:(?!<\/p>)[\s\S])*)<\/p>)/g, (whole, open, a, b) => {
+			if (/<!--|<img|<iframe/i.test(a + b)) return whole;
+			const A = plain(a).trim(), B = plain(b).trim(), line = plain(a.split(/<br[^>]*>/i).pop()).trim();
+			const words = (line.match(/[\p{L}\p{N}][\p{L}\p{N}’'-]*/gu) ?? []).length;
+			if (!startRe.test(line) || endRe.test(A) || !nextRe.test(B) || denyRe.test(line) || denyRe.test(B)) return whole;
+			if (words < c.min_words && !(words >= c.near_words && (nearA.test(line) || nearB.test(B)))) return whole;
+			n++;
+			return open + a.replace(/\s+$/, "") + " \u0007";
+		}).replace(/\u0007\s*<p>/g, "");
+		if (n && run && typeof run.AddNote === "function") run.AddNote("info", "ContentConverter", `${n} sentence${n === 1 ? "" : "s"} cut in two put back together (cut_sentence_join).`);
 		return out;
 	}
 
@@ -14077,7 +14209,105 @@ class ContentConverter {
 		const cfg = DataService.Data.EmitTemplates.body_region?.empty_callout_heading_box;
 		if (!cfg || cfg.enabled === false || !html) return html;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "CALLOUTHEADBOX_OFF"]) return html;
-		return this.#emptyCalloutBodyRun(this.#emptyCalloutHeadingRow(html, run, cfg), run, cfg);
+		return this.#emptyCalloutNextRow(this.#calloutWordsInTag(this.#emptyCalloutBodyRun(this.#emptyCalloutHeadingRow(html, run, cfg), run, cfg), run, cfg), run, cfg);
+	}
+
+	/** THE BOX'S WORDS TYPED IN RED AFTER ITS TAG (words_in_tag.red_tail; env ALERTREDTAIL_OFF). «[Alert box] That activity might take some
+	 *  time to make. Take all the time you need …», all in red: whole sentences for the learner, no word of layout — read as if typed in black. */
+	static #redTailBoxes(bodyItems, run) {
+		const c = DataService.Data.EmitTemplates.body_region?.empty_callout_heading_box?.words_in_tag, r = c?.red_tail;
+		if (!r || r.enabled === false || (typeof process !== "undefined" && process.env && process.env[r.env ?? "ALERTREDTAIL_OFF"])) return;
+		const words = new RegExp(c.words_pattern, "i"), layout = new RegExp(r.layout_pattern, "i");
+		for (const it of bodyItems) {
+			const q = it.type === "tag" ? it.parse?.primary : null;
+			if (!q || q.directive !== "CONTAINER_OPEN" || !/^(?:alert|important)$/.test(q.tag ?? "") || String(it.blackAfter ?? "").trim()) continue;
+			const m = /^(\s*\[[^\]]*\])\s*([^\[\]]+)$/.exec(String(it.text ?? ""));
+			if (!m || !words.test(m[2].trim()) || layout.test(m[2])) continue;
+			it.text = `${m[1]} `; it.blackAfter = m[2].trim();
+			if (run && typeof run.AddNote === "function") run.AddNote("info", "ContentConverter", "a box's sentences typed in red after its tag printed as its words (words_in_tag.red_tail).");
+		}
+	}
+
+	/** THE BOX'S WORDS TYPED INSIDE ITS TAG (words_in_tag; env ALERTINTAG_OFF). «[Alert: Try gathering someone else's opinion … Should they be?]»
+	 *  left an empty box beside a red note holding its words. A note that is whole sentences for the learner, with no word of layout, is the box's text. */
+	static #calloutWordsInTag(html, run, cfg) {
+		if (!html || !this.#emptyCalloutSub(cfg, "words_in_tag", "ALERTINTAG_OFF")) return html;
+		const c = cfg.words_in_tag, words = new RegExp(c.words_pattern, "i"), layout = new RegExp(c.layout_pattern, "i");
+		let n = 0;
+		const out = html.replace(new RegExp(`<p class="cv2-note"[^>]*>Writers Note: (?:alert|important) note: ([^<]*)</p>\\s*(<div class="alert\\b[^"]*">\\s*<div class="row">\\s*<div class="col-12">\\s*)<p class="cv2-note"[^>]*>${cfg.flag_pattern}[^<]*</p>`, "gi"), (x, t, open) => {
+			if (!words.test(t.trim()) || layout.test(t)) return x;
+			n++;
+			return `${open}<p>${t.trim()}</p>`;
+		});
+		if (n && run && typeof run.AddNote === "function") run.AddNote("info", "ContentConverter", `${n} box${n === 1 ? "" : "es"} built with the words typed inside the tag (empty_callout_heading_box.words_in_tag).`);
+		return out;
+	}
+
+	/** FORM D — THE EMPTY BOX'S WORDS STAND IN THE ROW AFTER IT (next_row; env EMPTYBOXROW_OFF). An empty box alone in its row (a
+	 *  writer's note beside it allowed), the next row's column opening with a plain paragraph: the box takes that paragraph and
+	 *  the lists and short lines after it; one
+	 *  the writer sets «right hand side» stands beside the activity before it (next_row.beside). A heading alone in its row, then a box of the same kind: the heading opens that box, and the empty one goes. */
+	static #emptyCalloutNextRow(html, run, cfg) {
+		if (!html || !this.#emptyCalloutSub(cfg, "next_row", "EMPTYBOXROW_OFF")) return html;
+		const c = cfg.next_row, NOTE = `<p class="cv2-note"[^>]*>(?:(?!</p>)[\\s\\S])*</p>`, END = "\\s*</div>\\s*</div>\\s*</div>";
+		const re = new RegExp(`<div class="row">\\s*<div class="(col-[^"]*)">\\s*<div class="(alert\\b[^"]*)">\\s*<div class="row">\\s*<div class="col-12">\\s*`
+			+ `<p class="cv2-note"[^>]*>${cfg.flag_pattern}[^<]*</p>${END}\\s*</div>\\s*</div>\\s*<div class="row">\\s*<div class="\\1">`, "gi");
+		const lead = new RegExp(`<div class="row">\\s*<div class="(col-[^"]*)">\\s*((?:${NOTE}\\s*)+)(<div class="alert\\b[^"]*">\\s*<div class="row">\\s*<div class="col-12">\\s*<p class="cv2-note"[^>]*>${cfg.flag_pattern})`, "gi");
+		const src = html.replace(lead, (x, col, notes, box) => `<!--CV2_BOXNOTE ${encodeURIComponent(notes.trim())}--><div class="row">\n<div class="${col}">\n${box}`);
+		const text = (x) => x.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(), sentence = new RegExp(c.first_line_pattern ?? "", "i");   // a box opens with a finished sentence, never a label or a download line
+		const hits = [];
+		let m;
+		while ((m = re.exec(src)) !== null) {
+			const from = m.index + m[0].length, dv = /<(\/?)div\b[^>]*>/gi; dv.lastIndex = from;
+			let dd = 0, e;
+			while ((e = dv.exec(src)) !== null) { if (e[1]) { if (dd === 0) break; dd--; } else dd++; }
+			if (!e) continue;
+			const seg = src.slice(from, e.index), bl = this.#calloutBlocksOf(seg), of = (b) => seg.slice(b.start, b.end);
+			const plain = (b) => b && b.name === "p" && !b.cls, list = (b) => b && (b.name === "ul" || b.name === "ol");
+			if (!bl.length) continue;
+			let k = 0;
+			if (plain(bl[0])) {
+				if (!sentence.test(text(of(bl[0])))) continue;
+				k = 1;
+				while (list(bl[k]) || (plain(bl[k]) && text(of(bl[k])).length <= (c.short_line ?? 90))) k++;
+				if (bl[k] && bl[k].name === "a") continue;   // a button's lead-in stays with its button
+			} else if (/^h[2-5]$/.test(bl[0].name) && bl.length === 1) {
+				// the heading alone, then a box of the same kind
+				const nx = new RegExp(`^\\s*</div>\\s*<div class="row">\\s*<div class="${m[1]}">\\s*<div class="${m[2]}">\\s*<div class="row">\\s*<div class="col-12">(?!\\s*<h)`).exec(src.slice(e.index + e[0].length));
+				if (!nx) continue;
+				hits.push({ start: m.index, end: e.index + e[0].length + nx[0].length, html: `<div class="row">\n<div class="${m[1]}">\n<div class="${m[2]}">\n<div class="row">\n<div class="col-12">\n${of(bl[0])}` });
+				continue;
+			} else continue;
+			const rest = seg.slice(bl[k - 1].end).replace(/^\s*<!-- <img[\s\S]*?-->/, "");
+			hits.push({ start: m.index, end: from + seg.length, html: `<div class="row">\n<div class="${m[1]}">\n<div class="${m[2]}">\n<div class="row">\n<div class="col-12">\n${seg.slice(0, bl[k - 1].end).trim()}\n</div>\n</div>\n</div>\n${rest.trim() ? rest : ""}` });
+		}
+		let out = src;
+		for (const h of hits.slice().reverse()) out = out.slice(0, h.start) + h.html + out.slice(h.end);
+		const side = c.beside && c.beside.enabled !== false ? new RegExp(c.beside.note_pattern, "i") : null;
+		for (let guard = 0, at = 0; side && guard < 40; guard++) {
+			const mk = /<!--CV2_BOXNOTE ([^>]*?)-->(<div class="row">\n<div class="col-[^"]*">\n)<div class="alert\b[^"]*">\n<div class="row">\n<div class="col-12">\n((?:(?!<\/?div)[\s\S])*)\n<\/div>\n<\/div>\n<\/div>\n/g;
+			mk.lastIndex = at;
+			const b = mk.exec(out);
+			if (!b) break;
+			at = b.index + 1;
+			const note = decodeURIComponent(b[1]);
+			if (!side.test(note)) continue;
+			// the row just before, at the same depth, holding an activity in its one column
+			const dv = /<(\/?)div\b[^>]*>/gi, open = [], last = [];
+			let x;
+			while ((x = dv.exec(out)) !== null && x.index < b.index) { if (x[1]) { const o = open.pop(); last[open.length] = [o, x.index]; last.length = open.length + 1; } else open.push(x.index); }
+			const pr = last[open.length];
+			if (!pr) continue;
+			const row = out.slice(pr[0], pr[1]);
+			if (out.slice(pr[1] + 6, b.index).trim() || !/^<div class="row">\s*<div class="col-md-8 col-12">/.test(row) || !/<div class="activity\b/.test(row) || row.includes(" offset-md-0 ")) continue;
+			const after = out.slice(b.index + b[0].length), empty = /^\s*<\/div>\s*<\/div>/.exec(after);
+			out = `${out.slice(0, pr[1])}${Utils.FillTemplate(c.beside.side_form, { inner: b[3].trim() })}\n</div>${out.slice(pr[1] + 6, b.index)}${empty ? after.slice(empty[0].length) : b[2] + after}`;
+			at = pr[1];
+		}
+		out = out.replace(/<!--CV2_BOXNOTE ([^>]*?)-->(<div class="row">\n<div class="[^"]*">\n)/g, (x, n, open) => `${open}${decodeURIComponent(n)}\n`);
+		if (!hits.length) return html;
+		if (run && typeof run.AddNote === "function") run.AddNote("info", "ContentConverter", `${hits.length} empty box${hits.length === 1 ? "" : "es"} took the writer's lines from the row after (empty_callout_heading_box.next_row).`);
+		return out;
 	}
 
 	/** Is a right-hand box at `k0` closed by the writer's own end tag within cfg.max_items, the activity going on after that end
@@ -14877,6 +15107,10 @@ class ContentConverter {
 			return null;
 		};
 		let out = html, guard = 0;
+		// the «Dropbox» heading in a row of its own joins the row of its section (free_dropbox_box.named_heading)
+		const nh0 = cfg.named_heading;
+		if (nh0 && nh0.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[nh0.env ?? "DBXNAMEDHEAD_OFF"]))
+			out = out.replace(/(<h([2-5])>([^<]*)<\/h\2>)\s*<\/div>\s*<\/div>\s*<div class="row">\s*<div class="col-md-8 col-12">\s*(?=<h[3-5]>)/g, (m, h, l, t) => (new RegExp(nh0.pattern, "i").test(plain(t)) ? h + "\n" : m));
 		for (let c = find(out); c && guard < 40; c = find(out), guard++) {
 			const colClose = divClose(out, c.col.end), rowClose = divClose(out, c.row.end);
 			if (!colClose || !rowClose || /<div\b/i.test(out.slice(colClose.end, rowClose.start))) { skip.add(c.aStart); continue; }
@@ -14895,6 +15129,19 @@ class ContentConverter {
 				}
 				if (/^h[3-5]$/.test(k.tag)) { seq.unshift(k); if (/\bgoJournal\b/.test(cls)) continue; break; }
 				break;
+			}
+			// THE SECTION HEADED «DROPBOX» IS THE TASK (free_dropbox_box.named_heading; env DBXNAMEDHEAD_OFF): its lines, lists and
+			// sub-headings down to its own upload button are one box, wherever it stands on the page
+			const nh = cfg.named_heading;
+			let named = false;
+			if (nh && nh.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[nh.env ?? "DBXNAMEDHEAD_OFF"])) {
+				const nhRe = new RegExp(nh.pattern, "i"), okTags = new Set(nh.tags ?? []);
+				for (let i = kids.length - 1, n = 0; i >= 0 && n < Number(nh.max_blocks ?? 12); i--, n++) {
+					const k = kids[i], cls = classOf(k.open);
+					if (k.end < 0 || k.tag === "a" || (cls && !/\bcv2-note\b/.test(cls))) break;
+					if (/^h[2-5]$/.test(k.tag) && nhRe.test(plain(out.slice(k.start, k.end)))) { seq.splice(0, seq.length, ...kids.slice(i)); named = true; break; }
+					if (!okTags.has(k.tag)) break;
+				}
 			}
 			const learner = seq.filter((k) => k.tag === "p" && !classOf(k.open)).map((k) => plain(out.slice(k.start, k.end))).join(" ");
 			const words = learner.split(" ").filter(Boolean).length;
@@ -14937,7 +15184,7 @@ class ContentConverter {
 			// `last_box_only` a box is made only where no numbered box follows (a new id mid-page shifts every later one)
 			const laterBox = /<div class="(?:[^"]*\s)?activity(?:\s[^"]*)?"[^>]*? number="/.test(out.slice(c.aEnd));
 			if (!id || (page?.isOverview && new RegExp(`\\bnumber="${id}"`, "i").test(out.slice(segStart)))
-				|| (cfg.last_box_only === true && laterBox)) { skip.add(c.aStart); continue; }
+				|| (cfg.last_box_only === true && laterBox && !named)) { skip.add(c.aStart); continue; }
 			let segEnd = c.aEnd;
 			const note = /^\s*(?:<p class="cv2-note"[^>]*>[\s\S]*?<\/p>\s*)+/.exec(out.slice(segEnd, colClose.start));
 			if (note) segEnd += note[0].replace(/\s+$/, "").length;
@@ -15352,12 +15599,18 @@ class ContentConverter {
 		// only this branch runs there, never the forward walk. A built widget is the builder's.
 		// Data buttons.go_journal.handoff_tail   Env toggle: GOJOURNALHANDOFF_OFF
 		const hoCfg = gjCfg.handoff_tail;
-		if (bundle && bundle.built === false && hoCfg && hoCfg.enabled !== false
+		// …or any widget whose own HTML shows no journal button (handoff_tail.any_widget; env JOURNALHELD_OFF)
+		const aw = hoCfg?.any_widget;
+		const held = memberOnly && bundle && !(bundle.built === false || bundle._listTail) && !!aw && aw.enabled !== false
+			&& !(typeof process !== "undefined" && process.env && process.env[aw.env ?? "JOURNALHELD_OFF"])
+			&& typeof bundle._shownHtml === "string" && !new RegExp(aw.shown_pattern, "i").test(bundle._shownHtml);
+		if (bundle && (bundle.built === false || bundle._listTail || held) && hoCfg && hoCfg.enabled !== false
 			&& !(typeof process !== "undefined" && process.env && process.env[hoCfg.env ?? "GOJOURNALHANDOFF_OFF"])) {
 			const mem = (bundle.memberItems ?? []).filter((m) => m && !(m.type === "black" && !String(m.text ?? "").trim()));
 			const last = mem[mem.length - 1];
 			const v = last ? variantOf(last) : null;
 			// a request-verb sentence is the writer's instruction to the developer: the heading alone
+			if (held && v && v !== true && v.kind !== "pure") return [];
 			if (v && v !== true && v.kind === "sentence" && hoCfg.instruction_lead
 				&& new RegExp(hoCfg.instruction_lead, "i").test(String(v.sentence ?? ""))) return h4();
 			if (v) return withSentence(v, last);
@@ -16435,6 +16688,16 @@ class ContentConverter {
 		return out;
 	}
 
+	/** An activity of words alone, carried as an unknown interactive with nothing in it (interactive_placeholder.plain_activity;
+	 *  env PLAINACTFLAG_OFF): its box is whole without a widget. */
+	static #plainActivity(bundle, opener) {
+		const c = DataService.Data.EmitTemplates.interactive_placeholder?.plain_activity;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "PLAINACTFLAG_OFF"])) return false;
+		if (bundle.type !== "unclassified" || (bundle.extraTypes ?? []).length || this.#bundleHasContent(bundle)) return false;
+		const lead = (bundle.activityLeadItems ?? []).map((x) => `${x?.text ?? ""} ${x?.blackAfter ?? ""}`).join(" ");
+		return /\p{L}/u.test(lead) && !new RegExp(c.keep_pattern, "i").test([opener?.text, opener?.blackAfter, bundle.activityOwner?.text, bundle.activityOwner?.blackAfter, lead].join(" ").replace(/https?:\/\/\S+/g, ""));
+	}
+
 	/** A pre-pass-claimed BUTTON bundle with no real content members — its
 	 *  placeholder box is suppressed (the canonical button replaces it). */
 	static #mtkQuizBundleThin(bundle) {
@@ -16562,6 +16825,20 @@ class ContentConverter {
 		const it = { text: String(text ?? ""), parse: { primary: { tag: "image" } } };
 		if (!this.#writingProcessLegacy(it, cfg)) return null;
 		return this.#writingProcessEmit(it, run);
+	}
+
+	/**
+	 * A button tag typed in a layout cell («[go to journal]», «[Button] Stay safe») → the free body's own button, or null when it
+	 * makes none. Called by TablesAndGrids.renderCellParts. Data body_region.layout_table_grid.cell_button; env CELLBUTTON_OFF.
+	 * @returns {string[]|null}
+	 */
+	static CellButton(tag, rest, run, links = null) {
+		const text = String(rest ?? "").trim(), url = text.match(/https?:\/\/[^\s\]]+/)?.[0];
+		const own = (links ?? []).filter((l) => l && ((l.text && text.includes(String(l.text))) || (url && l.target === url)));
+		const it = { type: "tag", text: ` [${tag}] `, blackAfter: text, parse: this.#norm.Parse(`[${tag}]`), block: { kind: "para", links: own } };
+		if (it.parse?.primary?.tag !== "button") return null;
+		const out = (this.#element(it, [it], 0, [], run) ?? []).filter(Boolean);
+		return out.length ? out : null;
 	}
 
 	/** elements.writing_process when this item is a writing-process request — the tag, or an image span in the legacy wording. */
@@ -19476,7 +19753,7 @@ ${nx.blackAfter ?? ""}`;
 		if (!op) return null;
 		const map = cfg.heading_tags ?? {};
 		const hit = (op.parse?.tags ?? []).map((t) => String(t?.tag ?? "").toLowerCase()).find((t) => Object.hasOwn(map, t));
-		if (!hit) return null;
+		if (!hit) return this.#openerWords(bundle, op, built, run);
 		const text = String(op.blackAfter ?? "").replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\s+/g, " ").trim();
 		const key = this.CaptureFold(text);
 		if (!key || key.split(" ").length > (cfg.max_words ?? 12)) return null;
@@ -19486,6 +19763,41 @@ ${nx.blackAfter ?? ""}`;
 		if (!parse?.primary?.tag) return null;
 		const out = this.#elementCore({ ...op, text: `[${map[hit]}]`, blackAfter: text, parse }, [], 0, null, run);
 		return Array.isArray(out) && out.length ? { html: out.join("\n"), key } : null;
+	}
+
+	/**
+	 * The plain words a BUILT widget's opener line carries («[Click Drop] [Body] Click the tiles to refresh on what these terms mean.»)
+	 * when the build shows them nowhere: a short title becomes a heading, a sentence a paragraph, above the widget — the reading an
+	 * un-built widget's box already has (interactive_placeholder.lead_body_release.tag_line, whose limits and patterns it takes).
+	 * Data interactive_builders._opener_heading.plain_words; env OPENERWORDS_OFF.
+	 */
+	static #openerWords(bundle, op, built, run) {
+		const cfg = DataService.Data.EmitTemplates.interactive_builders?._opener_heading?.plain_words;
+		const lim = DataService.Data.EmitTemplates.interactive_placeholder?.lead_body_release?.tag_line;
+		if (!cfg || cfg.enabled === false || !lim || !(cfg.types ?? []).includes(bundle?.type)) return null;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "OPENERWORDS_OFF"]) return null;
+		const own = String(op.blackAfter ?? "").replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, " ").trim();
+		if (!own || /\n/.test(own) || /^[*_]*\p{Ll}/u.test(own) || op.block?.list || (op.block?.links ?? []).length) return null;
+		const text = own.replace(/\s+/g, " ").replace(new RegExp(lim.id_lead_pattern, "i"), "").trim();
+		const plain = text.replace(/[*_]+/g, "").trim(), key = this.CaptureFold(plain), w = key.split(" ").filter(Boolean);
+		if (new RegExp(lim.deny_pattern, "i").test(plain) || new RegExp(lim.developer_pattern, "i").test(plain)) return null;
+		// the build already carries the words, whole or by most of their runs of three
+		const shown = this.CaptureFold(built);
+		if (!key || shown.includes(key)) return null;
+		let hits = 0;
+		for (let i = 0; i + 3 <= w.length; i++) if (shown.includes(w.slice(i, i + 3).join(" "))) hits++;
+		if (w.length > 3 && hits / (w.length - 2) >= 0.5) return null;
+		const max = /\?$/.test(plain) ? (lim.question_max_words ?? 12) : (lim.title_max_words ?? 9);
+		const heading = w.length <= max && !new RegExp(lim.sentence_end_pattern).test(plain);
+		if (w.length < (heading ? (lim.title_min_words ?? 2) : (lim.min_words ?? 4))) return null;
+		// a short title in an activity box is already the box's own; it is kept for the types whose build never shows it
+		if (heading && !(cfg.title_types ?? []).includes(bundle.type)) return null;
+		const tag = heading ? `h${lim.heading_level ?? 3}` : "body";
+		let parse;
+		try { parse = this.#norm.Parse(`[${tag}]`); } catch { parse = null; }
+		if (!parse?.primary?.tag) return null;
+		const out = this.#elementCore({ ...op, text: `[${tag}]`, blackAfter: heading ? plain : text, parse }, [], 0, null, run);
+		return Array.isArray(out) && out.length ? { html: out.join("\n") + "\n", key } : null;
 	}
 
 	/**

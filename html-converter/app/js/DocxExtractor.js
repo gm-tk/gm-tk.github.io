@@ -1441,6 +1441,20 @@ class DocxExtractor {
 				}
 			}
 		}
+		// A LESSON BEFORE THE FIRST «[Title]» IS NEVER FRONT MATTER: with no literal [TITLE BAR], the first «[Title]» may be a heading in the
+		// middle of a lesson, and the lessons before it would be trimmed. When a numbered lesson marker lies before such a start, the
+		// document opens at the first structural red span. Data content_start.lesson_before_title; env LESSONFIRST_OFF.
+		const lbtCfg = DataService.Data.InputDocRules.content_start?.lesson_before_title;
+		if (start > 0 && normaliser && lbtCfg && lbtCfg.enabled !== false
+			&& !/\[\s*title bar\s*\]/.test(Utils.Fold(blocks[start].text ?? ""))
+			&& !(typeof process !== "undefined" && process.env && process.env[lbtCfg.env ?? "LESSONFIRST_OFF"])) {
+			const les = new RegExp(lbtCfg.lesson_pattern, "iu");
+			const at = blocks.findIndex((b, k) => k < start && b.kind === "para" && les.test(String(b.text ?? "").trim()));
+			if (at >= 0) {
+				run?.AddNote("info", "DocxExtractor", "Content opened at the first lesson marker — it stands before the first [Title], which is a heading inside a lesson (lesson_before_title).");
+				start = at;
+			}
+		}
 		if (start >= 0) result = blocks.slice(start);
 
 		// last chance (data rule content_start_fallback_directives): the
@@ -2248,6 +2262,11 @@ class DocxExtractor {
 		const dx = c.dropbox_tag;
 		if (!m && dx && dx.enabled !== false && dx.opener_pattern && !(typeof process !== "undefined" && process.env && process.env[dx.env ?? "DBXJOURNALTABLE_OFF"])) {
 			m = new RegExp(dx.opener_pattern, "iu").exec(String(segs[0]).trim());
+		}
+		// …or by the journal tag with an engagement-trigger tag after it (tables.journal_activity_table.trigger_tag; env in its block)
+		const tt = c.trigger_tag;
+		if (!m && tt && tt.enabled !== false && tt.opener_pattern && !(typeof process !== "undefined" && process.env && process.env[tt.env ?? "JOURNALTRIGGER_OFF"])) {
+			m = new RegExp(tt.opener_pattern, "iu").exec(String(segs[0]).trim());
 		}
 		if (!m) return null;
 		const para = (text) => ({ kind: "para", text, links: (b.rowLinks?.[0] ?? []).filter((l) => l && l.text && text.includes(String(l.text))), wtPage: b.wtPage, list: "", listLevel: 0 });

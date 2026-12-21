@@ -934,6 +934,10 @@ class TagNormaliser {
 					act = tags.find((t) => (cc.tags ?? []).includes(t.tag) && t.directive === "CONTAINER_OPEN");
 					viaCallout = !!act;
 				}
+				// the activity's numbered bracket beside an interactive this converter does not build: the activity opens its box (numbered_widgets)
+				const nw = ahc.numbered_widgets;
+				if (act && !viaCallout && nw && nw.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[nw.env || "ACTWORDSEL_OFF"])
+					&& (nw.tags ?? []).includes(primary.tag) && new RegExp(nw.pattern, "i").test(s)) primary = act;
 				if (act && hd.has(primary.tag) && tags.every((t) => t === act || hd.has(t.tag))) {
 					if (!viaCallout) cotagHeading = primary;   // PageAssembler's duplicate-id guard can hand the slot back
 					primary = act;

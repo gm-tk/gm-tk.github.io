@@ -159,7 +159,7 @@ class ManifestBuilder {
 			&& !(typeof process !== "undefined" && process.env && process.env.MANIFESTALL_OFF);
 		const mt = this.#menuTabs(), pagesHtml = new Map(run.outputs.filter((o) => o.kind === "page").map((o) => [o.filename, String(o.content ?? "")]));
 		const noBox = (b) => !!mt && !b.built && ![...pagesHtml.values()].some((h) => h.includes(`data-cv2-index="${b.index}"`));
-		const menu = new Set(list.filter((b) => b._lessonMenu || (noBox(b) && this.#onOverview(b, pagesHtml.get(b.targetFile), mt))));
+		const menu = new Set(list.filter((b) => b._lessonMenu || b._plainActivity || (noBox(b) && this.#onOverview(b, pagesHtml.get(b.targetFile), mt))));
 		const shown = (unbuiltOnly ? list.filter((b) => !b.built) : list).filter((b) => !menu.has(b));
 
 		// RAW-VERBATIM mode. When on, an un-built entry keeps

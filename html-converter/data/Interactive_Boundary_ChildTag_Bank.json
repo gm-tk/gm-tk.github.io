@@ -180,6 +180,12 @@
 					"ids": ["2D", "3D"]
 				},
 				"numbered_quiz": {
+					"heading_title": {
+						"_doc": "THE QUIZ TAG OVER A TITLE HEADING IS THE NEXT ACTIVITY. «[MTK quiz] [teacher assessed] [engage] / [H3] Language features hunt / Read the story carefully …» typed after activity 3E, whose word select is already there, is the published page's own activity box with that title; the title, instructions and story were dropped as the quiz's own questions. The activity before it must hold an interactive already (WJFUN110 1C, whose title heading belongs to the open box, stays).",
+						"enabled": true,
+						"env": "QUIZHEADBOX_OFF",
+						"tags": ["h2", "h3"]
+					},
 					"_doc": "THE ACTIVITY NUMBER TYPED BESIDE A QUIZ TAG. «[MTK quiz, …] 3C», «4D [MTK quiz …]», «[MTK quiz] 7E Quiz de révision» with no activity tag: the published page gives the quiz a numbered box of its own, headed by the words after the number or «Quiz». in_tag_pattern: the number in the red text before the first bracket (group 1) or after the last (group 2). after_tag_pattern: the number (group 1) and title (group 2) typed in black after the tag. Env QUIZNUMBOX_OFF.",
 					"enabled": true,
 					"env": "QUIZNUMBOX_OFF",
@@ -363,7 +369,18 @@
 					"side_tags": ["image", "video", "alert", "important"],
 					"inner_tags": ["body", "activity heading", "image", "video", "alert", "important", "h3", "h4", "h5", "h6", "title", "button", "external link"],
 					"min_prose_words": 8,
-					"ignore_pattern": "\\bdropbox\\w*"
+					"ignore_pattern": "\\bdropbox\\w*",
+					"one_box": {
+						"_doc": "MED-13: AN ACTIVITY TYPED WHOLE IN ONE BOX OF A TABLE IS THE ACTIVITY'S OWN WORDS. ENGC201 6C, ENGS301 6B, ENGC402 6D and CEDR501 3A type the title, the task, a picture and the journal button in a one-cell table under «[Activity]», with no interactive named. The whole task went to the hand-off page as an unknown interactive; the published pages show it as ordinary text in the activity. One filled row; a prose cell of at least min_prose_words words, its words tagged or not; only plain tags in it (inner_tags are added to the row's own list, and a tag naming the dropbox is its button); a cell of notes for the supervisor keeps the hand-off; widget_pattern replaces the shared one, which reads «choose one», «select a scenario» as a widget. Env LAYOUTBOX_OFF.",
+						"enabled": true,
+						"env": "LAYOUTBOX_OFF",
+						"min_prose_words": 12,
+						"prose_tags": ["h2", "h3", "h4", "h5"],
+						"inner_tags": ["h2", "bold", "italics"],
+						"dropbox_pattern": "\\bdrop\\s?box\\b",
+						"widget_pattern": "\\b(?:drag\\w*|drop\\s*(?:down|and)\\w*|flip\\w*|quiz\\w*|carousel|accordion|hotspot|slider|slide\\s+to|click\\w*|tick|match(?:ing)?|sort|type\\s+(?:the|your|in)|interactive|reveal\\w*|hover\\w*|pop[\\s-]?(?:up|out)s?|modal|self[\\s-]?check\\w*|word\\s*(?:find|search|select)|true\\s+or\\s+false|audio\\s*recorder)\\b",
+						"deny_pattern": "_{4,}"
+					}
 				},
 				"picture_row": {
 					"_doc": "A ROW OF PICTURES IS NOT A WIDGET'S DATA. An activity whose only tables are single rows of picture references (a red «Image: iStock: …» or «[image]» opening each cell) renders as ordinary content: the writer asks for pictures side by side, and the activity's paragraphs after them are the learner's.",
@@ -406,6 +423,7 @@
 		},
 		"member_rule": {
 			"format_close_member": { "_doc": "«[end italics]» / «[end bold]» closes the writer's own mark, not the widget (WJFUN304). Env ACCFORMATMEM_OFF.", "enabled": true, "env": "ACCFORMATMEM_OFF", "types": ["accordion"], "tags": ["end format"] },
+			"quiz_format_close_member": { "_doc": "The same mark inside a drop-down quiz: ENWJ206 types every question as «1. [italics] \"Kane Williamson was born …\" [end italics]» with its choices under it, and the quiz ended at the first «[end italics]», its choices left on the page as plain lines. Env QUIZFORMATMEM_OFF.", "enabled": true, "env": "QUIZFORMATMEM_OFF", "types": ["dropDown"], "tags": ["end format"] },
 			"panel_box": {
 				"_doc": "A COLOURED BOX TYPED INSIDE A PANEL IS PANEL CONTENT. While a box opened inside the widget's capture («[purple coloured box]», read there as a shape sub-tag) is open, its closer «[end coloured box]» (read there as end shape n) is a member, not the end of the widget (ENGJ302 lesson 4).",
 				"enabled": true,
@@ -542,6 +560,13 @@
 				"enabled": true,
 				"env": "PANELLABELLINK_OFF",
 				"url_pattern": "https?://|www\\."
+			},
+			"next_item_terminates": {
+				"_doc": "THE WRITER'S NEXT NUMBERED ITEM ENDS THE WIDGET. «[insert item 6: carousel of images for ākonga to view]», the pictures' names, then «[Insert item 7: Annotated artist works – 3 examples]» and the lesson's own words (ART1004): items 6 and 7 are two things, so the carousel's capture ends where item 7 begins and the words stay on the page.",
+				"enabled": true,
+				"env": "NEXTITEM_OFF",
+				"types": ["carousel"],
+				"pattern": "^\\W*insert\\s+item\\s+(\\d+[a-z]?)\\b"
 			},
 			"template_prompt_terminates": {
 				"enabled": true,
@@ -898,10 +923,24 @@
 			"panel_scoped_table_break": {
 				"enabled": true,
 				"env": "ACCPANELBREAK_OFF",
+				"more_types": {
+					"_doc": "BODY-03: A CLICK-TO-REVEAL'S OWN NUMBERED PANELS. PWY1004 2.0 types «[Clickdrop 2]» with a table in its panel, then «[Clickdrop 3] Percentage mark downs» and its [Body]: that [Body] is panel 3's, not a new section.",
+					"env": "CDPANELTABLE_OFF",
+					"clickDrop": "^\\[\\s*click\\s*(?:and\\s*)?drop\\s*(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\b"
+				},
 				"types": {
 					"accordion": "^\\[\\s*(?:start\\s+of\\s+)?accord(?:io|ia)n(?:\\s+(?:heading|panel|tab|title|item))?\\s*(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\b"
 				},
 				"_doc": "The two section breaks above (body_ / heading_terminates_after_table) read a [Body] or heading after a TABLE-DATA widget's captured table as the writer starting a new section. The accordion is a table-data widget (a D2 accordion IS its table), but an accordion with the writer's own NUMBERED panel delimiters carries tables as PANEL CONTENT: MXFL301-4.0's panel 1 holds a step table, then `[accordion 2] The box method` opens panel 2 and its `[body] The box method uses place value…` would be read as a new section — the capture would stop, panel 2 would come out empty, the whole accordion would become the hand-off box and panel 2's content would run free below it (ENGJ102-2.0's accordion would split in two there). For a type listed here, the break counts only a table in the CURRENT panel: when the bundle's last numbered panel delimiter (the type's pattern, matched on the member's own red-span text) was captured AFTER its last table, the [Body] / heading is that panel's content and the walk continues; a table inside the current panel still ends it at the next [Body] / heading. Env ACCPANELBREAK_OFF turns this off."
+			},
+			"typed_lines_end": {
+				"_doc": "BODY-03: ENWJ204 1.0 types the five Ws as «**Who** – …» lines under one [Clickdrop] and then goes on with the page at [Body].",
+				"enabled": true,
+				"env": "CDLINESET_OFF",
+				"types": ["clickDrop"],
+				"tags": ["body"],
+				"min_lines": 3,
+				"line_pattern": "^\\*\\*[^*:]{1,60}\\*\\*(?:\\s*:\\s+|\\s+[–—-]\\s+)\\S"
 			},
 			"heading_ends_bare_opener": {
 				"enabled": true,
@@ -1007,6 +1046,19 @@
 				"_doc": "A table holding one non-empty cell whose first red tag is a box tag («[Alert]», «[Important]», «[Side alert]») and which names no widget is the writer's own box typed as a table: a widget that already holds a data table ends its capture before it, so the box builds on the page.",
 				"enabled": true,
 				"env": "CALLOUTTBLEND_OFF",
+				"text_fence": {
+					"_doc": "The same for an activity whose data is typed as lines, not as a table: a reorder's sentences (FRNO902 3F «Il / a / des/ taches de rousseur», then the boxed «You are about to listen carefully …»), a quiz's options, a click-to-reveal's lines (TEDC402). It ends before the box once it holds min_lines lines of its own. The types whose panels hold whole pages of content are left out.",
+					"enabled": true,
+					"env": "CALLOUTTXT_OFF",
+					"min_lines": 2,
+					"exclude_types": ["accordion", "tabs", "carousel", "clickDrop", "flipCard", "modal", "speechBubble"]
+				},
+				"opener_words": {
+					"_doc": "The box named by the cell's first bracket where the marker's first tag reads as another: «[Alert] [Body]» in one red run (FRNO902 lesson 5), «[Alert Activity]» and «[Alert top / image]» (PWY1007 lesson 1).",
+					"enabled": true,
+					"env": "CALLOUTOPEN_OFF",
+					"pattern": "^\\s*\\[\\s*(alert(?:\\s+(?:top|right|left|rhs|lhs|solid))?)(?:\\s+activity|\\s*/\\s*image)?\\s*\\](?:\\s*\\[\\s*alert\\s*\\])*\\s*(\\[[\\s\\S]+)?$"
+				},
 				"tags": ["alert", "side alert", "important"],
 				"residue_keeps_capture": "^(?:to the )?(?:left|right|lhs|rhs)[.]?$"
 			},

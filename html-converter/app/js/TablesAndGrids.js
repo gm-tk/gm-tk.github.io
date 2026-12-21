@@ -178,6 +178,8 @@ class TablesAndGrids {
 					// Data elements.table.cell_audio_word; env CELLAUDIOWORD_OFF.
 					const aw = awCfg ? this.cellAudioWord(cells, ci, awCfg) : null;
 					if (aw) return Utils.FillTemplate(cellTpl, { content: aw });
+					const tr = insidePlaceholder ? null : this.cellTrack(shown, r, ci);
+					if (tr) return Utils.FillTemplate(cellTpl, { content: tr });
 					// THE WRITER'S IMAGE REFERENCE IN A KEPT CELL: a red «Image: iStock: …:» label and its address render as the
 					// cell's image in place (cellImageRefs); the cell is rendered from its tokenised text through the usual
 					// branches below and the images are put back after. FREE-BODY only. When the cell has its paragraphs
@@ -963,7 +965,16 @@ class TablesAndGrids {
 					&& !p.replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, "").trim());
 			}
 		}
+		// the button typed in the cell (layout_table_grid.cell_button; env CELLBUTTON_OFF)
+		const cb = tpl.body_region.layout_table_grid.cell_button;
+		const cbOn = !!cb && cb.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[cb.env ?? "CELLBUTTON_OFF"]);
+		const cbTag = new RegExp(cb?.tag_pattern ?? "^\\s*button", "i");
+		// an address alone on the line under the button is the button's own
+		const cbUrl = (at, words) => (!/https?:/.test(words) && /^https?:\/\/\S+\s*\??$/.test(String(parts[at + 1] ?? "").trim())
+			? words.trim() + " " + parts[at + 1].trim().replace(/\s*\?$/, "") : words);
+		let cbHtml = null, cbSkip = -1;
 		parts.forEach((part, pi) => {
+			if (pi === cbSkip) return;
 			// a part that OPENS with a red label and goes on in black («Image: iStock:» + the address, «Front caption :» + the
 			// caption) lifts the label to the writer's note and keeps the black remainder as the part
 			// (layout_table_grid.red_part_note.mixed_lead; env CELLREDLEAD_OFF)
@@ -1003,6 +1014,11 @@ class TablesAndGrids {
 				out.push(MediaBuilder.CellVideo(rest, run, links));
 				const rem = rest.replace(/https?:\/\/[^\s\]\)"<>\[]+/, "").replace(/\[[^\]]*\]/g, "").trim();
 				if (rem && !skipRe.test(rem)) buf.push(rem);
+			} else if (canon === "button" && cbOn && cbTag.test(m[1]) && `${m[1]} ${rest}`.replace(/https?:\/\/\S+/g, "").replace(/^\s*(?:insert\s+|add\s+)?buttons?\b/i, "").trim().split(/\s+/).length <= (cb.max_words ?? 6)
+				&& (cbHtml = ContentConverter.CellButton(m[1], cbUrl(pi, rest), run, links))) {
+				flush();
+				if (cbUrl(pi, rest) !== rest) cbSkip = pi + 1;
+				out.push(...cbHtml);
 			} else if (canon === "image") {
 				flush();
 				// the older loose request for the writing-process graphic in a kept cell builds the component
@@ -1415,6 +1431,28 @@ class TablesAndGrids {
 		const cfg = DataService.Data.EmitTemplates?.elements?.table?.cell_audio_word;
 		return cfg && cfg.enabled !== false && cfg.form
 			&& !(typeof process !== "undefined" && process.env && process.env[cfg.env ?? "CELLAUDIOWORD_OFF"]) ? cfg : null;
+	}
+
+	/**
+	 * A cell that is only «[Track 3]» is that recording's audio button, and the «[Audio]» heading over a column of them is its
+	 * word. Data elements.table.cell_track; env CELLTRACK_OFF.
+	 *
+	 * @param {string[][]} rows - the table's rows (red markers in)
+	 * @param {number} r - the row
+	 * @param {number} ci - the column
+	 * @returns {string|null}
+	 */
+	static cellTrack(rows, r, ci) {
+		const cfg = DataService.Data.EmitTemplates?.elements?.table?.cell_track;
+		if (!cfg?.enabled || (typeof process !== "undefined" && process.env && process.env[cfg.env])) return null;
+		const only = (c, p) => {
+			const s = String(c ?? ""), RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
+			return s.includes("\u{1f534}") && !s.replace(RED, "").trim() ? new RegExp(p, "i").exec(s.replace(RED, "$1").replace(/\s+/g, "")) : null;
+		};
+		const m = only(rows[r]?.[ci], cfg.pattern);
+		if (m) return Utils.FillTemplate(cfg.form, { n: m[1] });
+		const h = r === 0 ? only(rows[0][ci], cfg.head_pattern) : null;
+		return h && rows.length > 2 && rows.slice(1).every((x) => only(x?.[ci], cfg.pattern)) ? Utils.EscapeHtml(h[1]) : null;
 	}
 
 	/**
