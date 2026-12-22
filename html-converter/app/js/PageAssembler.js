@@ -1233,19 +1233,43 @@ class PageAssembler {
 		// an id an activity tag above already carries, on the tag or in the words after it, is that activity's
 		const taken = (i, id) => !!id && items.slice(0, i).some((x) => act(x) && new RegExp("(?<![\\d\\w])" + id + "(?![\\d\\w])", "i").test(`${bare(x)} ${x.blackAfter ?? ""}`));
 		const open = (it, id) => { const text = `[Activity${id ? " " + id : ""}]${head(it) ? ` [${String(it.parse.primary.tag).toUpperCase()}]` : ""}`, np = normaliser.Parse(text); if (np?.primary?.tag !== "activity") return false; it.parse = np; it.text = text; return true; };
+		// the picture tag says which activity it is for: only the heading that starts with that name is one (icon_tag.name_pattern)
+		const named = (tag, h) => { const m = icon?.name_pattern ? new RegExp(icon.name_pattern, "i").exec(bare(tag)) : null, w = (m?.[1] ?? "").toLowerCase().trim(); return !w || String(h.blackAfter ?? "").replace(/\*/g, "").trim().toLowerCase().startsWith(w); };
+		// an activity opened by its number beside an interactive's name ends where the next numbered interactive opens its own (numbered_widgets.close_before)
+		const nw = DataService.Data.TagLexicon?._meta?.activity_heading_cotag?.numbered_widgets;
+		if (nw?.close_before && nw.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[nw.env])) {
+			const isNw = (x) => x?.type === "tag" && new RegExp(nw.pattern, "i").test(bare(x));
+			for (let i = 0; i < items.length; i++) if (isNw(items[i]) && items[i].parse?.primary?.tag === "activity") {
+				const e = items.findIndex((x, k) => k > i && (x?.parse?.primary?.tag === "activity" || x?.parse?.primary?.tag === "end activity" || x?.parse?.primary?.directive === "PAGE_BOUNDARY" || isNw(x)));
+				if (e > 0 && isNw(items[e]) && items[e].parse?.primary?.tag !== "activity") items.splice(e, 0, { ...items[e], text: "[End activity]", blackAfter: "", parse: normaliser.Parse("[End activity]") });
+			}
+		}
 		let n = 0, last = null;
 		for (let i = 0; i < items.length; i++) {
 			const it = items[i]; if (it?.type !== "tag") continue;
 			if (head(it) && !act(it) && !near(i)) {
 				const m = inHead?.re.exec(String(it.blackAfter ?? ""));
-				if (m) { if (!taken(i, m[2] ? m[1] + m[2] : "") && open(it, m[2] ? m[1] + m[2] : "")) { it.blackAfter = String(it.blackAfter).slice(m[0].length).replace(/^\s*\*\*\s*\*\*/, ""); n++; } continue; }
-				if (icon) for (let k = i - 1; k >= Math.max(0, i - 2); k--) if (items[k]?.type === "tag" && icon.re.test(bare(items[k]))) { if (open(it, "")) n++; break; }
+				if (m) { if (!taken(i, m[2] ? m[1] + m[2] : "") && open(it, m[2] ? m[1] + m[2] : "")) { it.blackAfter = String(it.blackAfter).slice(m[0].length).replace(/^\s*\*\*\s*\*\*/, ""); n++;
+					if (inHead.whole_box) {   // the heading is the box's title, and the box runs to the next activity or the page's end
+						const t = it.blackAfter.split("\n"); t[0] = t[0].replace(/\*\*/g, "").replace(/(?<!\.)\.\s*$/, "").trim(); it.blackAfter = t.join("\n");
+						let e = items.findIndex((x, k) => k > i && (x?.parse?.primary?.tag === "activity" || x?.parse?.primary?.tag === "end activity" || x?.parse?.primary?.directive === "PAGE_BOUNDARY" || (head(x) && (inHead.re.test(String(x.blackAfter ?? "")) || x.parse.primary.tag <= it.parse.cotagHeading?.tag))));
+						if (e < 0) e = items.length;
+						if (items[e]?.parse?.primary?.tag !== "end activity") items.splice(e, 0, { ...it, text: "[End activity]", blackAfter: "", parse: normaliser.Parse("[End activity]") });
+					}
+				} continue; }
+				if (icon) for (let k = i - 1; k >= Math.max(0, i - 2); k--) if (items[k]?.type === "tag" && icon.re.test(bare(items[k]))) { if (named(items[k], it) && open(it, "")) n++; break; }
 			}
 			if (label && !it.parse?.primary?.tag?.startsWith("h") && label.re.test(bare(it))) {
 				const next = items[i + 1];
 				if (!String(it.blackAfter ?? "").trim() && head(next)) { if (open(next, "")) { it.text = ""; it.parse = { ...it.parse, primary: null, tags: [] }; items.splice(i, 1); n++; } }
 				else if (String(it.blackAfter ?? "").trim() && open(it, "")) {
 					n++;
+					// a few words after the label are the activity's title; a sentence is its instruction (own_label.title_max_words)
+					if (label.title_max_words) {
+						const said = String(it.blackAfter).trim(), one = !said.includes("\n") && said.split(/\s+/).length <= label.title_max_words && !/[.!?:]$/.test(said.replace(/\*/g, ""));
+						if (one) { const t = "[Activity] [H3]", np = normaliser.Parse(t); if (np?.primary?.tag === "activity") { it.text = t; it.parse = np; } }
+						else { items.splice(i + 1, 0, { ...it, text: "[Body]", parse: normaliser.Parse("[Body]"), blackAfter: it.blackAfter }); it.blackAfter = ""; }
+					}
 					// the box ends where the page's own section headings go on: the next heading no deeper than the one above the label
 					const e = last ? items.findIndex((x, k) => k > i && (x?.parse?.primary?.tag === "activity" || x?.parse?.primary?.directive === "PAGE_BOUNDARY" || (head(x) && x.parse.primary.tag <= last))) : -1;
 					if (e > 0 && head(items[e]) && !label.re.test(bare(items[e - 1]))) items.splice(e, 0, { ...it, type: "tag", text: "[End activity]", blackAfter: "", parse: normaliser.Parse("[End activity]") });

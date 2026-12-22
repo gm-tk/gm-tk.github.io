@@ -343,6 +343,22 @@
 					"env": "IMGPLACETAG_OFF"
 				},
 				{
+					"_doc": "MED-13 (cause G): «[image – next to paragraph above]», with a dash (CBI1004, CBI1005, SCFUN08): the word paragraph was read as the tag; the picture lost its place, and a link that is no iStock address its name.",
+					"from": "body",
+					"to": "image",
+					"to_directive": "ELEMENT",
+					"when_match": "^\\W*images?\\s*[–-]\\s*(?:placed?\\s+)?next\\s+to\\b",
+					"env": "PICNEXTTO_OFF"
+				},
+				{
+					"_doc": "MED-13: «[image – next to bullet points above]» (SCFUN08, SCFUN09, TEFUN06): the same, for a picture beside a list.",
+					"from": "list",
+					"to": "image",
+					"to_directive": "ELEMENT",
+					"when_match": "^\\W*images?\\s*(?:\\d+\\.?\\s*)?(?:[–-]\\s*)?(?:please\\s+)?(?:placed?\\s+)?(?:next\\s+to|to\\s+the\\s+right\\s+of)\\b",
+					"env": "PICNEXTTO_OFF"
+				},
+				{
 					"from": "supervisor button",
 					"to": "supervisor note",
 					"to_directive": "CONTAINER_OPEN",
@@ -465,16 +481,19 @@
 			"in_heading": {
 				"enabled": true,
 				"env": "ACTINHEAD_OFF",
+				"whole_box": true,
 				"pattern": "^[\\s*_]*activity\\s*(\\d{1,2})\\s*([a-h])?(?![\\d\\w])[\\s*_]*[:.–—-]?[\\s*_]*(?=\\S)"
 			},
 			"icon_tag": {
 				"enabled": true,
 				"env": "ACTICONTAG_OFF",
+				"name_pattern": "\\bfor\\s+(?:each|the|every)?\\s*(.+?)\\s+activity\\s*\\]$",
 				"pattern": "^\\[[^\\]]*\\bicon\\b[^\\]]*\\bactivity\\s*\\]"
 			},
 			"own_label": {
 				"enabled": true,
 				"env": "ACTOWNLABEL_OFF",
+				"title_max_words": 6,
 				"pattern": "^\\[\\s*inline\\s+interactive\\s*\\]$"
 			}
 		},
@@ -483,6 +502,7 @@
 				"_doc": "ACT-35: the activity's own numbered bracket typed with the name of an interactive this converter does not build («[Activity 2B] [word select]» WJFUN114, WJFUN206; «[Activity 2A] [word highlight]» ENWJ112): the interactive's name took the span, so no box opened and the number was lost. The activity opens; the lines stay on the page as before.",
 				"enabled": true,
 				"env": "ACTWORDSEL_OFF",
+				"close_before": true,
 				"tags": ["word select"],
 				"pattern": "^\\s*\\[\\s*activity\\s*\\d+\\s*[a-z]?\\s*\\]\\s*\\[\\s*word"
 			},

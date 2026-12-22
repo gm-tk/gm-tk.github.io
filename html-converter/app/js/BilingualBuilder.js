@@ -828,7 +828,8 @@ class BilingualBuilder {
 			&& new RegExp(lblCfg.label_pattern, "i").test((it0.block?.rows ?? []).flat().map((c) => String(c ?? "")).join(" ").replace(/\*\*/g, ""));
 		const proseBox = labelled || (!hasWidget && !hasDbx && isH1 && beOn
 			&& (bes.code_prefixes ?? []).some((p) => String(run.moduleCode ?? "").startsWith(p))
-			&& !new RegExp(bes.skip_heading_pattern, "i").test(inner.slice(0, 4).join(" ").replace(/<[^>]+>/g, " ")));
+			&& (!new RegExp(bes.skip_heading_pattern, "i").test(inner.slice(0, 4).join(" ").replace(/<[^>]+>/g, " ")) || this.#numberedClosing(bes, inner, it0)))
+			|| (!hasWidget && !hasDbx && isH1 && beOn && this.#seriesSection(bes, run, it0));
 		const boxed = hasWidget || hasDbx || proseBox;
 		if (openedByLesson && boxed) number = `${lessonNum}${this.reoLessonLetter(run, lessonNum)}`;
 		// KB 07B: a `[H1] N.M`-opened section that is boxed and carried no
@@ -1606,6 +1607,42 @@ class BilingualBuilder {
 	}
 
 	/**
+	 * THE CLOSING «WHAT HAVE I LEARNED?» TABLE IS THE LESSON'S OWN SECTION. Its row «[H2] What have I learned? ║ [H2] He aha tāku i
+	 * ako ai?» heads a two-language section whose last cells hold the learner's tick list; the word «[Checklist]» in a cell made
+	 * the whole table an unbuilt interactive. It stays content: a header row whose two labels are typed the wrong way round is put
+	 * right, and the lines after «[Checklist]» typed without bullets become the list LearntTickBox builds.
+	 * Data flag: elements.dual_language.learnt_tick_box.section_table   Env toggle: LEARNTTABLE_OFF
+	 *
+	 * @param {Object} block - a table block (its rows are made ready in place)
+	 * @param {string} type - the interactive the table would be taken as
+	 * @returns {boolean} true when the table is such a section
+	 */
+	static LearntSectionTable(block, type) {
+		const c = DataService.Data.EmitTemplates?.elements?.dual_language?.learnt_tick_box?.section_table;
+		if (!c || c.enabled === false
+			|| (typeof process !== "undefined" && process.env && process.env[c.env ?? "LEARNTTABLE_OFF"])) return false;
+		const rows = block?.rows ?? [], bare = (s) => String(s ?? "").replace(/\u{1f534}|\[[^\]]*\]|[*_:]/gu, " ").replace(/\s+/g, " ").trim();
+		const head = new RegExp(c.heading_pattern, "iu"), headReo = new RegExp(c.heading_reo_pattern, "iu");
+		const at = rows.findIndex((r) => Array.isArray(r) && r.length >= 2 && head.test(bare(r[0])) && headReo.test(bare(r[1])));
+		if (at < 0 || at > (c.max_heading_row ?? 3)) return false;
+		if (rows.slice(0, at).some((r) => new RegExp(c.swapped_header[0], "iu").test(bare(r[0])) && new RegExp(c.swapped_header[1], "iu").test(bare(r[1])))) {
+			rows[0][0] = "**English**"; rows[0][1] = "**Te Reo Māori**";
+		}
+		const sep = DataService.Data.InputDocRules?.table_markers?.in_cell_line_break ?? " / ", tag = new RegExp(c.list_tag_pattern, "iu"), mark = /^[\s*_]*[•☐☒☑]/u;
+		for (const r of rows.slice(at + 1)) for (let k = 0; k < Math.min(r.length, 2); k++) {
+			const segs = String(r[k] ?? "").split(sep);
+			// a list line broken in two by a soft return («• E mōhio ana au ki ngā kupu e / tīmata ana ki te oro roa.») is one line
+			for (let q = segs.length - 1; q > 0; q--) if (mark.test(segs[q - 1]) && !/[.!?:]\s*$/.test(bare(segs[q - 1])) && !mark.test(segs[q]) && /^\s*\p{Ll}/u.test(segs[q])) segs.splice(q - 1, 2, segs[q - 1].trimEnd() + " " + segs[q].trim());
+			r[k] = segs.join(sep);
+			const t = segs.findIndex((s) => tag.test(s));
+			if (t < 0) continue;
+			const rest = segs.slice(t + 1).filter((s) => bare(s));
+			if (rest.length >= 2 && !rest.some((s) => mark.test(s) || /\[/.test(s))) r[k] = [...segs.slice(0, t + 1), ...rest.map((s) => "• " + s.trim())].join(sep);
+		}
+		return (c.types ?? []).includes(type);
+	}
+
+	/**
 	 * THE «TICK THE THINGS YOU HAVE LEARNT» LISTS ARE A TICK BOX (a whole-page pass). After the lead pair «Tohua ngā mea kua
 	 * akona e koe …» / «Tick the things that you have learnt about …», the writer's two bulleted lists (one a language) are the
 	 * learner's tick list: six of the seven pool modules that type it publish a selection box, five with one list a language,
@@ -1623,6 +1660,23 @@ class BilingualBuilder {
 		const lead = new RegExp(c.lead_pattern, "iu");
 		const tl = c.trailing_line;
 		const tailOn = !!tl && tl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tl.env ?? "TICKLEARNTTAIL_OFF"]);
+		// under the heading «What have I learned?» the first pair of lists is the tick list, whatever sentence stands before it (section_table)
+		const sc = c.section_table;
+		if (sc && sc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sc.env ?? "LEARNTTABLE_OFF"])) {
+			html = html.replace(new RegExp(/(<h[2-5] eng>(?=(?:<[^>]+>|\s)*@@)((?:(?!<\/h[2-5]>)[\s\S])*)<\/h[2-5]>)((?:(?!<h[2-5]\b|<[uo]l\b|class="activity|selectionBox)[\s\S])*(?:<h[3-5] reo>[^\n]*\n\s*<h[3-5] eng>(?:(?!<h[2-5]\b|<[uo]l\b|class="activity|selectionBox)[\s\S])*)?)<ul (reo|eng)>((?:(?!<\/?[uo]l\b)[\s\S])*)<\/ul>\s*((?:<p eng>(?:(?!<\/p>)[\s\S])*<\/p>\s*)?)<ul (reo|eng)>((?:(?!<\/?[uo]l\b)[\s\S])*)<\/ul>/.source.replace("@@", () => sc.heading_pattern.replace(/^\^/, "")), "gi"),
+				(all, h, t, mid0, l1, in1, over, l2, in2) => {
+					// one column holds a line more than the other: its last line over the list stands before both lists
+					const mid = mid0 + over;
+					if (l1 === l2 || !new RegExp(sc.heading_pattern, "iu").test(t.replace(/<[^>]+>/g, "").trim())) return all;
+					const last = [...mid.matchAll(/<p eng>([\s\S]*?)<\/p>/g)].pop();
+					// the words over it ask the learner to tick, or most of its English lines speak for the learner («I can …»)
+					const say = [...(l1 === "eng" ? in1 : in2).matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").trim());
+					if (!new RegExp(sc.ask_pattern, "iu").test(mid.replace(/<[^>]+>/g, " ")) && say.filter((x) => new RegExp(sc.item_pattern, "iu").test(x)).length * 2 <= say.length) return all;
+					if (last && lead.test(last[1].replace(/<[^>]+>/g, "").trim())) return all;
+					const L = { [l1]: in1, [l2]: in2 }, ol = (lang) => Utils.FillTemplate(c.list_template, { lang, items: [...L[lang].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => Utils.FillTemplate(c.item_template, { text: m[1].trim() })).join("\n") });
+					return h + mid + Utils.FillTemplate(c.box_template, { lists: `${ol("reo")}\n${ol("eng")}` });
+				});
+		}
 		return html.replace(/(<p eng>((?:(?!<\/p>)[\s\S])*)<\/p>\s*)<ul (reo|eng)>([\s\S]*?)<\/ul>\s*<ul (reo|eng)>([\s\S]*?)<\/ul>((\s*)<p reo>((?:(?!<\/p>)[\s\S])*)<\/p>\s*<p eng>((?:(?!<\/p>)[\s\S])*)<\/p>(?=\s*(?:<h[2-6]\b|<\/div>)))?/g,
 			(all, leadHtml, leadText, l1, in1, l2, in2, tailAll, tailGap, tReo, tEng) => {
 				const tailBack = tailAll ?? "";
@@ -1739,13 +1793,15 @@ class BilingualBuilder {
 		// an image and a second audio player. Units the source runs together (no text between)
 		// share a grid row. A broken shape falls back to the three separate embeds.
 		const ai = this.#audioImageCfg();
+		const snm = DataService.Data.EmitTemplates.body_region?.cell_image_link_match?.short_names;   // the picture beside a sound is named by its link (env CELLPICNAME_OFF)
+		const aiLinks = snm && snm.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[snm.env ?? "CELLPICNAME_OFF"]) ? this.#cellImageLinks(links) : null;
 		let aiPend = null, aiGroup = 0;
 		const aiUnits = [];   // { at: media index, group, html }
 		const aiFail = () => {
 			if (!aiPend) return;
 			// a continuation (the tag already opened an earlier unit of this run) owes no audio player
 			if (!aiPend.cont && !aiPend.hover) pushM('<audio preload="none" class="audioPlayer icon"></audio>');
-			if (aiPend.imgPart) for (const x of TablesAndGrids.cellImage(aiPend.imgPart, run)) pushM(x);
+			if (aiPend.imgPart) for (const x of TablesAndGrids.cellImage(aiPend.imgPart, run, aiLinks)) pushM(x);
 			aiPend = null;
 		};
 		const aiName = (p) => p.replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").replace(/\[[^\]]*\]/g, "").replace(/\*/g, "").replace(/\s+/g, " ").trim();
@@ -1833,7 +1889,7 @@ class BilingualBuilder {
 					const isAud = /\[\s*(?:item[^\]]*\]\s*\[\s*)?audio\s*\]/.test(low);
 					if (isImg && !aiPend.imgPart) { aiPend.imgPart = part; continue; }
 					if (isAud && aiPend.imgPart && aiName(part)) {
-						const img = TablesAndGrids.cellImage(aiPend.imgPart, run).join("\n");
+						const img = TablesAndGrids.cellImage(aiPend.imgPart, run, aiLinks).join("\n");
 						aiUnits.push({ at: media.length, group: aiGroup, html: Utils.FillTemplate(ai.unit,
 							{ name: Utils.EscapeHtml(aiName(part)), img }) });
 						pushM(null);   // the unit's slot — composed into its row below
@@ -1857,6 +1913,13 @@ class BilingualBuilder {
 				// the picture is named from the table's link on its words (an iStock picture keeps its id) —
 				// dual_language.cell_image_links; env REOCELLIMGLINK_OFF
 				flush();
+				const pl = this.#pictureLine(part, parts[pi + 1], links);
+				if (pl) {
+					for (const x of TablesAndGrids.cellImage(pl.url, run)) pushM(x);
+					if (pl.next) pi++;
+					if (pl.rest) buf.push(pl.rest);
+					continue;
+				}
 				const imgF = TablesAndGrids.cellImage(part, run, this.#cellImageLinks(links));
 				// the writer's WORD before the picture's marker is written under the picture (dual_language.image_word;
 				// env REOIMGWORD_OFF); a part with no word keeps the picture alone
@@ -2153,6 +2216,40 @@ class BilingualBuilder {
 		if (html !== null) bundle.realisedTables = true;
 		return html;
 	};
+
+	/** A closing section the writer numbers like the activities before it («1.5» over «Kua oti | We've finished») is boxed like them
+	 *  (section_grouping.box_every_section.numbered_closing; env REOCLOSEBOX_OFF). */
+	static #seriesSection(bes, run, item) {
+		// a series whose every numbered section, the closing one included, is published as an activity (box_every_section.whole_series; env REOBOXSERIES_OFF)
+		const c = bes.whole_series;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "REOBOXSERIES_OFF"])) return false;
+		return (c.code_prefixes ?? []).some((p) => String(run.moduleCode ?? "").startsWith(p)) && !!this.bilingualSectionNum(item?.block);
+	}
+
+	static #numberedClosing(bes, inner, item) {
+		const c = bes.numbered_closing;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "REOCLOSEBOX_OFF"])) return false;
+		return !!this.bilingualSectionNum(item?.block) && new RegExp(c.heading_pattern, "i").test(inner.slice(0, 4).join(" ").replace(/<[^>]+>/g, " "));
+	}
+
+	/**
+	 * THE WORDS AFTER A PICTURE'S LINKED NAME ARE THE LESSON'S («[Item 6] [Image] Kaute It shows the number of people …», TRR203): the
+	 * picture is the link the line opens with, on the tag's line or the one under it; what follows the name stays on the page. Null when
+	 * nothing follows the name on the tag's own line. Data dual_language.picture_line; env REOPICLINE_OFF.
+	 */
+	static #pictureLine(part, next, links) {
+		const c = DataService.Data.EmitTemplates?.elements?.dual_language?.picture_line;
+		if (!c || c.enabled === false || !links?.length || (typeof process !== "undefined" && process.env && process.env[c.env ?? "REOPICLINE_OFF"])) return null;
+		const plain = (s) => String(s ?? "").replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?|\u{1f534}/gu, " ").replace(/[*_]/g, "").replace(/\s+/g, " ").trim();
+		const own = plain(plain(part).replace(/^[\s\S]*\]/, "")), under = !own && !/[[\]]/.test(plain(next)), line = under ? plain(next) : own;
+		if (!line) return null;
+		const host = new RegExp(c.host_pattern, "i"), low = line.toLowerCase();
+		const hit = links.filter((l) => host.test(String(l?.target ?? "")) && plain(l.text)).filter((l) => { const t = plain(l.text).toLowerCase(); return low === t || low.startsWith(t + " "); })
+			.sort((a, b) => plain(b.text).length - plain(a.text).length)[0];
+		if (!hit) return null;
+		const rest = line.slice(plain(hit.text).length).trim();
+		return under || rest.split(" ").length >= (c.min_words ?? 3) ? { url: hit.target, rest, next: under } : null;
+	}
 
 	/**
 	 * The table's links a bilingual cell picture is named from, or null when dual_language.cell_image_links is off (data

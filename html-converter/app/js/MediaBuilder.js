@@ -125,6 +125,7 @@ class MediaBuilder {
 	 */
 	static sideBySidePostpass(html, run) {
 		const sbs = DataService.Data.EmitTemplates.image?.side_by_side;
+		html = String(html).replace(/\n?<!-- cv2-next-to \w+ -->/g, "");   // a request the alongside pass could not carry out leaves no trace
 		if (!sbs || !String(html).includes("cv2-side-by-side")) return html;
 		const group = /^\s*(<img\b[^>]*>)(\s*<!--\s*<img\b[^>]*>\s*-->)?(\s*<p class="captionText">[\s\S]*?<\/p>)?/;
 		return String(html).replace(/<!-- cv2-side-by-side (\d) -->([\s\S]*?)(?=<!-- cv2-side-by-side \d -->|$)/g, (all, nStr, rest) => {
@@ -176,6 +177,15 @@ class MediaBuilder {
 				return [Utils.FillTemplate(sbs.marker, { n: String(n) })];
 			}
 		}
+		// «[image – next to image below]», «[image – next to one above]»: the two pictures share a row (side_by_side.pair_tags; env IMGPAIRASK_OFF)
+		const pt = sbs?.pair_tags;
+		if (pt && sbs.enabled !== false && !(typeof process !== "undefined" && process.env && (process.env[sbs.env ?? "SIDEBYSIDE_OFF"] || process.env[pt.env ?? "IMGPAIRASK_OFF"]))) {
+			const own = String(it.text ?? ""), up = new RegExp(pt.above_pattern, "i"), down = new RegExp(pt.below_pattern, "i");
+			let j = i + 1;
+			while (bodyItems[j] && bodyItems[j].type !== "tag") j++;
+			if (!up.test(own) && (down.test(own) || (bodyItems[j]?.parse?.primary?.tag === "image" && up.test(String(bodyItems[j].text ?? "")))))
+				out.push(Utils.FillTemplate(sbs.marker, { n: "2" }));
+		}
 		const gathered = this.gatherFollowing(it, bodyItems, i);
 		// THE WRITER'S PASTED PICTURE (Input_Doc_Rules.pasted_pictures; env PASTEDPIC_OFF): its bytes are in hand, so either image
 		// mode shows the picture itself and its file ships in images/; the words typed under it are its caption as for any image
@@ -215,6 +225,12 @@ class MediaBuilder {
 		}
 		if (os && os.alt) for (let k = Math.max(0, out.length - (run.imageMode === "P" ? 2 : 1)); k < out.length; k++)
 			out[k] = String(out[k]).replace(/alt=""/g, `alt="${Utils.EscapeHtml(os.alt)}"`);
+		// «[image – next to paragraph above]»: a marker the page's alongside pass reads (alongside_above.own_tag; env PICNEXTTO_OFF)
+		const ot = tpl.alongside_above?.own_tag;
+		if (ot && ot.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ot.env ?? "PICNEXTTO_OFF"])) {
+			const m = String(it.text ?? "").match(new RegExp(ot.tag_pattern, "i"));
+			if (m) out.push(Utils.FillTemplate(ot.marker, { what: /bullet/i.test(m[0]) ? "list" : /paragraph/i.test(m[0]) ? (/\btwo\b/i.test(m[0]) ? "2" : /\bthree\b/i.test(m[0]) ? "3" : "1") : "text" }));
+		}
 
 		// MEDIA-REFERENCE TITLE LINE DROP. When the
 		// writer authors an image BY TITLE (the docx hyperlink's anchor TEXT is the

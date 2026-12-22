@@ -127,6 +127,9 @@ class InteractiveScanner {
 		// «[Accordion – Tab 3]» is panel 3's tag.  Data: opener_rule.accordion_dash_number   Env: ACCDASHNUM_OFF
 		this.#accordionWordNumbers(items, normaliser, run);
 		this.#linkNamesWidget(items, normaliser, run);
+		this.#clickDropSections(items, normaliser, run);
+		this.#placedMedia(items, normaliser, run);
+		this.#embeddedSentence(items, normaliser);
 		this.#videoSet(items, normaliser, run);
 		this.#accordionDashNumbers(items, normaliser, run);
 		this.#tableCellAccordions(items, normaliser, run);
@@ -193,6 +196,15 @@ class InteractiveScanner {
 					i = run2.end - 1;
 					continue;
 				}
+			}
+
+			// FLIP CARDS TYPED AS A TABLE WITH NO OPENER (flipCard.face_table; env FLIPFACETBL_OFF): two rows whose red first cells read «Front» and «Back»
+			if (it.consumedBy === undefined && it.type === "table" && InteractiveScanner.#faceTable(it)) {
+				it.consumedBy = bundles.length;
+				bundles.push({ type: "flipCard", canonTag: "flip card", modifier: "", activityId: null, headingText: "", openerItems: [],
+					memberItems: [it], tables: [it.block], instructions: [], media: [], redFlags: [], positionContext: lastContext,
+					startIndex: i, endIndex: i + 1 });
+				continue;
 			}
 
 			// FLIP CARDS WITH NO OPENER (flipCard.face_run): a second set of «[Front] … [Back] …» lines under its own heading
@@ -469,6 +481,12 @@ class InteractiveScanner {
 						run?.AddNote?.("info", "InteractiveScanner",
 							`[Activity ${bundle.activityId ?? ""}] holds a table with no widget named — shown as page content, not handed off.`);
 					} else {
+					// the lesson's next section after an un-named activity's data (member_rule.page_section_resumes.body_only.unnamed_activity; env PAGEBODY_OFF)
+					{
+						const _bo = DataService.Data.BoundaryBank?._meta?.member_rule?.page_section_resumes?.body_only;
+						if (_bo && _bo.enabled !== false && _bo.unnamed_activity !== false && !(typeof process !== "undefined" && process.env && process.env[_bo.env ?? "PAGEBODY_OFF"]))
+							bundle.endIndex = this.#trimPageSection(bundle, bundle.endIndex, items, run);
+					}
 					for (let k = bundle.startIndex; k < bundle.endIndex; k++) {
 						items[k].consumedBy = bundles.length;
 					}
@@ -513,6 +531,7 @@ class InteractiveScanner {
 				// table stays content and is NOT captured. Data dual_language.content_table_guard.headerless_sections;
 				// env REOSECTIONTABLE_OFF.
 				if (cellType && !personaType && _ctgOn && InteractiveScanner.#headerlessSectionTable(it.block, cellType.type)) cellType = null;
+				if (!personaType && _ctgOn && BilingualBuilder.LearntSectionTable(it.block, cellType?.type)) cellType = null;
 				if (cellType?.type === "dropDown" && _ctgOn && InteractiveScanner.#uploadCellTable(it.block)) cellType = null;
 				// a two-column table headed with a card's front and back is flip cards (member_rule.face_header_table; env FLIPHEADTABLE_OFF)
 				if (!cellType && !(_ctgOn && this.#bilingualContentTable(it.block))) {
@@ -1322,6 +1341,8 @@ class InteractiveScanner {
 			// widget's content is swallowed as a member, but the human renders it
 			// as its OWN element. Trim it back out so the normal converter path
 			// emits it standalone (data: BoundaryBank._meta.member_rule.trailing_media_extract).
+			// (the lesson's next section first: member_rule.page_section_resumes; env PAGESECTION_OFF)
+			bundle.endIndex = this.#trimPageSection(bundle, bundle.endIndex, items, run);
 			bundle.endIndex = this.#trimTrailingMedia(bundle, bundle.endIndex, items);
 			// BACKWARD LEAD-PAIR ABSORB. The forward scan that captures members always starts at the
 			// FIRST interactive tag, so a REPEATING (lead-in label, widget) series always loses its
@@ -2540,9 +2561,30 @@ class InteractiveScanner {
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "BAREACT_OFF"]) return 0;
 		const re = new RegExp(cfg.pattern ?? "^\\**\\s*activity\\s+(\\d{1,2}[a-z]?)\\s*\\**\\s*[:.]?\\s*$", "i");
 		const strip = (s) => String(s ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").replace(/\s+/g, " ").trim();
+		// the number with its title, bracketed alone, or after a widget tag (bare_red_opener.more_forms; env BAREACTTITLE_OFF)
+		const mf = cfg.more_forms, more = mf && mf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[mf.env || "BAREACTTITLE_OFF"])
+			? { titled: new RegExp(mf.titled, "iu"), first: new RegExp(mf.widget_first, "iu"), words: new RegExp(mf.widget_words, "i") } : null;
 		let n = 0;
 		for (const it of items) {
-			if (it.type !== "tag" || it.consumedBy !== undefined || it.parse?.primary) continue;
+			if (it.type !== "tag" || it.consumedBy !== undefined) continue;
+			if (more) {
+				const line = strip(it.text), bare = !it.parse?.primary && !(it.parse?.tags ?? []).length;
+				const w = more.first.exec(line), t = !w && bare && !re.test(line) ? more.titled.exec(line) : null;
+				const got = w && more.words.test(w[1]) ? { id: w[2], title: w[3], tail: ` [${w[1]}]` } : t ? { id: t[1], title: t[2], tail: "" } : null;
+				const title = (got?.title ?? "").trim();
+				if (got && (!title || (/^\p{Lu}/u.test(title) && title.split(/\s+/).length <= mf.title_max_words && !String(it.blackAfter ?? "").trim()))) {
+					const id = got.id.toUpperCase(), parsed = normaliser.Parse(`[Activity ${id}]${got.tail} `);
+					if ((parsed?.tags ?? []).some((x) => x.tag === "activity")) {
+						it._bareRedOpener = { raw: it.text };
+						it.text = `[Activity ${id}]${got.tail}`;
+						it.parse = parsed;
+						if (title) it.blackAfter = title;
+						n++;
+						continue;
+					}
+				}
+			}
+			if (it.parse?.primary) continue;
 			if ((it.parse?.tags ?? []).length) continue;                 // a span that resolved any tag is not a bare line
 			const m = strip(it.text).match(re);
 			if (!m) continue;
@@ -2883,6 +2925,67 @@ class InteractiveScanner {
 			if (!p?.primary) continue;
 			run?.AddNote?.("info", "InteractiveScanner", `«${String(it.text).trim()}» read as a link to another part of the page (link_names_widget).`);
 			it.parse = { ...p, remainders: [String(it.text).replace(/[\[\]]/g, "").trim()] };
+		}
+	}
+
+	/** A whole sentence after «[Activity embedded]» is a paragraph of the lesson, not an activity box (opener_rule.embedded_sentence; env EMBEDDEDTAG_OFF). */
+	static #embeddedSentence(items, normaliser) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.embedded_sentence;
+		if (!cfg || cfg.enabled === false || !normaliser) return;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "EMBEDDEDTAG_OFF"]) return;
+		const tag = new RegExp(cfg.tag_pattern, "i"), deny = new RegExp(cfg.deny_pattern, "i"), end = new RegExp(cfg.end_pattern, "u");
+		for (const it of items) {
+			if (it.type !== "tag" || it.consumedBy !== undefined || !tag.test(String(it.text ?? "").trim())) continue;
+			const line = String(it.blackAfter ?? "").trim().split(/\n/)[0].replace(/[*_]/g, "").trim();
+			if (line.split(/\s+/).length < cfg.min_words || !end.test(line) || deny.test(line)) continue;
+			it.text = cfg.as;
+			it._endsWidget = true;
+			it.parse = normaliser.Parse(cfg.as);
+		}
+	}
+
+	/** «[Interactive] Please embed this video …» asks for something to be placed, not built (opener_rule.placed_media; env PLACEDMEDIA_OFF). */
+	static #placedMedia(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.placed_media;
+		if (!cfg || cfg.enabled === false || !normaliser) return;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "PLACEDMEDIA_OFF"]) return;
+		const ask = new RegExp(cfg.pattern, "i"), bare = new RegExp(cfg.bare_pattern, "i"), source = new RegExp(cfg.bare_words_pattern, "i"), deny = new RegExp(cfg.deny_pattern, "i");
+		for (const it of items) {
+			if (it.type !== "tag" || it.consumedBy !== undefined || it.parse?.primary?.tag !== "interactive") continue;
+			const t = String(it.text ?? "").trim(), after = String(it.blackAfter ?? "").replace(/[*_]/g, "").trim();
+			if (bare.test(t) ? !source.test(after) : !ask.test(t) || deny.test(t)) continue;
+			const text = bare.test(t) ? cfg.bare_as : t.replace(/^[^\]]*\]\s*/, ""), p = normaliser.Parse(text);
+			run?.AddNote?.("info", "InteractiveScanner", `«${t.slice(0, 80)}» asks for something to be placed on the page, not for a task (placed_media).`);
+			it.text = text;
+			it.parse = p;
+		}
+	}
+
+	/** «[Click Drop Activity 1] 4A …»: a part of the lesson named by its boxes, not a click drop (opener_rule.click_drop_section; env CDSECTION_OFF). */
+	static #clickDropSections(items, normaliser, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.opener_rule?.click_drop_section;
+		if (!cfg || cfg.enabled === false || !normaliser) return;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "CDSECTION_OFF"]) return;
+		const rx = (s) => new RegExp(s, "i"), open = rx(cfg.pattern), ids = rx(cfg.ids_pattern), pic = rx(cfg.image_pattern), note = rx(cfg.note_pattern), end = rx(cfg.end_pattern);
+		const free = (x) => x?.type === "tag" && x.consumedBy === undefined, words = (x) => String(x.text ?? "").trim();
+		const isPart = (x) => { if (!free(x) || !open.test(words(x)) || note.test(words(x))) return false; const cut = words(x).lastIndexOf("]") + 1; return cut > 0 && ids.test(words(x).slice(cut) + String(x.blackAfter ?? "")); };
+		if (!items.some(isPart)) return;
+		const drop = new Set();
+		let inPart = false;
+		for (let i = 0; i < items.length; i++) {
+			const x = items[i];
+			if (!free(x)) continue;
+			if (isPart(x)) {
+				inPart = true;
+				drop.add(x);
+				const nx = items[i + 1];
+				if (free(nx) && pic.test(words(nx))) drop.add(nx);   // the picture the learner was to click
+			} else if (note.test(words(x)) || (inPart && end.test(words(x)))) drop.add(x);
+			else if (open.test(words(x))) inPart = false;
+		}
+		for (let i = items.length - 1; i >= 0; i--) if (drop.has(items[i])) {
+			run?.AddNote?.("info", "InteractiveScanner", `«${words(items[i])}» names a part of the lesson, not a click drop (click_drop_section)${pic.test(words(items[i])) ? `; its picture: ${String(items[i].blackAfter ?? "").trim()}` : ""}.`);
+			items.splice(i, 1);
 		}
 	}
 
@@ -3313,6 +3416,7 @@ class InteractiveScanner {
 						for (; to < items.length; to++) {
 							const x = items[to], p = x.parse?.primary, words = String(x.type === "black" ? x.text : x.blackAfter ?? "").replace(/\*/g, "").trim();
 							if (x.consumedBy !== undefined || questionRe.test(words) || x.type === "table") break;
+							if (h.pass && x.type === "tag" && new RegExp(h.pass, "i").test(String(x.text ?? ""))) continue;   // the box the learner types in stands among the words
 							if (x.type !== "black" && !(x.type === "tag" && p?.directive === "ELEMENT" && lead.has(p.tag))) break;
 						}
 						it._numberedQuizTag = true;
@@ -3569,6 +3673,7 @@ class InteractiveScanner {
 		}
 		let j = startJ;
 		for (; j < items.length; j++) {
+			if (items[j]._endsWidget) break;	// the lesson goes on at an «[Activity embedded]» sentence (opener_rule.embedded_sentence)
 			const next = items[j];
 			// «[end italics]» closes the writer's own mark, not the widget: it stays a member and the panel goes on
 			// (member_rule.format_close_member; env ACCFORMATMEM_OFF)
@@ -3909,6 +4014,16 @@ class InteractiveScanner {
 						&& typeof InteractiveBuilder !== "undefined"
 						&& InteractiveBuilder.SbTableForeign(next.block)) {
 						break;   // the table is NOT captured — it takes the normal page path
+					}
+				}
+				// A BOX TYPED AS A TABLE OF ONE CELL AFTER THE BUBBLE'S WORDS IS THE PAGE'S OWN (foreign_table_terminates.callout_cell; env BUBBLEBOXTBL_OFF)
+				{
+					const cc = mrT.foreign_table_terminates?.callout_cell, on = cc && cc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[cc.env]);
+					const said = on && (mrT.foreign_table_terminates.types ?? ["speechBubble"]).includes(bundle.type) && bundle.memberItems.some((m) => m && ((m.type === "black" && String(m.text ?? "").trim()) || (m.type === "tag" && String(m.blackAfter ?? "").trim())));
+					const cells = said ? (next.block?.rows ?? []).flat().map((c) => String((c && typeof c === "object" ? c.text : c) ?? "")).filter((c) => c.trim()) : [];
+					if (cells.length === 1 && new RegExp(cc.pattern, "iu").test(cells[0])) {
+						run?.AddNote?.("info", "InteractiveScanner", "speechBubble: the capture ends before the writer's box typed as a table of one cell (foreign_table_terminates.callout_cell).");
+						break;
 					}
 				}
 				bundle.tables.push(next.block);
@@ -5736,6 +5851,146 @@ class InteractiveScanner {
 	 * @returns {number} the (possibly reduced) end index
 	 */
 	static #trimTrailingMedia(bundle, endIndex, items = null) {
+		return this.#trimTrailingMediaRun(bundle, endIndex, items);
+	}
+
+	/**
+	 * THE LESSON GOES ON AFTER THE WIDGET'S DATA: gives back the end stretch of a capture that is the page's next section — it opens
+	 * with a [Body] line or a heading, holds a bulleted list or a heading, and nothing in it is a table, a face, a panel or a widget.
+	 * Data member_rule.page_section_resumes; env PAGESECTION_OFF.
+	 * @returns {number} the (possibly reduced) end index
+	 */
+	static #trimPageSection(bundle, endIndex, items, run) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.member_rule?.page_section_resumes;
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "PAGESECTION_OFF"])) return endIndex;
+		const types = [bundle.type, ...(bundle.extraTypes ?? [])], M = bundle.memberItems ?? [];
+		const blank = (m) => m?.type === "black" && !String(m.text ?? "").trim();
+		if (this.#markAfterAnswers(bundle, cfg)) return endIndex;
+		if (!types.every((t) => cfg.list_types.includes(t))) { this.#markPageBody(bundle, cfg, types, items.slice(endIndex, endIndex + 6).find((x) => !blank(x))); return endIndex; }
+		const bare = (s) => String(s ?? "").replace(/[*_]+/g, "").trim(), nWords = (s) => bare(s).split(/\s+/).filter(Boolean).length;
+		const bullet = new RegExp(cfg.bullet_pattern, "u"), data = new RegExp(cfg.data_line_pattern, "iu"), panel = new RegExp(cfg.panel_name_pattern, "i");
+		const body = new Set(cfg.body_tags), head = new Set(cfg.heading_tags), free = new Set(cfg.free_tags);
+		const beside = new Set(cfg.beside_tags), strict = types.some((t) => (cfg.strict_types ?? []).includes(t)), bracket = new RegExp(cfg.strict_data_pattern, "u");
+		let cut = -1, list = false, heading = false, cutList = false, cutHead = false, notes = 0;
+		// the next heading after a widget that is not built (page_section_resumes.heading_hand_off; env HEADHANDOFF_OFF)
+		const _hho = cfg.heading_hand_off, hho = _hho && _hho.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_hho.env || "HEADHANDOFF_OFF"]) ? _hho : null;
+		let cutFace = false;
+		for (let k = M.length - 1; k > 0; k--) {
+			const m = M[k];
+			if (m !== items[endIndex - (M.length - k)]) break;   // only members that stand together at the capture's end
+			if (blank(m)) continue;
+			if (m.type === "black") {
+				if (data.test(String(m.text ?? "")) || (strict && (bracket.test(String(m.text ?? "")) || /\u{1f534}/u.test(String(m.block?.text ?? ""))))) break;
+				if (bullet.test(String(m.text ?? ""))) list = true;
+				continue;
+			}
+			const tags = m.type === "tag" ? (m.parse?.tags ?? []) : [], tag = m.parse?.primary?.tag;
+			if (m.type === "tag" && types.some((t) => (cfg.panel_types ?? []).includes(t)) && new RegExp(cfg.panel_stop_note ?? "$^", "i").test(String(m.text ?? ""))) break;
+			// a writer's red note, with the words of its line after it
+			if (m.type === "tag" && !tag && !tags.length && (!strict || (hho && new RegExp(hho.picture_note_pattern, "i").test(String(m.text ?? "").trim()))) && ++notes <= (cfg.notes_max ?? 0)) continue;
+			if (!tag || (tags.length !== 1 && (strict || !free.has(tag) || !tags.every((t) => free.has(t.tag) || beside.has(t.tag))))) break;
+			const isHead = head.has(tag), isBody = body.has(tag);
+			if (!isHead && !isBody && !free.has(tag)) break;
+			if (isHead && panel.test(String(m.blackAfter ?? ""))) break;
+			if (isHead && bare(m.blackAfter)) heading = true;
+			// a [Body] tag that stands alone on its line takes the plain line after it (body_only.next_line; env PAGEBODY_OFF)
+			const own = isBody ? this.#bodyWords(M, k, cfg) : "";
+			if ((isBody && nWords(own) >= cfg.min_words && !data.test(own)) || (isHead && bare(m.blackAfter))) {
+				let b = k - 1;
+				while (b > 0 && blank(M[b])) b--;
+				const p = M[b], d = p?.type === "tag" ? p.parse?.primary?.directive : null;
+				// straight after a widget, a face or a panel tag the line is that part's own text
+				const face = p?.type === "tag" && (d === "INTERACTIVE" || d === "SUBTAG" || d === "CONTAINER_OPEN");
+				if (face && !(hho && cut < 0 && isHead && d === "SUBTAG" && nWords(p.blackAfter) >= hho.after_face_min_words)) continue;
+				cut = k; cutList = list; cutHead = heading; cutFace = face;
+			}
+		}
+		const byHead = cut > 0 && !!hho && cutHead && (cutFace || types.every((t) => cfg.heading_types.includes(t) || hho.types.includes(t)));
+		if (cut < 0 || !(cutList || byHead || (cutHead && types.every((t) => cfg.heading_types.includes(t))))) { this.#markPageBody(bundle, cfg, types, items.slice(endIndex, endIndex + 6).find((x) => !blank(x))); return endIndex; }
+		const kept = M.slice(0, cut), text = (m) => (m.type === "table" ? "x".repeat(200) : m.type === "black" ? m.text : m.blackAfter);
+		if (kept.reduce((n, m) => n + bare(text(m)).replace(/[^\p{L}\p{N}]/gu, "").length, 0) < cfg.min_kept_chars) return endIndex;
+		if (types.some((t) => (cfg.panel_types ?? []).includes(t)) || (byHead && (cutFace || !cutList && !types.every((t) => cfg.heading_types.includes(t))))) { bundle._pageSection = M.slice(cut); return endIndex; }
+		this.ReleasePageSection(bundle, M.slice(cut), run);
+		return endIndex - (M.length - cut);
+	}
+
+	/** What follows a quiz's own answers button is the page's when the quiz is not built (page_section_resumes.answers_button; env ANSWERSBTN_OFF). */
+	static #markAfterAnswers(bundle, cfg) {
+		const c = cfg.answers_button, M = bundle.memberItems ?? [];
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "ANSWERSBTN_OFF"])) return false;
+		const btn = new RegExp(c.button_pattern, "i"), data = new RegExp(cfg.data_line_pattern, "iu"), bare = (s) => String(s ?? "").replace(/[*_]+/g, "").trim();
+		const blank = (m) => m?.type === "black" && !bare(m.text), tagOf = (m) => (m?.type === "tag" && (m.parse?.tags ?? []).length === 1 ? m.parse?.primary?.tag : null);
+		let at = -1;
+		M.forEach((m, i) => { if (tagOf(m) === "button" && btn.test(`${m.text ?? ""} ${m.blackAfter ?? ""}`)) at = i; });
+		let k = at + 1;
+		while (k < M.length && blank(M[k])) k++;
+		if (at < 1 || k >= M.length || !c.start_tags.includes(tagOf(M[k])) || this.#bodyWords(M, k, cfg).split(/\s+/).filter(Boolean).length < cfg.min_words) return false;
+		if (M.slice(k).some((m) => (m?.type === "black" ? data.test(bare(m.text)) || /\u{1f534}/u.test(String(m.block?.text ?? "")) : !c.tags.includes(tagOf(m)) || data.test(bare(m.blackAfter))))) return false;
+		bundle._pageSection = M.slice(k);
+		return true;
+	}
+
+	/** The words of the [Body] member at k: its own, or the plain line after it when the tag stands alone on its line. */
+	static #bodyWords(M, k, cfg) {
+		const own = String(M[k]?.blackAfter ?? ""), bo = cfg.body_only;
+		if (own.replace(/[*_]+/g, "").trim() || !bo || bo.enabled === false || bo.next_line === false
+			|| (typeof process !== "undefined" && process.env && process.env[bo.env ?? "PAGEBODY_OFF"])) return own;
+		let n = k + 1;
+		while (n < M.length && M[n]?.type === "black" && !String(M[n].text ?? "").trim()) n++;
+		return M[n]?.type === "black" && !M[n].block?.list ? String(M[n].text ?? "") : own;
+	}
+
+	/**
+	 * Marks a capture's last [Body] paragraph, with the plain paragraphs after it, as the page's own text should the widget not be
+	 * built (the hand-off gives it back). Data member_rule.page_section_resumes.body_only; env PAGEBODY_OFF.
+	 */
+	static #markPageBody(bundle, cfg, types, next) {
+		const bo = cfg.body_only, M = bundle.memberItems ?? [];
+		if (!bo || bo.enabled === false || (typeof process !== "undefined" && process.env && process.env[bo.env ?? "PAGEBODY_OFF"])) return;
+		if (!types.every((t) => bo.types.includes(t))) return;
+		const stop = new RegExp(bo.stop_pattern, "i"), data = new RegExp(cfg.data_line_pattern, "iu"), bracket = new RegExp(cfg.strict_data_pattern, "u");
+		const bare = (s) => String(s ?? "").replace(/[*_]+/g, "").trim();
+		for (let k = M.length - 1; k > 0; k--) {
+			const m = M[k], black = m?.type === "black", t = bare(black ? m.text : m?.blackAfter);
+			if (black && !t) continue;
+			if (stop.test(t) || data.test(t) || bracket.test(t) || m.block?.list || /\u{1f534}/u.test(black ? String(m.block?.text ?? "") : "")) return;
+			if (black) continue;
+			// a picture or video of the page's text, after its words
+			if (m.type === "tag" && (m.parse?.tags ?? []).length === 1 && (bo.media_tags ?? []).includes(m.parse?.primary?.tag)) continue;
+			if (m.type !== "tag" || (m.parse?.tags ?? []).length !== 1 || !cfg.body_tags.includes(m.parse?.primary?.tag)
+				|| bare(this.#bodyWords(M, k, cfg)).split(/\s+/).length < cfg.min_words) return;
+			let b = k - 1;
+			while (b > 0 && M[b]?.type === "black" && !bare(M[b].text)) b--;
+			const p = M[b];
+			if (!p || p.type === "tag" && ["INTERACTIVE", "SUBTAG", "CONTAINER_OPEN"].includes(p.parse?.primary?.directive)) return;
+			// the box keeps content of its own before the stretch: with none, the paragraph is the activity's opening text
+			if (!M.slice(0, k).some((x) => (x.type === "black" ? bare(x.text) : x.type === "table" || x.parse?.primary?.directive !== "INTERACTIVE"))) return;
+			bundle._pageBody = M.slice(k);
+			// more of the lesson's text straight after it: the stretch stands with that text, outside the activity's box
+			bundle._pageBodyFlowsOn = !!next && next.consumedBy === undefined && ((next.type === "black" && bare(next.text).split(/\s+/).length >= cfg.min_words)
+				|| (next.type === "tag" && (cfg.body_tags.includes(next.parse?.primary?.tag) || (next.block && next.block === M[M.length - 1].block))));
+			return;
+		}
+	}
+
+	/**
+	 * Takes the lesson's next section out of a capture (see #trimPageSection): its members, and what they had added to the capture's
+	 * own lists, are the page's again; an activity's box stays open for them.
+	 */
+	static ReleasePageSection(bundle, section, run) {
+		const gone = new Set(section), bare = (s) => String(s ?? "").replace(/[*_]+/g, "").trim();
+		for (const m of gone) m.consumedBy = undefined;
+		run?.AddNote?.("info", "InteractiveScanner", `${bundle.type}: the capture ends before the lesson's next section «${bare(section[0].blackAfter).slice(0, 60)}»`);
+		bundle.memberItems = bundle.memberItems.filter((m) => !gone.has(m));
+		// what the stretch had added to the capture's own lists goes back with it
+		const said = [...gone].map((m) => `${m.text ?? ""} ${m.blackAfter ?? ""} ${(m.block?.links ?? []).map((l) => l.target).join(" ")}`).join("\n");
+		const goneNotes = new Set([...gone].filter((m) => m.type === "tag" && !m.parse?.primary).map((m) => String(m.text ?? "").replace(/\s+/g, " ").trim()));
+		if (Array.isArray(bundle.media)) bundle.media = bundle.media.filter((x) => !(x?.target && said.includes(x.target)));
+		if (Array.isArray(bundle.instructions)) bundle.instructions = bundle.instructions.filter((x) => !goneNotes.has(x));
+		if (bundle.activityOwner && !bundle._pageBodyFlowsOn) bundle._postTableResume = true;
+	}
+
+	static #trimTrailingMediaRun(bundle, endIndex, items = null) {
 		const mr = DataService.Data.BoundaryBank?._meta?.member_rule ?? {};
 		if (bundle.keepTrailingMedia) return endIndex;
 		// a video typed right before the writer's own «[End accordion structure]» is the last panel's content
@@ -7201,6 +7456,16 @@ class InteractiveScanner {
 			if (line || above) back.add(x);
 		});
 		for (const x of back) { const p = x.parse.primary; Object.assign(p, p.promotedFrom); delete p.promotedFrom; x.parse.promoted = null; }
+	}
+
+	/** A table that is a set of flip cards with no tag over it: exactly two rows, the first cell of each a red «Front» / «Back», every other cell filled. */
+	static #faceTable(it) {
+		const c = DataService.Data.EmitTemplates?.interactive_builders?.flipCard?.face_table;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "FLIPFACETBL_OFF"])) return false;
+		const rows = it.block?.rows ?? [];
+		if (rows.length !== 2 || rows[0].length !== rows[1].length || rows[0].length < (c.min_cards ?? 2) + 1) return false;
+		return new RegExp(c.front_cell_pattern, "iu").test(String(rows[0][0])) && new RegExp(c.back_cell_pattern, "iu").test(String(rows[1][0]))
+			&& rows.every((r) => r.slice(1).every((x) => String(x ?? "").trim()));
 	}
 
 	/**

@@ -209,6 +209,8 @@ class TablesAndGrids {
 							work = (String(work).trim() ? work + (P0 ? SEP : " ") : "") + toks.join(P0 ? SEP : " ");
 							changed = true;
 						}
+						const nz = this.cellNamedPictures(work, run, norm, links, P0 ? SEP : null, irImgs ? irImgs.length : 0);
+						if (nz) { irImgs = (irImgs ?? []).concat(nz.imgs); work = nz.text; changed = true; }
 						const pz = this.cellPastedPictures(work, run, P0 ? SEP : null, irImgs ? irImgs.length : 0);
 						if (pz) { irImgs = (irImgs ?? []).concat(pz.imgs); work = pz.text; changed = true; }
 						// THE VIDEO IN A KEPT CELL (layout_table_grid.cell_video; env CELLVIDEO_OFF): a «[video] <address>» run becomes the embed in
@@ -980,6 +982,8 @@ class TablesAndGrids {
 			// (layout_table_grid.red_part_note.mixed_lead; env CELLREDLEAD_OFF)
 			const ml = rpnOn && raw && raw.length === parts.length && !(redOnly && redOnly[pi]) ? this.redLeadNote(raw[pi], rpn.mixed_lead) : null;
 			if (ml) { flush(); out.push(NotesAndComments.redFlag(ml.note, run, "cs")); part = ml.rest; }
+			const spn = tpl.body_region.cell_image_link_match?.short_names, spnOn = !!spn && spn.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[spn.env ?? "CELLPICNAME_OFF"]);
+			if (spnOn && redOnly?.[pi] && /^\[\s*image\b[^\]\[]{0,30}$/i.test(part)) part += "]";   // the writer's bracket left open
 			const m = part.match(/^\[([^\]]+)\]\s*([\s\S]*)$/);
 			let canon = null, rest = part;
 			if (m) {
@@ -1023,7 +1027,15 @@ class TablesAndGrids {
 				flush();
 				// the older loose request for the writing-process graphic in a kept cell builds the component
 				const wpc = ContentConverter.WritingProcessCell(part, run);
-				if (wpc) out.push(...wpc); else out.push(...this.cellImage(rest, run, links));
+				// the picture's linked name, or its address, on the line under a tag that stands alone
+				const below = !wpc && spnOn && !rest.trim() ? (this.StockNameLink(parts[pi + 1], links) ?? (/^https?:\/\/\S*istockphoto\.\S+$/i.test(String(parts[pi + 1] ?? "").trim()) ? parts[pi + 1].trim() : null)) : null;
+				if (below) { rest = below; cbSkip = pi + 1; }
+				// two or more tagged pictures on one line («[images] man feeling pain … [images] tap on shoulder», XTAS102), each by its linked name
+				// (cell_image_link_match.several_on_a_line; env CELLPICPAIR_OFF)
+				const sol = tpl.body_region.cell_image_link_match?.several_on_a_line;
+				const segs = !wpc && !below && sol && sol.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sol.env ?? "CELLPICPAIR_OFF"]) ? rest.split(new RegExp(sol.tag_pattern, "i")) : [];
+				const adds = segs.length > 1 ? segs.map((x) => this.StockNameLink(x, links, true)) : [];
+				if (wpc) out.push(...wpc); else if (adds.length && adds.every(Boolean)) for (const u of adds) out.push(...this.cellImage(u, run)); else out.push(...this.cellImage(rest, run, links));
 				// a line typed under the address in the same paragraph is the cell's own text, not the picture's
 				// (image.title_lines.cell_line_under; env PICSLOT_OFF)
 				const tl = DataService.Data.EmitTemplates.image?.title_lines;
@@ -1190,9 +1202,15 @@ class TablesAndGrids {
 					if (ft.includes(a) && (!best || a.length > best.len)) best = { len: a.length, target: l.target };
 				}
 				if (best) url = best.target;
+				else url = this.StockNameLink(text, links) ?? this.StockNameLink(String(text).replace(/^[\s\S]*\]/, ""), links) ?? url;   // a short name («seed», «Eru boy») is the whole of the cell's words
 			}
 		}
-		const istockId = url.match(/gm-?(\d{6,10})/)?.[1] ?? null;
+		// the picture-file form of a stock address («media.istockphoto.com/id/802098422/…») names its picture in a cell as it does on a line
+		// (image.istock_cdn_form.in_cells; env CELLFILEPIC_OFF)
+		const fic = tpl.istock_cdn_form?.in_cells;
+		const ficOn = fic && fic.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[fic.env ?? "CELLFILEPIC_OFF"]);
+		if (ficOn) url = MediaBuilder.CanonicalStockUrl(url);
+		const istockId = url.match(/gm-?(\d{6,10})/)?.[1] ?? (ficOn ? url.match(/istockphoto\.com\/id\/(\d{6,10})\//i)?.[1] : null) ?? null;   // an address cut short keeps its number
 		const filename = istockId
 			? Utils.FillTemplate(tpl.filename_rules.istock, { id: istockId })
 			: `${Utils.Slugify(text.replace(/https?:\/\/\S+/g, "").replace(/^\s*istock[.:]?/i, "").trim() || "image") || "image"}.jpg`;
@@ -1315,6 +1333,57 @@ class TablesAndGrids {
 		text += s.slice(at);
 		return { text, imgs: hits.map((h) => h.img) };
 	};
+
+	static #sameNameUses = new WeakMap();   // a table's links → how often each repeated name has been used
+
+	/**
+	 * THE STOCK PICTURE A LINE NAMES BY ITS LINK. The line's words, red tags and emphasis aside, are exactly the words of one of the
+	 * table's links to a stock picture («3 dancers», «seed»): that picture's address, or null. Data body_region.cell_image_link_match.
+	 * short_names; env CELLPICNAME_OFF.
+	 */
+	static StockNameLink(line, links, own = false) {   // own: the caller has its own switch
+		const c = DataService.Data.EmitTemplates.body_region?.cell_image_link_match?.short_names;
+		if (!c || !links?.length || !own && (c.enabled === false || typeof process !== "undefined" && process.env && process.env[c.env ?? "CELLPICNAME_OFF"])) return null;
+		const fold = (s) => String(s ?? "").replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?|\u{1f534}/gu, " ").replace(/[*_]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+		const bare = fold(line), host = new RegExp(c.host_pattern, "i");
+		const hits = bare ? [...new Set(links.filter((l) => host.test(String(l?.target ?? "")) && fold(l.text) === bare).map((l) => String(l.target)))] : [];
+		// the same words over several pictures («Link for Photo» in four cells, ENGJ302): each use takes the next link, in the writer's order
+		if (hits.length < 2) return MediaBuilder.CanonicalStockUrl(hits[0] ?? null);
+		const seen = this.#sameNameUses.get(links) ?? new Map(), n = seen.get(bare) ?? 0;
+		seen.set(bare, n + 1); this.#sameNameUses.set(links, seen);
+		return MediaBuilder.CanonicalStockUrl(hits[n % hits.length]);
+	}
+
+	/** The lines of a kept cell that are nothing but a stock picture's linked name (its [image] tag aside) become the picture: { text, imgs } or null. */
+	static cellNamedPictures(cell, run, norm, links, sep = null, offset = 0) {
+		const sn = DataService.Data.EmitTemplates.body_region?.cell_image_link_match?.short_names;
+		if (!links?.length || !sn || sn.enabled === false || (typeof process !== "undefined" && process.env && process.env[sn.env ?? "CELLPICNAME_OFF"])) return null;
+		const cut = sep ? sep : /(\s\/\s|\n)/, bits = sep ? String(cell ?? "").split(sep) : String(cell ?? "").split(cut), imgs = [];
+		const isTag = (w) => { try { return norm?.Parse(`[${w}]`)?.primary?.tag === "image"; } catch { return false; } }, step = sep ? 1 : 2;
+		let taken = -1;
+		const out = bits.map((b, i) => {
+			if (!sep && i % 2) return b;
+			if (i === taken) return "";
+			// the tag alone on its line, its stock address alone on the next
+			const lone = b.match(/^\s*\u{1f534}\[RED TEXT\]\s*\[([^\]\[]{3,40})\](?:\s*\[\s*media\s+item[^\]\[]{0,20}\])?\s*\[\/RED TEXT\]\u{1f534}\s*$/u), nx = String(bits[i + step] ?? "").trim();
+			if (lone && isTag(lone[1]) && /^https?:\/\/\S*istockphoto\.\S+$/i.test(nx)) {
+				taken = i + step; imgs.push(this.cellImage(nx, run).join(""));
+				return `⟦CV2IMG${offset + imgs.length - 1}⟧`;
+			}
+			const m = b.match(/^\s*(?:\u{1f534}\[RED TEXT\]\s*\[([^\]\[]{3,40})\]\s*\[\/RED TEXT\]\u{1f534})?\s*([^\u{1f534}]+)$/u);
+			if (!m || /^\s*[*_]*https?:/i.test(m[2])) return b;   // an address alone is read by the cell's own image path
+			if (m[1] && !isTag(m[1])) return b;
+			// a tagged picture with a long linked name is placed by the cell's own reading (cell_image_link_match.min_anchor_length)
+			if (m[1] && m[2].replace(/\s+/g, " ").trim().length >= (DataService.Data.EmitTemplates.body_region?.cell_image_link_match?.min_anchor_length ?? 8)) return b;
+			const u = this.StockNameLink(m[2], links);
+			if (!u) return b;
+			imgs.push(this.cellImage(u, run).join(""));
+			return `⟦CV2IMG${offset + imgs.length - 1}⟧`;
+		});
+		// a cell that still holds a tagged picture of its own keeps that path for all of them
+		const left = out.some((b) => [...b.matchAll(/\[([^\]\[]{3,40})\](?!\s*pasted:)/g)].some((x) => x[1] !== "RED TEXT" && isTag(x[1])));
+		return imgs.length && !left ? { text: out.join(sep ?? ""), imgs } : null;
+	}
 
 	/**
 	 * THE WRITER'S PASTED PICTURES IN A KEPT CELL (Input_Doc_Rules.pasted_pictures; env PASTEDPIC_OFF): every picture token

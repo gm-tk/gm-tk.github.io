@@ -422,9 +422,11 @@ class ListsAndRuns {
 			const flat = (x) => String(x ?? "").toLowerCase().replace(/[*_]+/g, "").replace(/\s+/g, " ").trim();
 			const pictureOf = (l) => (kpOn ? (links ?? []).find((k) => k?.target && !k._exampleOnly && new RegExp(kp.address_pattern, "i").test(k.target)
 				&& flat(k.text).length >= (kp.min_title_length ?? 12) && flat(l).includes(flat(k.text)))?.target : null);
+			// three titles or more, one under another, are the list of what a drawing was made from, not pictures of the page (keep_picture.max_run)
+			const many = !!kp?.max_run && String(text ?? "").split("\n").filter((l) => l.trim() && lineRe.test(l.trim())).length > kp.max_run;
 			text = String(text ?? "").split("\n").flatMap((l) => {
 				if (!(l.trim() && lineRe.test(l.trim()))) return [l];
-				const u = pictureOf(l);
+				const u = many ? null : pictureOf(l);
 				return u ? [u] : [];
 			}).join("\n");
 		}

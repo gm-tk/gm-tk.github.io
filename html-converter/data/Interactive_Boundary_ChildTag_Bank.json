@@ -49,6 +49,36 @@
 				"pattern": "^\\[\\s*link\\s+to\\s+(?!external)[^\\]]*\\b(?:click\\s*drop|accordion)\\b[^\\]]*\\]",
 				"read_as": "[link]"
 			},
+			"embedded_sentence": {
+				"_doc": "ACT-35 r1602: «[Activity embedded] Take a look at this music video of the now well-known song …» (ANZH301, ANZH302, HIS1003, HIS1004, SSFUN02): the writer's word for something to read, watch or press on the way through the lesson, beside their own numbered activities. Where the published page shows the line it stands outside any activity box 47 times and inside one 16 times, and those are mostly short titles. A whole sentence after the tag is a paragraph of the lesson; a title, the activity's own number (JPN1004 «: Activity 5A …»), or nothing, after it still opens a box.",
+				"enabled": true,
+				"env": "EMBEDDEDTAG_OFF",
+				"tag_pattern": "^\\W*activity\\s+embedded\\W*$",
+				"min_words": 5,
+				"end_pattern": "[.?!:][\"”’')]*$",
+				"deny_pattern": "\\bactivity\\s*\\d|^\\W*:",
+				"as": "[body]"
+			},
+			"placed_media": {
+				"_doc": "ACT-36 / BODY-01 r1602: «[Interactive] Please embed this video and clip to stop at 3.00 minutes.», «[Interactive] Please include this image in the RHC and include text under image as a caption.» (ANZH301, ANZH302): the writer's word for anything that is not plain text, over a request to place a video, a picture, a recording or a page. It names no task, so it opens no widget: the red words are a note, and the picture, caption and paragraphs after it are the page's. They stood on the hand-off page. With no request at all, a source line after it («[Interactive]» then «(Reference: Paul Meredith …)») is a paragraph. A request that names something to build (deny_pattern) is untouched.",
+				"enabled": true,
+				"env": "PLACEDMEDIA_OFF",
+				"pattern": "^\\W*interactive\\s*\\]\\s*(?:please\\s+)?(?:(?:just|only)\\s+)?(?:embed|insert|include|clip|use|can this just be presented as audio)\\b",
+				"bare_pattern": "^\\W*interactive\\W*$",
+				"bare_words_pattern": "^\\W*(?:link\\W+)?(?:\\(?reference:|extract from|just \\d)",
+				"deny_pattern": "flip|venn|cloze|drop|drag|carou|slide\\s?show|continuum|diagram|bubble|alert|template|quiz|activity table|hover|modal|accordion|tabs?\\b|button|game|match|tool|poll|slider|tick",
+				"bare_as": "[body]"
+			},
+			"click_drop_section": {
+				"_doc": "ACT-35 r1601: «[Click Drop Activity 1] 4A [Click drop Image] Active Listening … [End Click Drop Activity 1]» (XDLS908 lessons 3 to 8): the black words after the tag are the numbers of the activity boxes the part holds, so it is a part of the lesson, not a click drop. The publisher printed every one of them on the page as an ordinary run of headings, videos and boxes. Read as a click drop, the whole part (its headings, paragraphs and videos) stood only on the hand-off page. The tag, its picture tag and its closing tag go: the picture was only the thing to click, and none of the XDLS908 ones was published (its address stays in the run's notes). A click drop with a title after its tag («[Click Drop Activity 1A with embedded image] Learn by heart») is untouched.",
+				"enabled": true,
+				"env": "CDSECTION_OFF",
+				"pattern": "^\\W*click\\s*drop\\s+activity\\b",
+				"ids_pattern": "^(?:\\W*\\d{1,2}[A-Z]\\b)+\\W*$",
+				"image_pattern": "^\\W*click\\s*drop\\s+image\\W*$",
+				"note_pattern": "^\\W*click\\s*drop\\s+activity\\s+lessons\\b",
+				"end_pattern": "^\\W*end\\s+click\\s*drop\\s+activit(?:y|ies)\\b"
+			},
 			"video_set": {
 				"_doc": "A SLIDESHOW OF VIDEOS HOLDS THE WRITER'S RUN OF VIDEOS. «[Video Slideshow]», two or more «[Video]» lines, then a speech bubble, a heading or a paragraph (XDLS908, XGF9002, ENO2060): the capture ran on into what follows, the builder gave up and the videos stood loose, one under another. «[Insert carousel??]» (XGF9003) and «[insert media] slide show – 5x videos» (HPFUN202) were not read as a request at all. The published pages build one slideshow of the videos.",
 				"enabled": true,
@@ -184,6 +214,7 @@
 						"_doc": "THE QUIZ TAG OVER A TITLE HEADING IS THE NEXT ACTIVITY. «[MTK quiz] [teacher assessed] [engage] / [H3] Language features hunt / Read the story carefully …» typed after activity 3E, whose word select is already there, is the published page's own activity box with that title; the title, instructions and story were dropped as the quiz's own questions. The activity before it must hold an interactive already (WJFUN110 1C, whose title heading belongs to the open box, stays).",
 						"enabled": true,
 						"env": "QUIZHEADBOX_OFF",
+						"pass": "\\btext\\s+(?:entry\\s+)?box\\b",
 						"tags": ["h2", "h3"]
 					},
 					"_doc": "THE ACTIVITY NUMBER TYPED BESIDE A QUIZ TAG. «[MTK quiz, …] 3C», «4D [MTK quiz …]», «[MTK quiz] 7E Quiz de révision» with no activity tag: the published page gives the quiz a numbered box of its own, headed by the words after the number or «Quiz». in_tag_pattern: the number in the red text before the first bracket (group 1) or after the last (group 2). after_tag_pattern: the number (group 1) and title (group 2) typed in black after the tag. Env QUIZNUMBOX_OFF.",
@@ -294,7 +325,16 @@
 				"_doc": "THE BRACKET-LESS RED `Activity 4A` LINE IS THE `[Activity 4A]` OPENER. A writer colours the opener red but types no brackets (`🔴Activity 4A🔴`, then `[H4] Check your understanding` + a red instruction + the answer table — ENGI102 lesson 8, whose gold has box 4A with the built dragAndDrop); the span parses as noise with no primary and the box would never open. The form occurs in ENGS302, PES1001, ENGI102, TWHA902, ANZH101, ENGJ402, SSFUN06, TWHK902 and others, and the gold boxes these activities. A red span with NO resolved tag whose ENTIRE folded text matches `pattern` (the word, the id, an optional colon / full stop, optional bold markers) is re-parsed in place as the typed opener; like the bare-lead rule, a whole-span exact predicate cannot over-fire on prose. Env BAREACT_OFF turns this off.",
 				"enabled": true,
 				"env": "BAREACT_OFF",
-				"pattern": "^\\**\\s*activity\\s+(\\d{1,2}[a-z]?)\\s*\\**\\s*[:.]?\\s*$"
+				"pattern": "^\\**\\s*activity\\s+(\\d{1,2}[a-z]?)\\s*\\**\\s*[:.]?\\s*$",
+				"more_forms": {
+					"_doc": "THE SAME LINE WITH ITS TITLE, OR WITH A WIDGET TAG BEFORE IT. «Activity 3A: Body language match up» all in red (TWHA902), «Activity 4A Creating a meaningful message» (CEDR203), «Activity [2C]» with only the number bracketed (WJFUN116), «[Answer Select] Activity 2A» (ENGR202), «[Checkboxes] Activity 5B» (ENGS101), «[Interactive: Drag and drop]Activity 1A: Speaking Match up» (TWHA902), «[interactive: insert Slider] Activity 9A» (TWHK903): the published page has a box of that number, PageForge printed the words as a writer's note or a red flag and built no box. The number carries its letter; a title in the red text is a capital-led line of at most title_max_words words that does not end as a sentence. A widget tag keeps its words after the activity tag. A heading tag before the number is the id-heading rule's. Env BAREACTTITLE_OFF.",
+					"enabled": true,
+					"env": "BAREACTTITLE_OFF",
+					"titled": "^\\**\\s*activity\\s*\\[?\\s*(\\d{1,2}[a-z])\\s*\\]?\\s*[:–—-]?\\s*(\\p{Lu}[^.?!:\\[\\]()]*)?$",
+					"widget_first": "^\\[([^\\]]+)\\]\\s*activity\\s+(\\d{1,2}[a-z])\\s*:?\\s*(\\p{Lu}[^.?!:\\[\\]()]*)?$",
+					"widget_words": "\\b(?:answer\\s+select|check\\s*box(?:es)?|slider|drag\\s*(?:and|&)\\s*drop|reorder|quiz|multi\\s*-?\\s*choice|drop\\s*-?\\s*down|word\\s+select|flip\\s*cards?|typing|self\\s*-?\\s*check|crossword|memory\\s+game)\\b",
+					"title_max_words": 8
+				}
 			},
 			"merged_id_title": {
 				"_doc": "THE MERGED ITEM'S NUMBER-AND-TITLE LINE IS THE NEXT BOX'S TITLE. A writer merging an activity from another course types «[Merged Item] 6EOther countries» — the new number glued to the title — and then the opener «[Rename Activity 2D to become 6E]» with the old resource's address; the published page opens box 6E with the h3 «Other countries». The line printed as a paragraph «6E Other countries» in the box before. A merged-item tag line whose words are an activity number and a title, followed within a few items by the opener of that same number, gives that box its title (the number dropped) and prints nothing itself. Env MERGEDIDTITLE_OFF.",
@@ -374,6 +414,7 @@
 						"_doc": "MED-13: AN ACTIVITY TYPED WHOLE IN ONE BOX OF A TABLE IS THE ACTIVITY'S OWN WORDS. ENGC201 6C, ENGS301 6B, ENGC402 6D and CEDR501 3A type the title, the task, a picture and the journal button in a one-cell table under «[Activity]», with no interactive named. The whole task went to the hand-off page as an unknown interactive; the published pages show it as ordinary text in the activity. One filled row; a prose cell of at least min_prose_words words, its words tagged or not; only plain tags in it (inner_tags are added to the row's own list, and a tag naming the dropbox is its button); a cell of notes for the supervisor keeps the hand-off; widget_pattern replaces the shared one, which reads «choose one», «select a scenario» as a widget. Env LAYOUTBOX_OFF.",
 						"enabled": true,
 						"env": "LAYOUTBOX_OFF",
+						"dropbox_button": "^\\[\\s*(?:upload\\s+to\\s+)?(?:the\\s+)?drop\\s?box(?:\\s+button)?\\s*\\]$",
 						"min_prose_words": 12,
 						"prose_tags": ["h2", "h3", "h4", "h5"],
 						"inner_tags": ["h2", "bold", "italics"],
@@ -499,6 +540,56 @@
 				"numbered_pattern": "^\\s*\\d+[.)]\\s+\\S",
 				"button_pattern": "button|journal|dropbox",
 				"lookahead": 30
+			},
+			"page_section_resumes": {
+				"_doc": "THE LESSON GOES ON AFTER THE WIDGET'S DATA. After a flip card's faces, a shape hover's words or a drag's table the writer types the page's next section with no end tag: «[Body text] Moving your body in lots of different ways … When you move:» and its bullets (HPFUN102), «[body] The good news is that your brain can reset …» and its bullets, then «[H3] Microtransactions» (OSGM501), «[H3] Te ao Māori» (HES1006). The capture ran on through it and the learner saw none of it: it stood on the hand-off page only. Read against the published modules, such an end stretch that holds a bulleted list after its [Body] line stands outside the widget in every box but the multi-choice quizzes (whose bullets are their answers); one that opens with a heading does too for the types in heading_types. The capture ends before the stretch: the first [Body] line or heading after the widget's last table, face, panel or widget tag, when nothing after it but [Body] lines, headings, plain text, bullets, pictures, videos and buttons stands in the capture. An activity's box stays open for it. A [Body] straight after a face, panel or widget tag is that part's own text. Env PAGESECTION_OFF.",
+				"enabled": true,
+				"env": "PAGESECTION_OFF",
+				"list_types": ["flipCard", "shapeHover", "dragAndDrop", "reorder", "dropDown", "unclassified", "interactive", "clickDrop", "carousel", "sketcher", "tabs", "hintSlider", "typing"],
+				"heading_types": ["flipCard", "shapeHover", "dragAndDrop", "reorder", "dropDown", "unclassified", "interactive", "sketcher", "tabs"],
+				"body_tags": ["body"],
+				"heading_tags": ["h2", "h3", "h4", "h5"],
+				"free_tags": ["image", "video", "audio", "button", "list", "bullet"],
+				"beside_tags": ["data marker", "body", "external link", "body image", "embed"],
+				"_notes": "A picture or video tag may carry a second tag of its own (beside_tags), except in a slideshow, where a numbered tag is a slide. A red note inside the stretch goes back with it. notes_max of them at most.",
+				"notes_max": 3,
+				"panel_types": ["clickDrop", "carousel", "tabs", "accordion", "modal", "hintSlider", "interactive"],
+				"panel_stop_note": "hover",
+				"heading_hand_off": {
+					"_doc": "BODY-01 r1603: the lesson's next heading after a slideshow, a click-to-reveal or a typing task that could not be built («[Carousel with an arrow for each bullet point] • You can pay on time …» then «[H3] What is unmanageable debt?», CEDO502), and after a flip card's last face that already has its words («[flipcard - text on back] Not true. …» then «[H4] Facts and opinions», SCFUN09): the heading and what follows it stand on the page, not on the hand-off page. Only when the widget stands as a hand-off box, so nothing of a built one moves.",
+					"enabled": true,
+					"env": "HEADHANDOFF_OFF",
+					"types": ["carousel", "clickDrop", "typing", "hintSlider"],
+					"after_face_min_words": 3,
+					"picture_note_pattern": "^\\W*image\\s*:"
+				},
+				"answers_button": {
+					"_doc": "BODY-01 r1602: THE QUIZ ENDS AT ITS ANSWERS BUTTON. «1. What is your why? … [button] Submit answers», then «[body text] Throughout this lesson you have explored your 'why' … Upload one or more of the following:» with its bullets and the portfolio button (TWHA906's five lesson quizzes), «[Button] Check answers», then «[Body] Ancient Olympians did not wear modern sports shoes …» (SSCI205). What follows the button is the page's when the quiz is handed off, whatever the kind of quiz; it stood only on the hand-off page. Not when a table, an answer line, another task or a picture of its own numbering comes after the button.",
+					"enabled": true,
+					"env": "ANSWERSBTN_OFF",
+					"button_pattern": "\\b(?:submit|check|show)\\s+(?:my\\s+|your\\s+|the\\s+)?answers?\\b",
+					"tags": ["body", "h2", "h3", "h4", "h5", "image", "video", "button"],
+					"start_tags": ["body", "h2", "h3", "h4", "h5"]
+				},
+				"body_only": {
+					"_doc": "The same for a last [Body] paragraph (and the plain paragraphs after it) with no list or heading, when the widget could not be built and stands as a hand-off box: «[body] Ka pai! You are becoming a skilled number detective.» after a drop-down's sentences (MXDI109), «[Body] When you have finished your list of words, read them back to …» after the flip cards (BLL254). The published pages show it outside the widget in about sixty of the sixty-three boxes read. A quiz, a typing box and the word games keep theirs (it is their question). A numbered line, a line ending in a colon and an address keep the stretch in the box. Env PAGEBODY_OFF.",
+					"enabled": true,
+					"env": "PAGEBODY_OFF",
+					"next_line": true,
+					"unnamed_activity": true,
+					"media_tags": ["image", "video", "audio"],
+					"types": ["clickDrop", "carousel", "dragAndDrop", "flipCard", "shapeHover", "hint", "hintSlider", "slider", "dropDown", "unclassified", "interactive", "modal", "accordion", "reorder", "tabs", "wordFind", "crossword"],
+					"stop_pattern": "^\\s*(?:\\d+|[a-z])\\s*[.)]\\s|:\\s*$|https?://|\\.(?:jpe?g|png|zip)\\b"
+				},
+				"_panel_stop_note": "A hover definition is woven into its sentence before the page is built: a stretch handed back by a panel widget starts after one.",
+				"_panel_types": "A widget with panels keeps such a stretch when it is built: the published click-drops, tabs and slideshows hold it as the last panel's text (SMFUN02, BLL275, ENGJ301, SCFUN06). Only a panel widget that could not be built, and stands as a hand-off box, gives the stretch back to the page after the box (AGH1006, TWHR907, SSCI205, ENGS404).",
+				"strict_types": ["dropDown", "typing", "carousel"],
+				"bullet_pattern": "^\\s*[•▪◦]\\s",
+				"data_line_pattern": "\\u2705|^\\s*(?:questions?|options?|answers?|correct)\\b[^.]{0,20}:|^\\s*(?:[•▪◦]\\s*)?\\[[^\\]]{1,80}\\]|\\[[^\\]]{1,80}\\][\\s\\S]*\\[[^\\]]{1,80}\\]",
+				"strict_data_pattern": "\\[[^\\]]{1,80}\\]",
+				"panel_name_pattern": "^[\\s*_]*(?:flip\\s*cards?|cards?|tab|slide|panel|image|shape|front|back|question)\\s*\\d*\\b",
+				"min_words": 4,
+				"min_kept_chars": 30
 			},
 			"plain_text_resumes": {
 				"_doc": "THE WRITER'S PLAIN TEXT AFTER AN UNNAMED ACTIVITY'S TABLE IS PAGE TEXT. An activity whose widget is never named holds its data table; the writer then goes on in untagged text («Instructions:», «Can you think of your own if … then idea …»). No tag ends the capture there, so every step went to the hand-off page and the learner saw only the placeholder. The walk ends before the first plain paragraph straight after the table and the activity's box stays open. A numbered, lettered or bulleted line, a question / answer label and a line carrying a bracket are the widget's own data; so is text with another widget or another data table ahead in the same activity (a table straight after a picture tag is page layout, not data).",
@@ -1102,6 +1193,12 @@
 			},
 			"foreign_table_terminates": {
 				"enabled": true,
+				"callout_cell": {
+					"_doc": "ALRT-05: A BOX TYPED AS A TABLE OF ONE CELL ENDS THE SPEECH BUBBLE. TEDC401 types «[Thought bubble] Our key question is: …» and under it a one-cell table «[alert] Design Process focus: …» with a picture. The bubble took the table in, so the box's words were on no page and the picture's description showed in the bubble; the published pages have the box under the bubble.",
+					"enabled": true,
+					"env": "BUBBLEBOXTBL_OFF",
+					"pattern": "^\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*(?:alert|important|call\\s?out|text\\s*box)\\b[^\\]]*\\]"
+				},
 				"types": [
 					"speechBubble"
 				],

@@ -716,7 +716,12 @@ class ActivitiesBuilder {
 			// more.»): the box's first paragraph, with the flag that asks the writer for a title, as for a widget-owned box. Data
 			// activity_wrapper.sentence_lead.standalone (the line tests of sentence_lead); env SENTLEADSTAND_OFF.
 			const _sl = tpl.activity_wrapper.sentence_lead, _sls = _sl?.standalone;
-			const sentenceTitle = !!(titleOn && title && _sls && _sls.enabled !== false && _sl.enabled !== false
+			// the same for an instruction after any activity tag (sentence_lead.standalone.numbered; env SENTLEADNUM_OFF)
+			const _sln = _sls?.numbered, sentenceNumbered = !!(titleOn && title && _sln && _sln.enabled !== false && _sl.enabled !== false
+				&& !(typeof process !== "undefined" && process.env && process.env[_sln.env ?? "SENTLEADNUM_OFF"])
+				&& new RegExp(_sln.tag_pattern ?? "", "i").test(String(it.parse?.folded ?? ""))
+				&& title.split(/\s+/).length >= _sln.min_words && new RegExp(_sln.end_pattern, "u").test(title) && !new RegExp(_sln.title_first_pattern, "u").test(title));
+			const sentenceTitle = sentenceNumbered || !!(titleOn && title && _sls && _sls.enabled !== false && _sl.enabled !== false
 				&& (!_sls.tag_pattern || new RegExp(_sls.tag_pattern, "i").test(String(it.parse?.folded ?? "")))
 				&& !(typeof process !== "undefined" && process.env && process.env[_sls.env ?? "SENTLEADSTAND_OFF"])
 				&& title.split(/\s+/).length >= (_sl.full_stop?.min_words ?? 5) && new RegExp(_sl.full_stop?.end_pattern ?? "(?<!\\.)\\.[\"”’')]*$", "u").test(title));
