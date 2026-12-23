@@ -110,6 +110,12 @@ class InteractiveScanner {
 		// Data: BoundaryBank._meta.opener_rule.id_heading_opener   Env: IDHEAD_OFF
 		// A merged-item tag line «[Merged Item] 6EOther countries» before the opener of box 6E is that box's title.
 		// Data: BoundaryBank._meta.opener_rule.merged_id_title   Env: MERGEDIDTITLE_OFF
+		// «[Correct] [Pop-out]» marks an answer and gives its feedback.  Data: opener_rule.answer_pop_out   Env: ANSPOPOUT_OFF
+		const _apo = DataService.Data.BoundaryBank?._meta?.opener_rule?.answer_pop_out;
+		if (_apo?.enabled && !(typeof process !== "undefined" && process.env && process.env[_apo.env])) for (const x of items) {
+			const own = x?.type === "tag" && x.parse?.primary?.tag === "modal" && new RegExp(_apo.tag_pattern, "i").test(String(x.text ?? "")) ? (x.parse.tags ?? []).find((t) => t?.tag === _apo.tag) : null;
+			if (own) x.parse.primary = own;
+		}
 		this.#mergedIdTitles(items, run, page, reoMode);
 		this.#idHeadingOpeners(items, normaliser, run, page, reoMode);
 		this.#numberedQuizOpeners(items, normaliser, run, page, reoMode);
@@ -123,6 +129,7 @@ class InteractiveScanner {
 		// AN ACCORDION ASKED FOR BY COUNT: «[create 3 accordions]» and the next three section titles become the accordion's
 		// opener and its numbered panels, re-tagged in place. Data: BoundaryBank._meta.opener_rule.count_led_accordion   Env: ACCCOUNTLED_OFF
 		this.#bodyThenHeadingTags(items, normaliser, run);
+		this.#requestBeforeHeading(items, normaliser, run);
 		this.#countLedAccordions(items, normaliser, run);
 		// «[Accordion – Tab 3]» is panel 3's tag.  Data: opener_rule.accordion_dash_number   Env: ACCDASHNUM_OFF
 		this.#accordionWordNumbers(items, normaliser, run);
@@ -179,8 +186,28 @@ class InteractiveScanner {
 			}
 			// THE LOOSE QUESTION RUN (data multiChoiceQuiz.loose_question_run; env LOOSEQUIZ_OFF): questions and their numbered, lettered,
 			// circled or bulleted choices, each question with its right answer marked, that no widget tag opened
-			if (it.consumedBy === undefined && (it.type === "black" || it.parse?.primary?.tag === "body")) {
+			if (it.consumedBy === undefined && (it.type === "black" || it.parse?.primary?.tag === "body" || InteractiveScanner.#questionHeading(it))) {
 				const run2 = InteractiveScanner.#looseQuestionRun(items, i);
+				// the questions stand straight under the quiz box that asks for them: they are its own (loose_question_run.question_headings; env QUIZHEADS_OFF)
+				const over = run2 && InteractiveScanner.#questionHeading(it) ? bundles.at(-1) : null;
+				if (over && over.endIndex === i && !over.tables?.length && (InteractiveScanner.#questionHeading(null).join_types ?? []).includes(over.type)
+					&& !/\bdrag\b/i.test(over.openerItems.concat(over.memberItems).map((m) => String(m?.text ?? "")).join(" ")) && !over.memberItems.some((m) => m?.parse?.primary?.tag === "correct")) {
+					for (let k = i; k < run2.end; k++) items[k].consumedBy = bundles.length - 1;
+					over.memberItems.push(...items.slice(i, run2.end)); over.endIndex = run2.end;
+					i = run2.end - 1;
+					continue;
+				}
+				// the quiz's own box above holds only its title and what to do: they go back to the page (answer_pop_out.join_gap; env ANSPOPOUT_OFF)
+				const above = run2?.questions?.some((x) => x.options.some((o) => o.fb)) ? bundles.at(-1) : null;
+				if (above?.type === "multiChoiceQuiz" && !above.tables?.length && !above.extraTypes?.length && !above.media?.length && above.endIndex <= i && i - above.endIndex <= (_apo?.join_gap ?? 4)
+					&& items.slice(above.endIndex, i).every((x) => x.consumedBy === undefined && !x.block?.rows)) {
+					const own = items.filter((x) => x.consumedBy === bundles.length - 1), first = own[0], h = (first?.parse?.tags ?? []).find((t) => /^h[2-5]$/.test(t?.tag ?? ""));
+					if (own.length <= 3 && own.slice(1).every((x) => x.type === "black" || x.parse?.primary?.tag === "body") && !own.some((x) => /\[\s*correct/i.test(String(x.text ?? ""))) && (h || !String(first?.blackAfter ?? "").trim())) {
+						for (const x of own) x.consumedBy = undefined;
+						if (h) first.parse.primary = h; else first.consumedBy = bundles.length - 1;
+						bundles.pop();
+					}
+				}
 				if (run2) {
 					for (const n of run2.asked) items[n].consumedBy = bundles.length;
 					const from = run2.from;
@@ -467,6 +494,9 @@ class InteractiveScanner {
 					} else if (this.#isPictureRow(bundle, items, _ualCfg)) {
 						run?.AddNote?.("info", "InteractiveScanner",
 							`[Activity ${bundle.activityId ?? ""}] holds a row of pictures — shown in the activity, not handed off.`);
+					// A TABLE OF TICKS IS ITS OWN QUIZ: the un-named box is given up and the table opens it (member_rule.marked_columns_table.ticks; env ANSWERGRID_OFF)
+					} else if ((() => { const t = items.slice(bundle.startIndex, bundle.endIndex).find((x) => x?.type === "table"); return t && this.#isTickGrid(t.block); })()) {
+						run?.AddNote?.("info", "InteractiveScanner", `[Activity ${bundle.activityId ?? ""}] holds a table of ticks — built as its quiz.`);
 					} else if (this.#isReadingTable(bundle, items, _ualCfg?.reading_table)) {
 						// a word list's first row is a row of words, not column labels (first_row_data)
 						const _rtBlock = items[bundle.endIndex - 1].block;
@@ -1423,6 +1453,8 @@ class InteractiveScanner {
 				const fr = InteractiveScanner.#faceRun(items, i + 1);
 				if (fr && fr.end > bundle.endIndex) { bundle._faceRun = fr; bundle.memberItems = items.slice(i + 1, fr.end); bundle.endIndex = fr.end; }
 			}
+			// a drop-down quiz whose choices are lines ends at the writer's «[End activity]» (loose_question_run.drop_down; env DDLINES_OFF)
+			this.#dropLinesEnd(bundle, items);
 			// mark ownership so the converter and later scans skip the range
 			for (let k = bundle.startIndex; k < bundle.endIndex; k++) {
 				items[k].consumedBy = bundles.length;
@@ -2565,7 +2597,8 @@ class InteractiveScanner {
 		const mf = cfg.more_forms, more = mf && mf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[mf.env || "BAREACTTITLE_OFF"])
 			? { titled: new RegExp(mf.titled, "iu"), first: new RegExp(mf.widget_first, "iu"), words: new RegExp(mf.widget_words, "i") } : null;
 		let n = 0;
-		for (const it of items) {
+		const opened = [];
+		for (const it of [...items]) {
 			if (it.type !== "tag" || it.consumedBy !== undefined) continue;
 			if (more) {
 				const line = strip(it.text), bare = !it.parse?.primary && !(it.parse?.tags ?? []).length;
@@ -2579,6 +2612,20 @@ class InteractiveScanner {
 						it.text = `[Activity ${id}]${got.tail}`;
 						it.parse = parsed;
 						if (title) it.blackAfter = title;
+						// «[Interactive activity] Drag and drop [Dev mix the pictures up …] [H2] Understanding body language / Activity 3A: …» (TWHA902):
+						// the widget's name and the heading typed over the number are the box's own
+						const back = items.slice(0, items.indexOf(it)).filter((x) => x.type !== "black" || String(x.text ?? "").trim()).slice(-2), hd = back[1], wt = back[0];
+						if (t && mf.heading_tags?.includes(hd?.parse?.primary?.tag) && String(hd.blackAfter ?? "").trim() && wt?.type === "tag" && wt.consumedBy === undefined && wt.parse?.primary?.directive === "INTERACTIVE" && !String(wt.blackAfter ?? "").trim()) {
+							const w0 = more.words.exec(strip(wt.text)), dev = /\[\s*(dev\b[^\]]*)\]/i.exec(strip(wt.text));
+							if (w0) {
+								it.text = `[Activity ${id}] [${w0[0]}]`;
+								it.parse = normaliser.Parse(it.text + " ");
+								it.blackAfter = hd.blackAfter;
+								items.splice(items.indexOf(hd), 1);
+								if (dev) { wt.text = dev[1]; wt.parse = normaliser.Parse(dev[1]); } else items.splice(items.indexOf(wt), 1);
+							}
+						}
+						opened.push(it);
 						n++;
 						continue;
 					}
@@ -2595,6 +2642,17 @@ class InteractiveScanner {
 			it.text = `[Activity ${id}]`;
 			it.parse = parsed;
 			n++;
+		}
+		// such a box ends where the lesson's next heading, or a table of the next activities, comes after its own table
+		for (const it of opened) {
+			let table = false;
+			for (let i = items.indexOf(it) + 1; i < items.length; i++) {
+				const x = items[i], p = x.parse?.primary;
+				if (p?.tag === "activity" || p?.directive === "PAGE_BOUNDARY" || (p?.directive === "CONTAINER_CLOSE" && /activity/.test(p.tag ?? ""))) break;
+				const isT = x.type === "table";
+				if (table && ((x.type === "tag" && mf.heading_tags?.includes(p?.tag) && String(x.blackAfter ?? "").trim()) || (isT && /activity\s+\d{1,2}[a-z]\s*:/i.test(JSON.stringify((x.block?.rows ?? [])[0] ?? ""))))) { this.#endActivityBefore(items, i, normaliser); break; }
+				if (isT) table = true;
+			}
 		}
 		if (n && run && typeof run.AddNote === "function") {
 			run.AddNote("info", "InteractiveScanner",
@@ -2813,6 +2871,39 @@ class InteractiveScanner {
 		return n;
 	}
 
+	/** A request typed above its activity's heading is read after it (opener_rule.request_before_heading; env REQHEAD_OFF). */
+	static #requestBeforeHeading(items, normaliser, run) {
+		const c = DataService.Data.BoundaryBank?._meta?.opener_rule?.request_before_heading;
+		if (!c || c.enabled === false || !normaliser || (typeof process !== "undefined" && process.env && process.env[c.env ?? "REQHEAD_OFF"])) return;
+		const cl = (x) => String(x?.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\s+/g, " ").trim(), tag = (x) => String(x?.type === "tag" ? x.parse?.primary?.tag ?? "" : "");
+		const act = new RegExp(c.activity_pattern, "i"), type = new RegExp(c.types, "i"), not = new RegExp(c.not_types, "i"), head = new RegExp(c.heads, "i"), stop = new RegExp(c.stops, "i"), ans = new RegExp(c.answer_pattern, "i");
+		const act1 = (i) => { let k = i - 1; while (k >= 0 && items[k].type === "black" && !cl(items[k])) k--; return tag(items[k]) === "activity"; };
+		for (let i = 0; i + 2 < items.length; i++) {
+			const it = items[i], h = items[i + 1];
+			if (it.type !== "tag" || it.consumedBy !== undefined || String(it.blackAfter ?? "").trim() || !head.test(tag(h)) || !String(h.blackAfter ?? "").trim()) continue;
+			const both = act.exec(cl(it)), ask = both ? normaliser.Parse(both[2] + " ") : it.parse;
+			if (ask?.primary?.directive !== "INTERACTIVE" || (!both && /^\W*(?:end\s+)?activity\b|\bactivity\s*(?:\d|box)/i.test(cl(it)))) continue;
+			const said = both ? both[2] : cl(it);
+			if (!type.test(said) || not.test(said)) continue;
+			let marks = 0, ok = false, at = 0;
+			for (let k = i + 2; k < Math.min(items.length, i + 2 + c.look) && !ok; k++) {
+				const x = items[k];
+				if (x.type === "table") { at = k; ok = k - i - 2 < c.table_within && (x.block?.rows ?? []).length > 1 && (x.block.rows[0] ?? []).length > 1 && !/\n|\s\/\s/.test((x.block.rows[0] ?? []).map((y) => String(typeof y === "string" ? y : y?.text ?? "").trim()).slice(0, 1).join("")); break; }   // an instruction typed in the first cell is the old reading's
+				if (tag(x) === "image" && !String(x.blackAfter ?? "").trim()) break;   // a picture to be drawn first: the box would take it
+				if (stop.test(tag(x)) || (x.type === "tag" && x.parse?.primary?.directive === "INTERACTIVE" && !ans.test(cl(x)))) break;
+				if (x.type === "tag" && ans.test(cl(x)) && ++marks > 1) ok = true;
+			}
+			if (!ok) continue;
+			let moved = it;
+			if (both) { moved = { ...it, text: " " + both[2] + " ", parse: ask, blackAfter: "" }; it.text = " " + both[1] + " "; it.parse = normaliser.Parse(both[1] + " "); items.splice(at || i + 2, 0, moved); }
+			// over a table it goes straight above it: the words between the heading and the table are the activity's own
+			else if (at && act1(i) && items.slice(i + 2, at).every((x) => x.type === "black" || (/^(?:body|text|paragraph|list)$/.test(tag(x)) && !/🔴/u.test(String(x.blackAfter ?? ""))))) continue;   // its own activity tag above it and only plain words before the table: the heading-then-table rule reads it (heading_table_owner)
+			else { items.splice(at || i + 2, 0, it); items.splice(i, 1); }
+			run?.AddNote?.("info", "InteractiveScanner", "«" + cl(moved) + "» stood above its heading: read after it (request_before_heading).");
+			i++;
+		}
+	}
+
 	/**
 	 * Inside panel N of a numbered set the writer closes with «[end accordion]» further on (only panels N+1, N+2 … between): the line is panel N's own (a sub-heading, the paragraph after
 	 * its table), never the start of a new section (member_rule.numbered_panel_ahead; env ACCPANELAHEAD_OFF).
@@ -2839,6 +2930,22 @@ class InteractiveScanner {
 			if (stop.has(String(p.tag).toLowerCase()) || p.directive === "PAGE_BOUNDARY") return false;
 		}
 		return false;
+	}
+
+	/** An interactive typed inside slide N belongs to it while slide N+1 lies ahead; in the last slide, where an earlier slide holds one of its kind (numbered_slides_absorb; env SLIDESERIES_OFF). Returns where the slide ends, 0 when it does not. */
+	static #slideHolds(items, j, bundle, extra, cfg) {
+		if (!cfg || cfg.enabled === false || !(cfg.types ?? []).includes(bundle.type) || (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "SLIDESERIES_OFF"])) return 0;
+		const re = new RegExp(cfg.number_pattern, "i"), no = (m) => (m?.type === "tag" ? Number(re.exec(String(m.text ?? ""))?.[1] ?? 0) : 0), held = [...(bundle.openerItems ?? []), ...(bundle.memberItems ?? [])];
+		const cur = held.map(no).filter(Boolean).pop() ?? 0;
+		if (!cur || held.some((m) => m.type === "tag" && m.parse?.primary?.tag === bundle.type && new RegExp(cfg.not_with, "i").test(String(m.text ?? "")))) return 0;
+		const stop = new Set(cfg.stop_tags ?? []);
+		for (let k = j + 1; k < items.length; k++) {
+			const p = items[k].type === "tag" ? items[k].parse?.primary : null, n = no(items[k]);
+			if (n) return n === cur + 1 ? k : 0;
+			if (p && (stop.has(String(p.tag).toLowerCase()) || p.directive === "PAGE_BOUNDARY")) break;
+		}
+		const at = held.findLastIndex((m) => no(m));
+		return cur > 1 && held.slice(0, at).some((m) => m.type === "nested" && m.nestedBundle?.type === extra) && !held.slice(at).some((m) => m.type === "nested") ? items.length : 0;
 	}
 
 	/**
@@ -2934,6 +3041,7 @@ class InteractiveScanner {
 		if (!cfg || cfg.enabled === false || !normaliser) return;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "EMBEDDEDTAG_OFF"]) return;
 		const tag = new RegExp(cfg.tag_pattern, "i"), deny = new RegExp(cfg.deny_pattern, "i"), end = new RegExp(cfg.end_pattern, "u");
+		const ends = [];
 		for (const it of items) {
 			if (it.type !== "tag" || it.consumedBy !== undefined || !tag.test(String(it.text ?? "").trim())) continue;
 			const line = String(it.blackAfter ?? "").trim().split(/\n/)[0].replace(/[*_]/g, "").trim();
@@ -2941,7 +3049,24 @@ class InteractiveScanner {
 			it.text = cfg.as;
 			it._endsWidget = true;
 			it.parse = normaliser.Parse(cfg.as);
+			ends.push(it);
 		}
+		// straight after the activity's own journal button the activity is over: its box closes before the sentence (ANZH301 6A)
+		if (cfg.close_after) for (const it of ends) {
+			const at = items.indexOf(it), last = items.slice(0, at).reverse().find((x) => x.type !== "black" ? !/^\W*$/.test(String(x.text ?? "")) || String(x.blackAfter ?? "").trim() : String(x.text ?? "").trim());
+			if (last?.type === "tag" && new RegExp(cfg.close_after, "i").test(`${last.text ?? ""} ${last.blackAfter ?? ""}`)) this.#endActivityBefore(items, at, normaliser);
+		}
+	}
+
+	/** An «[End activity]» the writer left out, put in front of the item at i. */
+	static #endActivityBefore(items, i, normaliser) {
+		let open = false;
+		for (const x of items.slice(0, i)) {
+			const p = x?.parse?.primary;
+			if (p?.tag === "activity") open = true;
+			else if (p?.directive === "PAGE_BOUNDARY" || (p?.directive === "CONTAINER_CLOSE" && /activity/.test(p.tag ?? ""))) open = false;
+		}
+		if (open) items.splice(i, 0, { ...items[i], type: "tag", text: "[End activity]", blackAfter: "", table: undefined, consumedBy: undefined, _endsWidget: undefined, parse: normaliser.Parse("[End activity]") });
 	}
 
 	/** «[Interactive] Please embed this video …» asks for something to be placed, not built (opener_rule.placed_media; env PLACEDMEDIA_OFF). */
@@ -2950,6 +3075,8 @@ class InteractiveScanner {
 		if (!cfg || cfg.enabled === false || !normaliser) return;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "PLACEDMEDIA_OFF"]) return;
 		const ask = new RegExp(cfg.pattern, "i"), bare = new RegExp(cfg.bare_pattern, "i"), source = new RegExp(cfg.bare_words_pattern, "i"), deny = new RegExp(cfg.deny_pattern, "i");
+		let placed = false;
+		const clip = cfg.clip_pattern ? new RegExp(cfg.clip_pattern, "i") : null, label = cfg.label_pattern ? new RegExp(cfg.label_pattern, "i") : null;
 		for (const it of items) {
 			if (it.type !== "tag" || it.consumedBy !== undefined || it.parse?.primary?.tag !== "interactive") continue;
 			const t = String(it.text ?? "").trim(), after = String(it.blackAfter ?? "").replace(/[*_]/g, "").trim();
@@ -2958,6 +3085,20 @@ class InteractiveScanner {
 			run?.AddNote?.("info", "InteractiveScanner", `«${t.slice(0, 80)}» asks for something to be placed on the page, not for a task (placed_media).`);
 			it.text = text;
 			it.parse = p;
+			placed = true;
+			if (clip?.test(after) && bare.test(t)) { it.text = after; it.blackAfter = ""; it.parse = normaliser.Parse(after); }   // «Just 00.00–01.42: Introduction …»: which part of the recording to use
+		}
+		if (!placed) return;
+		for (const it of items) {
+			if (it.consumedBy !== undefined) continue;
+			// «Source 2:» typed in red before its words is what the task calls them by
+			if (label && it.type === "tag" && !it.parse?.primary && label.test(String(it.text ?? ""))) {
+				it.blackAfter = `**${String(it.text).trim()}** ${String(it.blackAfter ?? "").trim()}`.trim();
+				it.text = cfg.bare_as;
+				it.parse = normaliser.Parse(cfg.bare_as);
+			} else if (cfg.address_scraps) {
+				for (const [from, to] of cfg.address_scraps) for (const k of ["text", "blackAfter"]) if ((k === "text") === (it.type === "black") && it[k]) it[k] = String(it[k]).replace(new RegExp(from, "i"), to);
+			}
 		}
 	}
 
@@ -2970,18 +3111,32 @@ class InteractiveScanner {
 		const free = (x) => x?.type === "tag" && x.consumedBy === undefined, words = (x) => String(x.text ?? "").trim();
 		const isPart = (x) => { if (!free(x) || !open.test(words(x)) || note.test(words(x))) return false; const cut = words(x).lastIndexOf("]") + 1; return cut > 0 && ids.test(words(x).slice(cut) + String(x.blackAfter ?? "")); };
 		if (!items.some(isPart)) return;
-		const drop = new Set();
-		let inPart = false;
+		const drop = new Set(), blank = (x) => x?.type === "black" && !String(x.text ?? "").trim(), said = (s) => String(s ?? "").replace(/\(?\s*https?:\/\/\S+/g, " ").replace(/[*_()]/g, " ").replace(/\s+/g, " ").trim();
+		const retag = (x, text, after) => { x.text = text; x.blackAfter = after; x.parse = normaliser.Parse(text); };
+		let inPart = false, partId = null;
 		for (let i = 0; i < items.length; i++) {
 			const x = items[i];
 			if (!free(x)) continue;
 			if (isPart(x)) {
+				// a part typed with no end tag of its own ends where the next one starts
+				if (inPart && cfg.end_tag) retag(x, cfg.end_tag, ""); else drop.add(x);
 				inPart = true;
-				drop.add(x);
+				partId = String(`${String(x.text).slice(String(x.text).lastIndexOf("]") + 1)} ${x.blackAfter ?? ""}`).match(/\d{1,2}[A-Z]\b/)?.[0] ?? null;
 				const nx = items[i + 1];
-				if (free(nx) && pic.test(words(nx))) drop.add(nx);   // the picture the learner was to click
-			} else if (note.test(words(x)) || (inPart && end.test(words(x)))) drop.add(x);
+				if (free(nx) && pic.test(words(nx))) {   // the picture the learner was to click: its words name the part, when no heading of the writer's does
+					let k = i + 2;
+					while (k < items.length && blank(items[k])) k++;
+					const name = said(nx.blackAfter), head = items[k];
+					if (name && cfg.name_tag && !(cfg.heading_tags ?? []).includes(head?.parse?.primary?.tag)) { nx._partPicture = String(nx.blackAfter ?? "").trim(); retag(nx, cfg.name_tag, name[0].toUpperCase() + name.slice(1)); }
+					else drop.add(nx);
+				}
+			} else if (note.test(words(x))) drop.add(x);
+			else if (inPart && end.test(words(x))) { if (cfg.end_tag) retag(x, cfg.end_tag, ""); else drop.add(x); inPart = false; }
 			else if (open.test(words(x))) inPart = false;
+			else if (inPart && partId && cfg.borrowed_pattern) {   // «[Activity 4A signs and symbols from <address>]» in part 8A: an activity taken from another module, numbered there
+				const b = String(x.text ?? "").match(rx(cfg.borrowed_pattern));
+				if (b && parseInt(b[2], 10) !== parseInt(partId, 10)) retag(x, String(x.text).replace(b[2], () => partId), x.blackAfter);
+			}
 		}
 		for (let i = items.length - 1; i >= 0; i--) if (drop.has(items[i])) {
 			run?.AddNote?.("info", "InteractiveScanner", `«${words(items[i])}» names a part of the lesson, not a click drop (click_drop_section)${pic.test(words(items[i])) ? `; its picture: ${String(items[i].blackAfter ?? "").trim()}` : ""}.`);
@@ -4197,9 +4352,12 @@ class InteractiveScanner {
 			// ends at it, so it shows on the page (member_rule.upload_button_tail; env UPBTNTAIL_OFF)
 			{
 				const ub = DataService.Data.BoundaryBank._meta.member_rule.upload_button_tail;
-				if (ub && ub.enabled !== false && p?.tag === "button" && (ub.clean_hows ?? []).includes(p?.how) && !(ub.except_types ?? []).includes(bundle.type)
+				const jt = ub?.journal, jOn = jt && jt.enabled !== false && jt.types.includes(bundle.type) && p?.tag === "button" && !(typeof process !== "undefined" && process.env && process.env[jt.env ?? "WIDGETJOURNAL_OFF"])
+					&& new RegExp(jt.label_pattern, "i").test((String(next.text ?? "").replace(/^\s*\[[^\]]*\]/, "") + " " + String(next.blackAfter ?? "")).replace(/[*_]+/g, "").trim())
+					&& !items.slice(j + 1, j + 5).some((x) => x?.type === "tag" && x.parse?.primary?.tag === "button" && /drop\s*box/i.test(String(x.text ?? "") + String(x.blackAfter ?? "")));   // the work goes on to its upload button
+				if (ub && ub.enabled !== false && p?.tag === "button" && (jOn || (ub.clean_hows ?? []).includes(p?.how)) && !(ub.except_types ?? []).includes(bundle.type)
 					&& !(typeof process !== "undefined" && process.env && process.env[ub.env ?? "UPBTNTAIL_OFF"])
-					&& new RegExp(ub.label_pattern, "i").test(String(next.blackAfter ?? "").replace(/[*_]+/g, "").trim())
+					&& (jOn || new RegExp(ub.label_pattern, "i").test(String(next.blackAfter ?? "").replace(/[*_]+/g, "").trim()))
 					&& bundle.memberItems.some((m) => m && (m.type === "table" || String(m.type === "black" ? m.text : m.blackAfter ?? "").trim()))
 					&& (bundle.canonTag === "activity" || !this.#panelDelimiterAhead(items, j + 1, bundle, DataService.Data.BoundaryBank._meta.member_rule.button_tail_terminates ?? {}))) {
 					// no table of the widget's still to come before the activity ends
@@ -5223,6 +5381,12 @@ class InteractiveScanner {
 				// captured) — the tail window is still bounded by every existing terminator (lone
 				// section heading / callout / [Activity] / [H1] / page boundary). Data
 				// member_rule.numbered_series_absorb; env ACCNEST_OFF.
+				// a slide holds everything up to the next slide (member_rule.numbered_slides_absorb; env SLIDESERIES_OFF)
+				const slideEnd = extra !== null && extra !== bundle.type ? this.#slideHolds(items, j, bundle, extra, meta.numbered_slides_absorb) : 0;
+				if (slideEnd) {
+					j = this.#absorbNestedSubBundle(bundle, items.slice(0, slideEnd), j, next, extra, p, absolute, run, normaliser) - 1;
+					continue;
+				}
 				const seriesCfg = meta.numbered_series_absorb;
 				if (extra !== null && extra !== bundle.type && seriesCfg && seriesCfg.enabled !== false
 					&& (seriesCfg.hosts ?? []).includes(bundle.type)
@@ -5851,7 +6015,31 @@ class InteractiveScanner {
 	 * @returns {number} the (possibly reduced) end index
 	 */
 	static #trimTrailingMedia(bundle, endIndex, items = null) {
-		return this.#trimTrailingMediaRun(bundle, endIndex, items);
+		return this.#trimTrailingMediaRun(bundle, this.#trimNextBubblePicture(bundle, endIndex, items), items);
+	}
+
+	/**
+	 * THE NEXT BUBBLE'S PICTURE: «[Image] <words> <link> [speech bubble] <text>» typed on one line straight after a widget. The widget's
+	 * capture ends at the bubble and had taken the picture before it; the picture is the bubble's, so it is given back with its notes.
+	 * Data member_rule.next_bubble_picture; env BUBBLEPICBACK_OFF.
+	 * @returns {number} the (possibly reduced) end index
+	 */
+	static #trimNextBubblePicture(bundle, endIndex, items) {
+		const cfg = DataService.Data.BoundaryBank?._meta?.member_rule?.next_bubble_picture, next = items?.[endIndex], M = bundle.memberItems ?? [];
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "BUBBLEPICBACK_OFF"])) return endIndex;
+		if (!next?.block || next.type !== "tag" || !cfg.bubble_tags.includes(next.parse?.primary?.tag) || cfg.bubble_tags.includes(items[bundle.startIndex]?.parse?.primary?.tag)) return endIndex;
+		let k = M.length, pictures = 0;
+		while (k > 0 && M[k - 1]?.block === next.block && M[k - 1] === items[endIndex - (M.length - k) - 1]) {
+			const m = M[k - 1], tag = m.type === "tag" ? m.parse?.primary?.tag : null;
+			if (tag === cfg.image_tag) pictures++;
+			else if (m.type !== "tag" || tag) return endIndex;
+			k--;
+		}
+		if (pictures !== 1 || k < 1) return endIndex;
+		const held = bundle._postTableResume;   // the bubble stands after the activity: giving its picture back never holds the box open
+		this.ReleasePageSection(bundle, M.slice(k), null);
+		bundle._postTableResume = held;
+		return endIndex - (M.length - k);
 	}
 
 	/**
@@ -5907,6 +6095,12 @@ class InteractiveScanner {
 		}
 		const byHead = cut > 0 && !!hho && cutHead && (cutFace || types.every((t) => cfg.heading_types.includes(t) || hho.types.includes(t)));
 		if (cut < 0 || !(cutList || byHead || (cutHead && types.every((t) => cfg.heading_types.includes(t))))) { this.#markPageBody(bundle, cfg, types, items.slice(endIndex, endIndex + 6).find((x) => !blank(x))); return endIndex; }
+		// the section's own heading goes with its words (HES1002 «[H3] Tips for good communication», ANZH304 «[H3] Proclamation of Sovereignty»)
+		{
+			let b = cut - 1;
+			while (b > 0 && blank(M[b])) b--;
+			if (b > 0 && body.has(M[cut].parse?.primary?.tag) && M[b]?.type === "tag" && (M[b].parse?.tags ?? []).length === 1 && head.has(M[b].parse?.primary?.tag) && bare(M[b].blackAfter) && !panel.test(String(M[b].blackAfter))) cut = b;
+		}
 		const kept = M.slice(0, cut), text = (m) => (m.type === "table" ? "x".repeat(200) : m.type === "black" ? m.text : m.blackAfter);
 		if (kept.reduce((n, m) => n + bare(text(m)).replace(/[^\p{L}\p{N}]/gu, "").length, 0) < cfg.min_kept_chars) return endIndex;
 		if (types.some((t) => (cfg.panel_types ?? []).includes(t)) || (byHead && (cutFace || !cutList && !types.every((t) => cfg.heading_types.includes(t))))) { bundle._pageSection = M.slice(cut); return endIndex; }
@@ -5963,9 +6157,28 @@ class InteractiveScanner {
 			while (b > 0 && M[b]?.type === "black" && !bare(M[b].text)) b--;
 			const p = M[b];
 			if (!p || p.type === "tag" && ["INTERACTIVE", "SUBTAG", "CONTAINER_OPEN"].includes(p.parse?.primary?.directive)) return;
+			// a widget that hides its words («[Hint button] Need help?», a pop-up, a picture to click): straight after its label, its picture or its
+			// heading, the paragraph is what it shows when clicked (body_only.reveal_types)
+			if (types.some((t) => (bo.reveal_types ?? []).includes(t)) && p.type !== "table") {
+				// past the red notes between the label and its words («[Audio recording of the scenario please]», HES1006)
+				let q = b;
+				const note = (x) => x?.type === "tag" && !bare(x.blackAfter);
+				while (q > 0 && (note(M[q]) || (M[q]?.type === "black" && !bare(M[q].text)))) q--;
+				if (q < b && M[q]?.type === "tag" && (M[q].parse?.tags ?? []).some((x) => ["INTERACTIVE", "SUBTAG"].includes(x.directive)) && bare(M[q].blackAfter)) return;
+				// a pop-up with no words of its own before them shows these
+				if (types.includes("modal") && !M.slice(0, k).some((x) => x.type === "table" || bare(x.type === "black" ? x.text : x.blackAfter))) return;
+				const pt = p.type === "tag" ? p.parse?.primary?.tag : "", w = bare(p.type === "black" ? p.text : p.blackAfter), n = w.split(/\s+/).filter(Boolean).length;
+				let a = b - 1;
+				while (a > 0 && M[a]?.type === "black" && !bare(M[a].text)) a--;
+				// a heading after the widget's own end tag, an address, a video or a red note is no label of it
+				const ended = cfg.heading_tags.includes(pt) && (M[a]?.parse?.primary?.directive === "CONTAINER_CLOSE" || /\b(?:end|close)\b/i.test(String(M[a]?.type === "tag" ? M[a].text : "")));
+				if (pt === "image" || (n > 0 && n < bo.reveal_min_words && !ended && !/https?:/.test(w) && !["video", "audio"].includes(pt))) return;
+			}
 			// the box keeps content of its own before the stretch: with none, the paragraph is the activity's opening text
 			if (!M.slice(0, k).some((x) => (x.type === "black" ? bare(x.text) : x.type === "table" || x.parse?.primary?.directive !== "INTERACTIVE"))) return;
-			bundle._pageBody = M.slice(k);
+			// its own heading goes with it («[H3] Proclamation of Sovereignty [Body] By May 1840, Hobson …», ANZH304, HES1002)
+			const headed = p.type === "tag" && (p.parse?.tags ?? []).length === 1 && cfg.heading_tags.includes(p.parse?.primary?.tag) && bare(p.blackAfter) && !types.some((t) => (bo.reveal_types ?? []).includes(t));
+			bundle._pageBody = M.slice(headed ? b : k);
 			// more of the lesson's text straight after it: the stretch stands with that text, outside the activity's box
 			bundle._pageBodyFlowsOn = !!next && next.consumedBy === undefined && ((next.type === "black" && bare(next.text).split(/\s+/).length >= cfg.min_words)
 				|| (next.type === "tag" && (cfg.body_tags.includes(next.parse?.primary?.tag) || (next.block && next.block === M[M.length - 1].block))));
@@ -7125,6 +7338,13 @@ class InteractiveScanner {
 			.join(" ") + " " + cellWords;
 		// a table of the developer's own material (a merge brief) stays in the box, never shown to the learner (developer_pattern)
 		if (cfg.developer_pattern && new RegExp(cfg.developer_pattern, "i").test(words)) return false;
+		// everyday words of a task («choose three of the sentences», «highlight the topic sentence») are no widget request (untyped_table.plain_task; env PLAINTASK_OFF)
+		const pt = cfg.plain_task;
+		if (pt?.enabled && !(typeof process !== "undefined" && process.env && process.env[pt.env]) && !new RegExp(pt.deny_pattern, "i").test(words)
+			&& tables.every((t) => (t.block?.rows ?? []).filter((r) => (r ?? []).some((c) => String(c ?? "").trim())).length >= pt.min_rows)) {
+			const own = words.replace(new RegExp(cfg.any_family.ignore_pattern, "gi"), " ").replace(new RegExp(pt.words, "gi"), " ");
+			if (![cfg.any_family.deny_pattern, cfg.widget_pattern, cfg.request_pattern].some((p) => new RegExp(p, "i").test(own))) return true;
+		}
 		if (any) {
 			const filled = (tables[0].block?.rows ?? []).filter((r) => (r ?? []).some((c) => String(c ?? "").trim()));
 			const own = words.replace(new RegExp(any.ignore_pattern, "gi"), " ");
@@ -7357,11 +7577,44 @@ class InteractiveScanner {
 	 * numbered as the choices are, a number that does not follow on, or one whose own choices start again at 1, is the next question.
 	 * Returns { end, questions: [{ stem: [line], options: [{ text, correct }] }], auto, some } or null.
 	 */
+	static #questionHeading(x) {
+		const h = DataService.Data.EmitTemplates?.interactive_builders?.multiChoiceQuiz?.loose_question_run?.question_headings;
+		if (!h || h.enabled === false || (typeof process !== "undefined" && process.env && process.env[h.env ?? "QUIZHEADS_OFF"])) return x === null ? {} : false;
+		if (x === null) return h;
+		return x?.type === "tag" && (h.tags ?? []).includes(String(x.parse?.primary?.tag ?? "").toLowerCase()) && new RegExp(h.pattern, "i").test(String(x.blackAfter ?? "").trim());
+	}
+
+	/** A drop-down quiz whose choices are lines ends at the writer's «[End activity]»: what follows is the page's (loose_question_run.drop_down; env DDLINES_OFF). */
+	static #dropLinesEnd(bundle, items) {
+		const c = DataService.Data.EmitTemplates?.interactive_builders?.multiChoiceQuiz?.loose_question_run?.drop_down, ms = bundle.memberItems ?? [];
+		if (bundle.type !== "dropDown" || !c || c.enabled === false || (bundle.tables ?? []).length || (typeof process !== "undefined" && process.env && process.env[c.env ?? "DDLINES_OFF"])) return;
+		const z = ms.findIndex((m) => m?.type === "tag" && /^\W*end\s+(?:of\s+)?activity\b/i.test(String(m.text ?? "").replace(/^\s*/, "")));
+		if (z < 1 || z === ms.length - 1 || !ms.slice(0, z).some((m) => m?.parse?.primary?.tag === "correct")) return;
+		const at = items.indexOf(ms[z]);
+		if (at > bundle.startIndex && at < bundle.endIndex) { bundle.memberItems = ms.slice(0, z); bundle.endIndex = at; }
+	}
+
+	static IsQuestionHeading(m) { return this.#questionHeading(m); }
+
+	/** The questions with marked choices among a box's own lines, from line k on (loose_question_run.drop_down). */
+	static QuestionRun(members, k) {
+		const own = members.map((m) => (m ? { type: m.type, text: m.text, blackAfter: m.blackAfter, parse: m.parse, block: m.block } : { type: "none" }));
+		// a word with a hover note inside the question stays in its line, the note beside it
+		for (let n = 1; n < own.length; n++) {
+			const h = own[n].type === "tag" ? /^\s*\[\s*hover[^\]]*\]\s*\[?([^\[\]]{4,240})\]?\s*$/i.exec(String(own[n].text ?? "")) : null, p = own[n - 1];
+			if (!h || p.type !== "black" || /\n/.test(String(own[n].blackAfter ?? "").trim())) continue;
+			p.text = String(p.text ?? "").trimEnd() + "\uE0B4" + h[1].trim() + "\uE0B5 " + String(own[n].blackAfter ?? "").trim(); own[n] = { type: "black", text: "" };
+		}
+		return own[k].type === "black" || own[k].parse?.primary?.tag === "body" || this.#questionHeading(own[k]) ? this.#looseQuestionRun(own, k) : null;
+	}
+
 	static #looseQuestionRun(items, i) {
 		const c = DataService.Data.EmitTemplates?.interactive_builders?.multiChoiceQuiz?.loose_question_run;
 		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
 		const clean = (s) => String(s ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, "").replace(/\s+/g, " ").trim();
 		const tagOf = (x) => String(x?.parse?.primary?.tag ?? "");
+		const apo = DataService.Data.BoundaryBank?._meta?.opener_rule?.answer_pop_out;
+		const fbRe = apo?.enabled && !(typeof process !== "undefined" && process.env && process.env[apo.env]) ? new RegExp(apo.tag_pattern, "i") : null;
 		const styles = c.styles.map((s) => ({ kind: s.kind, re: new RegExp(s.pattern, "u") }));
 		const styleOf = (t) => {
 			for (const s of styles) { const m = s.re.exec(t); if (m) return { kind: s.kind, val: s.kind === "number" ? Number(m[1]) : s.kind === "letter" ? m[1].toUpperCase().charCodeAt(0) - 64 : 0, rest: t.slice(m[0].length).trim() }; }
@@ -7370,7 +7623,9 @@ class InteractiveScanner {
 		// the lines from item i on, each with its mark; the run stops at the first item that is not a line or a mark
 		const L = [];
 		const add = (raw, q) => String(raw ?? "").split(/\n/).forEach((r) => { const t = clean(r); if (t) L.push({ t, q, marks: 0 }); });
+		const qh = this.#questionHeading(null), headed = this.#questionHeading(items[i]);
 		if (items[i].type === "black") add(items[i].text, i);
+		else if (headed) add(items[i].blackAfter, i);
 		else {
 			const own = String(items[i].blackAfter ?? "").split(/\n/).map(clean).filter(Boolean);
 			if (own.length !== 1 || !/\?\s*(?:\([^()]*\)\s*)?(?:\*\*)?$/.test(own[0])) return null;
@@ -7382,6 +7637,15 @@ class InteractiveScanner {
 			const x = items[q];
 			if (x.consumedBy !== undefined) break;
 			if (x.type === "black") { add(x.text, q); continue; }
+			if (this.#questionHeading(x)) { add(x.blackAfter, q); continue; }
+			if (headed && x.type === "tag" && new RegExp(qh.italics, "i").test(clean(x.text))) { const t = clean(x.blackAfter); if (t) add(/end/i.test(clean(x.text)) ? t : "*" + t + "*", q); continue; }
+			// the right choice's own feedback follows its mark (opener_rule.answer_pop_out; env ANSPOPOUT_OFF)
+			if (fbRe && x.type === "tag" && fbRe.test(clean(x.text)) && L[L.length - 1] && styleOf(L[L.length - 1].t)?.rest && !L[L.length - 1].marks) {
+				const last = L[L.length - 1], [fb, ...rest] = String(x.blackAfter ?? "").split(/\n/);
+				last.marks++; last.q = q; last.fb = clean(fb);
+				add(rest.join("\n"), q);
+				continue;
+			}
 			if (x.type !== "tag" || tagOf(x) !== "correct" || !new RegExp(c.mark_pattern, "i").test(clean(x.text))) break;
 			const after = String(x.blackAfter ?? "").split(/\n/), last = L[L.length - 1], st = last && styleOf(last.t);
 			if (clean(after[0])) {
@@ -7396,24 +7660,25 @@ class InteractiveScanner {
 		for (const l of L) l.s = styleOf(l.t);
 		const opens = (k) => !!L[k]?.s && (L[k].s.val === 1 || L[k].s.val === 0) && !!L[k + 1]?.s && L[k + 1].s.kind === L[k].s.kind && (L[k].s.val === 0 || L[k + 1].s.val === 2);
 		// line k is a question: nothing but question lines stand between it and the choices that start again
-		const isStem = (k) => { for (let j = k + 1; j < L.length && j <= k + (c.max_stem_lines ?? 4); j++) { if (opens(j)) return true; if (L[j].s || L[j].marks) return false; } return false; };
+		const most = (headed && qh.max_stem_lines) || (c.max_stem_lines ?? 4), wordy = (headed && qh.max_stem_words) || (c.max_stem_words ?? 80);
+		const isStem = (k) => { for (let j = k + 1; j < L.length && j <= k + most; j++) { if (opens(j)) return true; if (L[j].s || L[j].marks) return false; } return false; };
 		const words = (t) => t.split(" ").length;
 		const questions = []; let end = -1, p = 0, numbered = null;
 		while (p < L.length) {
 			const stem = []; let k = p;
-			while (k < L.length && stem.length < (c.max_stem_lines ?? 4) && !(stem.length && opens(k))) {
+			while (k < L.length && stem.length < most && !(stem.length && opens(k))) {
 				if (L[k].marks || (L[k].s && (stem.length || L[k].s.kind !== "number"))) { k = -1; break; }
 				stem.push(L[k++].t);
 			}
-			if (k < 0 || k >= L.length || !opens(k) || words(stem.join(" ")) > (c.max_stem_words ?? 80)) break;
+			if (k < 0 || k >= L.length || !opens(k) || words(stem.join(" ")) > wordy) break;
 			const st0 = L[p].s?.kind === "number"; if (numbered === null) numbered = st0;
 			const kind = L[k].s.kind, options = []; let want = L[k].s.val;
 			if (kind === "bullet" && !/\?\s*(?:\([^()]*\)\s*)?(?:\*\*)?$/.test(stem[stem.length - 1])) break;
 			// Word's own numbering may take the first choices and leave the rest typed: «1.», «2.», «c.», «d.»
 			const same = (z) => z && (z.kind === kind || (want > 2 && /^(?:number|letter)$/.test(z.kind) && /^(?:number|letter)$/.test(kind)));
 			while (k < L.length && same(L[k].s) && L[k].s.val === want) {
-				if (options.length >= (c.min_options ?? 2) && numbered && kind === "number" && !L[k].marks && isStem(k)) break;
-				options.push({ text: L[k].s.rest, correct: L[k].marks > 0 }); k++; if (want) want++;
+				if (options.length >= (c.min_options ?? 2) && numbered && (kind === "number" || (fbRe && L[k].s.kind === "number")) && !L[k].marks && isStem(k)) break;
+				options.push({ text: L[k].s.rest, correct: L[k].marks > 0, ...(L[k].fb ? { fb: L[k].fb } : {}) }); k++; if (want) want++;
 			}
 			const marks = options.filter((o) => o.correct).length;
 			if (options.length < (c.min_options ?? 2) || options.length > (c.max_options ?? 8) || !marks || marks === options.length
@@ -7579,6 +7844,14 @@ class InteractiveScanner {
 		return (end > i && (complete > 0 || done())) ? end : -1;
 	}
 
+	static #isTickGrid(block) {
+		const tk = DataService.Data.BoundaryBank?._meta?.member_rule?.marked_columns_table?.ticks;
+		if (!tk?.enabled || (typeof process !== "undefined" && process.env && process.env[tk.env]) || (block?.rows?.length ?? 0) <= tk.min_rows) return null;
+		const at = block.rows.slice(1).map((r) => r.map((c, j) => (new RegExp(tk.tick, "u").test(String(c ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ").trim()) ? j : -1)).filter((j) => j >= 0));
+		return at.every((r) => r.length === 1) && new Set(at.map((r) => r[0])).size === 2 ? { canonTag: tk.canon, type: tk.type } : null;
+	};
+
+	/** The interactive a table opens by itself, or null. */
 	static #interactiveInTable(block, normaliser, noRelease = false) {
 		const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
 		const spans = [];
@@ -7607,6 +7880,15 @@ class InteractiveScanner {
 		// for a table with consumedBy===undefined, so a face table already captured by a
 		// [flipCard]/[Embedded] bundle is never touched twice. Data member_rule.face_table_capture;
 		// env FACETABLE_OFF.
+		// a table whose top cells are all labelled as tabs, card faces or click-drop titles IS that interactive (member_rule.marked_columns_table; env TBLMARKS_OFF)
+		const mct = DataService.Data.BoundaryBank?._meta?.member_rule?.marked_columns_table;
+		if (mct?.enabled && !(typeof process !== "undefined" && process.env && process.env[mct.env])) {
+			const tick = this.#isTickGrid(block);
+			if (tick) return tick;
+			const top = (block.rows?.[0] ?? []).map((c) => String(c ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ").trim()).filter(Boolean);
+			const rule = (mct.rules ?? []).find((r) => top.length >= r.min_columns && top.every((c) => new RegExp(r.lead, "i").test(c) && (!r.needs || new RegExp(r.needs, "i").test(c))));
+			if (rule) return { canonTag: rule.canon, type: rule.type };
+		}
 		const ftc = DataService.Data.BoundaryBank?._meta?.member_rule?.face_table_capture;
 		if (ftc && ftc.enabled !== false
 			&& !(typeof process !== "undefined" && process.env && process.env.FACETABLE_OFF)) {

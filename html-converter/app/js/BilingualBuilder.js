@@ -244,7 +244,7 @@ class BilingualBuilder {
 	 */
 	static bilingualRows(block, run, fromRow, norm) {
 		const out = this.#pairRows(block, run, fromRow, norm);
-		const note = out.length ? this.#thirdColumnNote(block, run, fromRow) : "";
+		const note = out.length && !block?._answerKeyBuilt ? this.#thirdColumnNote(block, run, fromRow) : "";
 		return note ? [...out, note] : out;
 	}
 
@@ -262,9 +262,130 @@ class BilingualBuilder {
 		return NotesAndComments.redFlag(Utils.FillTemplate(c.note, { cells: cells.join(c.joiner ?? " ¦ ") }), run, "cs");
 	}
 
+	/**
+	 * The picture quiz typed as its answer key: «Image ║ Correct answer ║ Incorrect answer», a picture and one mark a row
+	 * (elements.dual_language.answer_key_quiz; env REOANSWERKEY_OFF). Null when any row is anything else.
+	 */
+	static #answerKeyQuiz(block, run, norm) {
+		const c = DataService.Data.EmitTemplates?.elements?.dual_language?.answer_key_quiz;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "REOANSWERKEY_OFF"])) return null;
+		const rows = (block?.rows ?? []).filter(Array.isArray), plain = (x) => String(x ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ").replace(/\*/g, "").replace(/\s+/g, " ").trim();
+		if (rows.length < (c.min_rows ?? 3) + 1 || rows.some((r) => r.length !== 3)) return null;
+		const head = rows[0].map(plain);
+		if (![c.image_head, c.right_head, c.wrong_head].every((p, i) => new RegExp(p, "i").test(head[i]))) return null;
+		const options = [];
+		for (const r of rows.slice(1)) {
+			const [pic, right, wrong] = r.map(plain);
+			if (!pic && !right && !wrong) continue;
+			if (!pic || !!right === !!wrong || (right || wrong).split(" ").length > 1) return null;
+			const words = pic.replace(/\[[^\]]*\]/g, " ").replace(/_/g, "").replace(/\s+/g, " ").trim();
+			const picture = words ? TablesAndGrids.cellImage(words, run, block.links ?? null).filter(Boolean) : [];
+			if (picture.filter((m) => /^\s*<img\b/.test(m)).length !== 1) return null;
+			options.push(Utils.FillTemplate(c.option, { value: right ? c.right : "", picture: picture.join("") }));
+		}
+		return options.length >= (c.min_rows ?? 3) && options.some((o) => o.includes(c.right)) ? [c.open, ...options, c.close].join("\n") : null;
+	}
+
+	/**
+	 * The quiz typed one question a row: a sentence, sound or picture, then its choices, one ticked (elements.dual_language.row_quiz;
+	 * env ROWQUIZ_OFF). `ask` is the writer's request over the table. Null when any row is anything else.
+	 */
+	static #rowQuiz(block, run, norm, ask = "") {
+		const c = DataService.Data.EmitTemplates?.elements?.dual_language?.row_quiz;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		const d = c.drag?.enabled && !(typeof process !== "undefined" && process.env && process.env[c.drag.env]) && !new RegExp(c.drag.never, "i").test(ask) ? c.drag : null;
+		const heads = (block?.rows?.[0] ?? []).map((x) => String(x ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]|\*/gu, " ").replace(/\s+/g, " ").trim());
+		const inOrder = !!d && heads.filter((h) => new RegExp(d.piece_head, "i").test(h)).length >= 2;
+		const toDrag = inOrder || (!!d && new RegExp(d.ask, "i").test(ask));
+		if (!toDrag && new RegExp(c.decline_ask, "i").test(ask)) return null;
+		const plain = (x) => String(x ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ").replace(/\*/g, "").replace(/\s+/g, " ").trim();
+		const rows = (block?.rows ?? []).filter((r) => Array.isArray(r) && r.some((x) => plain(x)));
+		if (rows.length < c.min_rows + 1) return null;
+		const width = Math.max(...rows.map((r) => r.length));
+		const roles = [];
+		for (let k = 0; k < width; k++) {
+			const h = plain(rows[0][k]).replace(/^\[\s*|\s*\]$/g, "").trim();
+			if (inOrder && new RegExp(d.piece_head, "i").test(h)) { roles.push("piece"); continue; }
+			const role = ["picture", "audio", "text", "choice"].find((r) => new RegExp(c[r + "_head"], "i").test(h));
+			// a first column with no heading that holds the pictures is the picture column
+			if (k === 0 && !h && rows.slice(1).every((r) => /\[\s*image/i.test(String(r[0])))) { roles.push("picture"); continue; }
+			if (k > 0 && new RegExp(c.answer_head, "i").test(h)) { roles.push("answer"); continue; }
+			if (!role || (k === 0 && role === "choice") || (!h && !["choice", "audio", "answer"].includes(roles[k - 1]))) return null;
+			roles.push(role);
+		}
+		const tick = new RegExp(c.tick, "u"), out = [], names = [];
+		const bare = (x) => plain(x).replace(tick, "").trim();
+		// «āe ║ kāo», one of them filled in each row, or one «Answer» column of a few words: the choices are the words the column holds
+		const picks = roles.map((x, k) => (x === "choice" || x === "answer" ? k : -1)).filter((k) => k >= 0);
+		if (!picks.length !== inOrder) return null;
+		const lone = !toDrag && rows.slice(1).every((r) => picks.filter((k) => plain(r[k])).length === 1 && !/\s\/\s/.test(picks.map((k) => plain(r[k])).join("")));
+		const said = lone ? [...new Set(picks.flatMap((k) => rows.slice(1).map((r) => bare(r[k]))).filter(Boolean))] : [];
+		if (lone && (said.length < 2 || said.length > 3 || said.some((x) => x.length < 2))) return null;
+		if (!lone && roles.includes("answer")) return null;
+		for (const r of rows.slice(1)) {
+			const lead = [], choices = [], pieces = [];
+			let gapLine = "";
+			if (lone) for (const x of said) choices.push({ right: picks.some((k) => bare(r[k]) === x), text: x });
+			for (let k = 0; k < width; k++) {
+				if (!plain(r[k]) || (lone && picks.includes(k))) continue;
+				if (roles[k] === "piece") { if (/[\[\]]|https?:/.test(plain(r[k]))) return null; pieces.push(plain(r[k])); }
+				else if (roles[k] === "choice") {
+					for (const part of plain(r[k]).split(/\s+\/\s+/)) if (part) choices.push({ right: tick.test(part), text: part.replace(tick, "").trim() });
+				} else if (roles[k] === "text") {
+					const t = plain(String(r[k]).replace(/\u{1f534}\[RED TEXT\]\s*\[?\s*(?:word|letter)\s*\]?\s*\[\/RED TEXT\]\u{1f534}/giu, " " + c.blank + " ")).replace(/\s+([.?!,])/g, "$1");
+					if (/[\[\]]|https?:/.test(t)) return null;
+					if (toDrag && !inOrder) {
+						if (gapLine || (t.match(new RegExp(d.gap, "g")) ?? []).length !== 1) return null;
+						gapLine = t; continue;
+					}
+					lead.push(Utils.FillTemplate(c.question_text, { text: Utils.EscapeHtml(t) }));
+				} else {
+					const s = this.bilingualSplit(r[k], run, norm, block?.wtPage, block?.links);
+					if (!s.media.length && !(d && s.text.length)) return null;
+					if (!s.media.length) lead.push(...s.text.map((p) => this.langAttr(p, "reo")));
+					lead.push(...s.media);
+					if (roles[k] === "audio") names.push(plain(String(r[k]).replace(/\[[^\]]*\]/g, " ")));
+				}
+			}
+			if (inOrder) {
+				if (pieces.length < 2) return null;
+				out.push([d.row_open, ...lead, d.drag_open, Utils.FillTemplate(d.line, { text: pieces.map((_, k) => Utils.FillTemplate(d.drop, { n: k + 1 })).join(" ") }), d.tiles_open,
+					...pieces.map((x, k) => Utils.FillTemplate(d.tile, { n: k + 1, text: Utils.EscapeHtml(x) })), d.drag_close, d.row_close].join("\n"));
+				continue;
+			}
+			if (!lead.length || choices.length < 2 || choices.filter((x) => x.right).length !== 1) return null;
+			if (choices.some((x) => !x.text || /[\[\]]|https?:|^_+$/.test(x.text) || x.text.split(" ").length > c.max_words)) return null;
+			if (new Set(choices.map((x) => x.text)).size !== choices.length) return null;
+			if (toDrag) {
+				if (!gapLine) return null;
+				const n = choices.findIndex((x) => x.right) + 1;
+				out.push([d.row_open, ...lead, d.drag_open, Utils.FillTemplate(d.line, { text: Utils.EscapeHtml(gapLine).replace(new RegExp(d.gap), " " + Utils.FillTemplate(d.drop, { n }) + " ").replace(/\s+/g, " ").replace(/\s+([.?!,])/g, "$1").trim() }), d.tiles_open,
+					...choices.map((x, k) => Utils.FillTemplate(d.tile, { n: k + 1, text: Utils.EscapeHtml(x.text) })), d.drag_close, d.row_close].join("\n"));
+				continue;
+			}
+			out.push([c.question_open, ...lead, '<div class="mcqOptions">',
+				...choices.map((x) => Utils.FillTemplate(c.option, { value: x.right ? c.right : "", text: Utils.EscapeHtml(x.text) })), "</div>", "</div>"].join("\n"));
+		}
+		return [toDrag ? d.open : c.open, ...out, toDrag ? d.close : c.close].join("\n") + (names.length ? "\n" + NotesAndComments.redFlag(Utils.FillTemplate(c.note, { names: names.join(" ¦ ") }), run, "designer") : "");
+	}
+
+	/** Whether the next table of the section builds as a row quiz: the box repeating the request over it is then not needed. */
+	static #rowQuizNext(items, j, run, norm, ask) {
+		for (let k = j + 1; k < (items?.length ?? 0); k++) {
+			const x = items[k];
+			if (x?.type === "black" && !String(x.text ?? "").trim()) continue;
+			if (x?.type !== "table" || x.consumedBy !== undefined) return false;
+			x.block._rowQuizAsk = ask;
+			return !!this.#rowQuiz(x.block, run, norm, ask);
+		}
+		return false;
+	}
+
 	static #pairRows(block, run, fromRow, norm) {
 		const rows = block?.rows ?? [];
 		if (!rows.length || !Array.isArray(rows[0]) || rows[0].length < 2) return [];
+		const key = fromRow === undefined ? this.#answerKeyQuiz(block, run, norm) : null;
+		if (key) { block._answerKeyBuilt = true; return [key]; }
 		// a widget's data table has no reo / English pairs to unfold: the caller keeps it whole in its hand-off box
 		if (fromRow === undefined && this.#isWidgetDataTable(block)) return [];
 		// A [H2] Lesson N opener passes fromRow explicitly to SKIP its own title row
@@ -754,6 +875,8 @@ class BilingualBuilder {
 					// the section (the human builds that widget inside the div.activity).
 					if (nx.block._faceCardsBuilt) hasWidget = true;   // the built card set is the section's widget
 					if (guardOn && this.embeddedWidgetRe.test(this.#widgetText(nx.block))) {
+						hasWidget = true;
+						if (this.#rowQuizNext(bodyItems, j, run, norm, this.#askText(nx.block))) continue;
 						inner.push(this.UnbuiltBox(`<p style="color: #d9480f; font-weight: bold">⚙ INTERACTIVE (un-built) — bilingual widget embedded in the content table; develop from the source table.</p>`,
 							nx.block, run, "a widget the bilingual content table names inline — the table below is its source"));
 						hasWidget = true;
@@ -772,6 +895,11 @@ class BilingualBuilder {
 					if (mk > 0) inner.push(...this.bilingualRows({ ...nx.block, rows: nx.block.rows.slice(mFrom, mFrom + mk) }, run, 0, norm));
 					hasWidget = true;
 				}
+				const answerKey = this.#answerKeyQuiz(nx.block, run, norm);
+				if (answerKey) { inner.push(answerKey); hasWidget = true; continue; }
+				const rowQuiz = this.#rowQuiz(nx.block, run, norm, nx.block._rowQuizAsk ?? "");
+				if (rowQuiz) { inner.push(rowQuiz); hasWidget = true; continue; }
+				if (mFrom && this.#rowQuizNext(bodyItems, j, run, norm, this.#askText(nx.block))) continue;
 				inner.push(this.UnbuiltBox(TablesAndGrids.contentTable(nx.block, run, true, norm), nx.block, run,
 					"a data table in a bilingual section (an audio-item list, a word bank) — kept raw"));
 				if (this.#isWidgetDataTable(nx.block)) hasWidget = true;
@@ -1487,6 +1615,8 @@ class BilingualBuilder {
 					const row = rows[ri];
 					if (dataFrom >= 0 && ri >= dataFrom) {
 						const dataBlock = { ...block, rows: rows.slice(dataFrom) };
+						const rowQuiz = this.#rowQuiz(dataBlock, run, norm, this.#askText({ rows: rows.slice(0, dataFrom) }));
+						if (rowQuiz) { out.push(rowQuiz); break; }
 						out.push(this.UnbuiltBox(TablesAndGrids.contentTable(dataBlock, run, true, norm), dataBlock, run,
 							"the data rows of a bilingual activity marker table — kept raw"));
 						break;
@@ -1506,6 +1636,8 @@ class BilingualBuilder {
 					for (const m of (R.media.length ? R.media : E.media)) out.push(m);
 				}
 			} else {
+				const rowQuiz = this.#rowQuiz(block, run, norm, this.#askText(blocks[blocks.indexOf(block) - 1]));
+				if (rowQuiz) { out.push(rowQuiz); continue; }
 				out.push(this.UnbuiltBox(TablesAndGrids.contentTable(block, run, true, norm), block, run,
 					"a widget-spec or data table inside a bilingual activity box — kept raw"));
 			}
@@ -1632,7 +1764,7 @@ class BilingualBuilder {
 		for (const r of rows.slice(at + 1)) for (let k = 0; k < Math.min(r.length, 2); k++) {
 			const segs = String(r[k] ?? "").split(sep);
 			// a list line broken in two by a soft return («• E mōhio ana au ki ngā kupu e / tīmata ana ki te oro roa.») is one line
-			for (let q = segs.length - 1; q > 0; q--) if (mark.test(segs[q - 1]) && !/[.!?:]\s*$/.test(bare(segs[q - 1])) && !mark.test(segs[q]) && /^\s*\p{Ll}/u.test(segs[q])) segs.splice(q - 1, 2, segs[q - 1].trimEnd() + " " + segs[q].trim());
+			for (let q = segs.length - 1; q > 0; q--) if (mark.test(segs[q - 1]) && !/[.!?:]\s*$/.test(bare(segs[q - 1])) && !mark.test(segs[q]) && /^\s*\p{Ll}/u.test(segs[q])) segs.splice(q - 1, 2, segs[q - 1].trimEnd() + (/(?:^|\s)\*{1,3}[^\s*][^*]*$/.test(segs[q - 1]) ? sep : " ") + segs[q].trim());   // «***mēnā / mehemea***»: the stroke is the writer's own
 			r[k] = segs.join(sep);
 			const t = segs.findIndex((s) => tag.test(s));
 			if (t < 0) continue;
@@ -2248,6 +2380,7 @@ class BilingualBuilder {
 			.sort((a, b) => plain(b.text).length - plain(a.text).length)[0];
 		if (!hit) return null;
 		const rest = line.slice(plain(hit.text).length).trim();
+		if (/^\([^()]*\)\W*$/.test(rest)) return null;   // «( if needed)» is a word to the designer
 		return under || rest.split(" ").length >= (c.min_words ?? 3) ? { url: hit.target, rest, next: under } : null;
 	}
 
@@ -2268,6 +2401,12 @@ class BilingualBuilder {
 	 * @param {Object} block - a table block
 	 * @returns {string}
 	 */
+	/** The writer's red words of a table and its line naming the interactive: the request a data table under it answers. */
+	static #askText(block) {
+		const t = (block?.rows ?? []).flatMap((r) => (Array.isArray(r) ? r : [])).map((x) => String(x ?? "")).join("\n");
+		return [...t.matchAll(/\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu)].map((m) => m[1]).join(" ");
+	}
+
 	static #widgetText(block) {
 		const t = String(block?.text || "");
 		return block?._faceCardsBuilt ? t.replace(/\[\s*flip\s*-?\s*cards?\s*\]/gi, " ") : t;

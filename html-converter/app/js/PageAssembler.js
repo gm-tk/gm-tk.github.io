@@ -179,6 +179,18 @@ class PageAssembler {
 			if (it?.type !== "table") continue;
 			if (afterScan && (it.consumedBy !== undefined || it._consumed)) continue;   // the scanner's: its widget's data
 			const b = it.block, rows = b?.rows ?? [];
+			if (afterScan) {   // a one-row table of page content that would show a tag (one_cell_unfold.side_cells; env SIDECELLS_OFF)
+				const side = PageAssembler.#sideCells(b, run, normaliser, cfg, RED);
+				if (side) {
+					items.splice(k, 1, ...side);
+					const more = side.length - 1;
+					if (more) for (const bb of [...(afterScan.bundles ?? []), ...(afterScan.bundles ?? []).flatMap((x) => x.nestedBundles ?? [])]) {
+						if (typeof bb.startIndex === "number" && bb.startIndex > k) bb.startIndex += more;
+						if (typeof bb.endIndex === "number" && bb.endIndex > k) bb.endIndex += more;
+					}
+					n++; continue;
+				}
+			}
 			if (rows.length !== 1 || (rows[0] ?? []).length !== 1) continue;
 			const cell = String(rows[0][0] ?? "");
 			let ok = true, any = false, first = null;
@@ -241,6 +253,36 @@ class PageAssembler {
 			n++;
 		}
 		if (n) run.AddNote("info", "PageAssembler", `${n} one-cell table(s) unfolded into the page body${afterScan ? " after the widget scan (the scanner left them free)" : ""} (the cell's elements, not a raw hand-off table).`);
+	}
+
+	/** The items of a one-row content table the leak guard would hide, or null (one_cell_unfold.side_cells; env SIDECELLS_OFF). */
+	static #sideCells(b, run, normaliser, cfg, RED) {
+		const c = cfg.side_cells;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "SIDECELLS_OFF"])) return null;
+		const full = (b?.rows ?? []).map((r, ri) => ({ r: r ?? [], ri })).filter((x) => x.r.some((y) => String(y ?? "").trim()));
+		const wide = Math.max(0, ...full.map((x) => x.r.length));
+		if (!full.length || full.length > c.max_rows || (full.length > 1 && wide > 2)) return null;
+		// column by column: the video, its caption under it, then the box beside them
+		const cells = Array.from({ length: wide }, (_, ci) => full.map(({ r, ri }) => ({ x: String(r[ci] ?? ""), ci, ri }))).flat().filter((y) => y.x.trim());
+		if (full.length > 1 && cells.some((y) => !/^\s*\u{1f534}\[RED TEXT\]\s*\[/u.test(y.x))) return null;
+		if (!cells.length || cells.length > c.max_cells) return null;
+		const ok = new Set(c.tags);
+		// a one-cell box the pass below knows stays its own
+		if (cells.length === 1 && wide === 1) { const T = [...cells[0].x.matchAll(RED)].map((m) => normaliser.Parse(m[1])?.primary?.tag).filter(Boolean); if (T[0] !== "alert" || T.every((t) => (cfg.tags ?? []).includes(t))) return null; }
+		if (cells.some((y) => [...y.x.matchAll(RED)].some((m) => new RegExp(c.deny_pattern, "i").test(m[1])))) return null;
+		let any = false;
+		for (const { x } of cells) for (const m of x.matchAll(RED)) {
+			const p = normaliser.Parse(m[1]), t = p?.primary?.tag;
+			if (t && !ok.has(t)) return null;
+			if (t) any = true; else if (p?.class !== "instruction" && p?.class !== "noise") return null;
+		}
+		if (!any || !ContentConverter.TableShowsTag(b, run, normaliser)) return null;
+		const paired = (t) => (String(t).match(/\u{1f534}\[RED TEXT\]/gu) ?? []).length === (String(t).match(/\[\/RED TEXT\]\u{1f534}/gu) ?? []).length;
+		const paras = cells.flatMap(({ x, ci, ri }) => { const own = b.cellParas?.[ri]?.[ci]; return Array.isArray(own) && own.length ? own : [x]; })
+			// two links typed on one line are two buttons, each with its own address
+			.flatMap((t) => String(t ?? "").split(/(?=\u{1f534}\[RED TEXT\]\s*\[external link\])/iu)).filter((t) => String(t ?? "").trim());
+		if (!paras.every(paired)) return null;
+		return PageSplitter.BuildItemStream(paras.map((t) => ({ kind: "para", text: String(t), links: (b.links ?? []).filter((l) => (l?.target && String(t).includes(l.target)) || (l?.text && String(t).includes(String(l.text).trim()))), wtPage: b.wtPage, list: "", listLevel: 0 })), normaliser);
 	}
 
 	/**
@@ -2039,6 +2081,9 @@ class PageAssembler {
 						// The writer's in-sentence underline sentinels become <u> (plain inside headings, attributes and the
 						// <title>); data Input_Doc_Rules.formatting_markers.underline; env UNDERLINE_OFF (no sentinels are made).
 						withMath = DocxExtractor.UnderReplace(withMath, false, DataService.Data.InputDocRules?.formatting_markers?.underline);
+						withMath = DocxExtractor.AudioExampleRows(withMath);   // audio_example_rows; env AUDIOROWS_OFF
+						withMath = DocxExtractor.HintReplace(withMath);   // red_runs.inline_hint; env HINTSENTENCE_OFF
+						withMath = DocxExtractor.ColourReplace(withMath);   // a word the writer gave a colour (red_runs.word_colours; env WORDCOLOUR_OFF)
 						// KB c52: every derivable iStock image alt, LAST (MediaBuilder.FillWidgetAlts;
 						// data elements.image_attrs.widget_alt_postpass; env WIDGETALT_OFF).
 						// KB constraint 102: every infoTrigger's hover text cased and stopped by its length (ListsAndRuns.InfoTextCase;
@@ -2059,7 +2104,7 @@ class PageAssembler {
 		});
 		run.outputs.push({
 			filename: ManifestBuilder.FileName(run),
-			content: ListsAndRuns.LessonReferencesHandoff(ManifestBuilder.AsHtml(DocxExtractor.UnderReplace(DocxExtractor.VertReplace(DocxExtractor.MathReplace(ManifestBuilder.Build(run)), true), true), run), run),   // equation sentinels → MathML in the hand-off too; sup / sub and underline sentinels stripped to plain text
+			content: ListsAndRuns.LessonReferencesHandoff(ManifestBuilder.AsHtml(DocxExtractor.HintReplace(DocxExtractor.ColourReplace(DocxExtractor.UnderReplace(DocxExtractor.VertReplace(DocxExtractor.MathReplace(ManifestBuilder.Build(run)), true), true), true), true), run), run),   // equation sentinels → MathML in the hand-off too; sup / sub and underline sentinels stripped to plain text
 			kind: "manifest",
 		});
 

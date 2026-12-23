@@ -1493,6 +1493,10 @@ class DocxExtractor {
 		// back to the page, ahead of the table (PeelActivityLead).
 		result = this.PeelActivityLead(result, normaliser, run);
 
+		// a word the writer gave a colour stays in its sentence (see WordColours).
+		result = this.WordColours(result, run);
+		result = this.InlineHints(result, run);
+
 		// A tag the writer typed in BLACK at the head of a paragraph is re-marked red (see PromoteBlackLeadTags).
 		result = this.PromoteBlackLeadTags(result, normaliser, run);
 		this.#journalActivityLine(result, run);
@@ -1665,6 +1669,120 @@ class DocxExtractor {
 		if (n) run?.AddNote("info", "DocxExtractor", `${n} formatting tag(s) already done at the head of a bulleted line dropped (spent_bullet_request).`);
 		return blocks;
 	};
+
+	/** A hint whose words stand in its tag, typed in a sentence, stays in the sentence (red_runs.inline_hint; env HINTSENTENCE_OFF); a mark
+	 *  typed half in black and half in red is one mark (red_runs.split_mark; env SPLITMARK_OFF). */
+	static InlineHints(blocks, run = null) {
+		const rr = DataService?.Data?.InputDocRules?.red_runs, on = (c, e) => c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env ?? e]);
+		const h = rr?.inline_hint, w = rr?.split_mark, H = on(h, "HINTSENTENCE_OFF"), W = on(w, "SPLITMARK_OFF");
+		if (!H && !W) return blocks;
+		const re = H ? new RegExp("(\\S[^\\n]*?)[ \\t]*" + h.tag + "[ \\t]*([?.!,;:]?)", "giu") : null, half = W ? new RegExp(w.pattern, "giu") : null, whole = W ? new RegExp(w.whole, "i") : null;
+		const fix = (s) => {
+			if (typeof s !== "string" || !s.includes("\u{1f534}")) return s;
+			let out = s;
+			if (H) out = out.replace(re, (m, before, text, stop) => (/[\p{L}\p{N}?.!]/u.test(before.replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, "")) ? before.trimEnd() + stop + " \uE0B2" + text.trim() + "\uE0B3" : m));
+			if (W) out = out.replace(half, (m, a, red, z) => (whole.test((a + z).trim()) ? red + "[" + a + z : m));
+			return out;
+		};
+		const cell = (x) => (typeof x === "string" ? (W && x.includes("\u{1f534}") ? x.replace(half, (m, a, red, z) => (whole.test((a + z).trim()) ? red + "[" + a + z : m)) : x) : x);
+		for (const b of blocks) {
+			if (b && typeof b.text === "string") b.text = fix(b.text);
+			if (W) for (const r of b?.rows ?? []) if (Array.isArray(r)) r.forEach((x, k) => { if (typeof x === "string") r[k] = cell(x); else if (x && typeof x.text === "string") x.text = cell(x.text); });
+		}
+		return blocks;
+	}
+
+	/** The hint's button where it was typed and its words under the line (red_runs.inline_hint); plain in the hand-off. */
+	static HintReplace(text, plain = false) {
+		if (text == null) return text;
+		const s = String(text);
+		if (!/[\uE0B2\uE0B3]/.test(s)) return s;
+		if (plain) return s.replace(/\uE0B2/g, "[hint: ").replace(/\uE0B3/g, "]");
+		const c = DataService?.Data?.InputDocRules?.red_runs?.inline_hint ?? {}, box = (t) => Utils.FillTemplate(c.content, { text: t.trim() });
+		const out = s.replace(/(=")([^"]*)(")/g, (m, a, v, b) => a + v.replace(/\uE0B2[^\uE0B3]*\uE0B3/g, "").trim() + b)
+			.replace(/(<(p|li|td|h[2-6])\b[^>]*>)((?:(?!<\/\2>)[\s\S])*?\uE0B2(?:(?!<\/\2>)[\s\S])*)(<\/\2>)/g, (m, o, tag, body, z) => {
+				const words = [];
+				const line = body.replace(/\uE0B2([^\uE0B3]*)\uE0B3/g, (x, t) => { words.push(box(t)); return c.button; });
+				return /^(?:p|h\d)$/.test(tag) ? o + line + z + "\n" + words.join("\n") : o + line + "\n" + words.join("\n") + z;
+			});
+		return out.replace(/\uE0B2([^\uE0B3]*)\uE0B3/g, (x, t) => c.button + "\n" + box(t)).replace(/[\uE0B2\uE0B3]/g, "");
+	}
+
+	static #colourNames = ["primary", "secondary", "tertiary"].flatMap((x) => [1, 2, 3, 4, 5].map((n) => x + "-" + n));
+
+	/** «subject [word highlighter: tertiary-3]», typed red: the word stays in its sentence, between the colour's sentinels
+	 *  (U+E026, the colour's own character from U+E030, the word, U+E027). Data red_runs.word_colours; env WORDCOLOUR_OFF. */
+	static WordColours(blocks, run = null) {
+		const c = DataService?.Data?.InputDocRules?.red_runs?.word_colours;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "WORDCOLOUR_OFF"])) return blocks;
+		const O = "\u{1f534}[RED TEXT]", Z = "[/RED TEXT]\u{1f534}", tag = new RegExp(c.tag, "iu"), all = new RegExp(c.tag, "giu");
+		const join = new RegExp("\\s*\\[\\/RED TEXT\\]\\u{1f534}(\\s*)\\u{1f534}\\[RED TEXT\\]\\s*(?=" + c.tag + ")", "giu");
+		const runs = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
+		let n = 0;
+		const fix = (s) => {
+			if (typeof s !== "string" || !tag.test(s)) return s;
+			return s.replace(join, " ").replace(runs, (w, body, at, whole) => {
+				if (!tag.test(body)) return w;
+				let out = "", from = 0;
+				for (const m of body.matchAll(all)) {
+					const before = body.slice(from, m.index), cut = before.lastIndexOf("]") + 1, held = before.slice(0, cut).trim(), word = before.slice(cut);
+					from = m.index + m[0].length;
+					if (held) out += O + " " + held + " " + Z;
+					if (!/[\p{L}\p{N}]/u.test(word)) continue;
+					n++;
+					const lead = /^[\s*]*/.exec(word)[0], core = word.slice(lead.length).trimEnd();
+					out += (/[\p{L}\p{N}]$/u.test(out.replace(/[\uE0B0\uE0B1]/g, "")) || /\s/.test(lead) ? " " : "") + "\uE0B0" + String.fromCharCode(0xE030 + this.#colourNames.indexOf((m[1] + "-" + m[2]).toLowerCase())) + core + "\uE0B1";
+				}
+				const rest = body.slice(from);
+				if (rest.trim()) out += /[[\]]/.test(rest) ? O + rest + Z : " " + rest.trim();
+				const prev = whole.slice(0, at).replace(/\*+$/, "").slice(-1), next = whole.slice(at + w.length).replace(/^\*+/, "").slice(0, 1);
+				return (/[\p{L}\p{N}+,]/u.test(prev) && !/^\s/.test(out) ? " " : "") + (/^\s?$/.test(prev) ? out.trimStart() : out).trimEnd() + (/[\p{L}\p{N}+(]/u.test(next) ? " " : "");
+			});
+		};
+		const cell = (x) => (typeof x === "string" ? fix(x) : x && typeof x === "object" && typeof x.text === "string" ? { ...x, text: fix(x.text) } : x);
+		const walk = (list) => { for (const b of list) { if (!b) continue; if (typeof b.text === "string") b.text = fix(b.text); if (Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(cell) : r)); } };
+		walk(blocks);
+		if (n) run?.AddNote("info", "DocxExtractor", `${n} word(s) given a colour by the writer kept in their sentence (word_colours).`);
+		return blocks;
+	}
+
+	/** A table whose every row opens with an audio button is a list of examples: no heading row, and the words beside the button go where
+	 *  the next cell opens with them (they name the sound file). Data audio_example_rows; env AUDIOROWS_OFF. */
+	static AudioExampleRows(html) {
+		const c = DataService?.Data?.InputDocRules?.audio_example_rows;
+		if (!html || !c || c.enabled === false || !html.includes('class="audioButton"') || (typeof process !== "undefined" && process.env && process.env[c.env ?? "AUDIOROWS_OFF"])) return html;
+		const say = (x) => x.replace(/<[^>]*>/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+		return html.replace(/<table class="table table-bordered">(?:(?!<\/?table)[\s\S])*<\/table>/g, (t) => {
+			const rows = t.match(/<tr>[\s\S]*?<\/tr>/g) ?? [];
+			if (!rows.length || !rows.every((r) => /^<tr>\s*<t[hd]>\s*(?:<p>\s*)?<div class="audioButton"/.test(r) && (r.match(/<t[hd]\b/g) ?? []).length > 1)) return t;
+			let k = 0;
+			return t.replace(/<tr>[\s\S]*?<\/tr>/g, (r) => {
+				let x = k++ ? r : r.replace(/<(\/?)th\b/g, "<$1td");
+				const cells = x.match(/<td>[\s\S]*?<\/td>/g) ?? [];
+				cells.forEach((cell, y) => {
+					const b = /<div class="audioButton"[^>]*><\/div>/.exec(cell), own = b ? say(cell) : "", next = " " + say(cells[y + 1] ?? "") + " ";
+					if (own && own.split(" ").every((w) => next.includes(" " + w + " "))) x = x.replace(cell, () => "<td>\n" + b[0] + "\n</td>");
+				});
+				return x;
+			});
+		});
+	}
+
+	/** The colour sentinels become the coloured word LAST (PageAssembler, after UnderReplace); inside an attribute or the title, and
+	 *  in the hand-off (plain), the word stands alone. The table or the lines that hold one take the wrapper's class. */
+	static ColourReplace(text, plain = false) {
+		if (text == null) return text;
+		const s = String(text);
+		if (!/[\uE0B0\uE0B1]/.test(s)) return s;
+		const strip = (x) => x.replace(/\uE0B0[\uE030-\uE03F]?|\uE0B1/g, "");
+		if (plain) return strip(s);
+		const c = DataService?.Data?.InputDocRules?.red_runs?.word_colours ?? {}, cls = c.wrapper_class ?? "wordHighlighter";
+		let out = s.replace(/(=")([^"]*)(")/g, (m, a, v, b) => a + strip(v) + b).replace(/<title>[\s\S]*?<\/title>|<!--[\s\S]*?-->/g, strip);
+		out = out.replace(/\uE0B0([\uE030-\uE03F])([^\uE0B0\uE0B1]*)\uE0B1/g, (m, k, word) => Utils.FillTemplate(c.span, { colour: this.#colourNames[k.charCodeAt(0) - 0xE030], word }));
+		out = strip(out);
+		out = out.replace(/<div class="table-responsive">(?:(?!<\/table>)[\s\S])*<\/table>/g, (t) => (/<span colour=/.test(t) ? t.replace('class="table-responsive"', `class="table-responsive ${cls}"`) : t));
+		return out.replace(/(?:^[ \t]*<p>(?:(?!<\/p>|<div)[\s\S])*<span colour=(?:(?!<\/p>|<div)[\s\S])*<\/p>[ \t]*(?:\n|$))+/gm, (t) => (`<div class="${cls}">\n${t.replace(/\n?$/, "\n")}</div>\n`));
+	}
 
 	/** The same pair typed on its own in the middle of a line, bold or italics: the words are formatted where they
 	 *  stand and the line stays whole. Data red_runs.inline_format_pairs; env INLINEPAIR_OFF. */
@@ -2688,6 +2806,7 @@ class DocxExtractor {
 		this.#dropBulletBodyTag(blocks, cfg.cell_bullet_body_tag);
 		this.#alertActivityTag(blocks, cfg.alert_activity_tag, cfg.alert_activity_span);
 		this.#emptyAlertTakesBody(blocks, cfg.empty_alert_takes_body);
+		this.#braceClosedTag(blocks, cfg.brace_closed_tag);
 		this.#closeBoxEnds(blocks, cfg.close_box_ends);
 		this.#pastedDevNotes(blocks, cfg.pasted_developer_notes);
 		this.#typedColourLabel(blocks, cfg.typed_colour_label);
@@ -2836,6 +2955,17 @@ class DocxExtractor {
 		const res = (c.patterns ?? []).map((p) => new RegExp(p, "giu"));
 		const clean = (s) => s.replace(/<[^>]*>/g, " ").replace(/&[a-z]+;/gi, " ").replace(/[\[\]]/g, " ").replace(/\s+/g, " ").trim();
 		const fix = (s) => (typeof s !== "string" ? s : res.reduce((t, re) => t.replace(re, (w, note) => `\u{1f534}[RED TEXT] ${clean(note)} [/RED TEXT]\u{1f534}`), s));
+		for (const b of blocks) {
+			if (typeof b.text === "string") b.text = fix(b.text);
+			if (b.kind === "table" && Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(fix) : r));
+		}
+	}
+
+	/** A RED TAG CLOSED WITH THE WRONG BRACKET («[Button} Go to journal.») is the tag the writer meant. Data
+	 *  red_runs.repair_missing_bracket.brace_closed_tag; env BRACETAG_OFF. */
+	static #braceClosedTag(blocks, c) {
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "BRACETAG_OFF"])) return;
+		const re = new RegExp(c.pattern, "giu"), fix = (s) => (typeof s === "string" ? s.replace(re, "$1[$2]") : s);
 		for (const b of blocks) {
 			if (typeof b.text === "string") b.text = fix(b.text);
 			if (b.kind === "table" && Array.isArray(b.rows)) b.rows = b.rows.map((r) => (Array.isArray(r) ? r.map(fix) : r));
@@ -5138,6 +5268,13 @@ class DocxExtractor {
 			if (rows.length >= 2) {
 				const cellsOf = (r) => children(r, "w:tc");
 				const head = cellsOf(rows[0]);
+				const one = cfg.one_column;
+				if (one && one.enabled !== false && head.length === 1 && !(typeof process !== "undefined" && process.env && process.env[one.env ?? "PROOFONECOL_OFF"])
+					&& new RegExp(one.head_pattern, "iu").test(plain(head[0]))) {
+					const body = rows.slice(1).map(cellsOf);
+					if (body.every((cs) => cs.length === 1) && new RegExp(one.opens_pattern, "iu").test(plain(body[0][0])))
+						repl = body.map((cs) => cs[0].replace(/^<w:tc\b[^>]*>(?:\s*<w:tcPr\b[\s\S]*?<\/w:tcPr>)?/, "").replace(/<\/w:tc>\s*$/, "")).join("");
+				}
 				if (head.length >= 2 && head.slice(1).every((c) => headRe.test(plain(c)))) {
 					const body = rows.slice(1).map(cellsOf);
 					if (body.every((cs) => cs.length === head.length && cs.slice(1).every((c) => plain(c) === ""))) {
@@ -5187,6 +5324,7 @@ class DocxExtractor {
 		// files only, place_in_cells (Input_Doc_Rules.pasted_pictures; env PASTEDCELLPIC_OFF): a cell's pasted pictures ride beside the rows
 		const cellPicsOn = !!rels?.pictures && rels.pictures.mode === "files" && this.PlaceInCells(rels.pictures.cfg);
 		let anyCellPic = false;
+		const shade = rules.answer_shading, fills = shade && shade.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[shade.env]) ? [] : null;
 		const cellPics = [];   // rows-aligned: cellPics[r][c] = the names of the pictures pasted into that cell (never its text)
 		for (const rowMatch of xml.matchAll(/<w:tr\b[\s\S]*?<\/w:tr>/g)) {
 			const cells = [];
@@ -5196,6 +5334,7 @@ class DocxExtractor {
 			const thisRowParas = [];
 			const thisRowNumbered = [];
 			const thisRowPics = [];
+			const thisRowFills = [];
 			const firstCell = rowMatch[0].search(/<w:tc\b/);
 			const trPr = rowMatch[0].match(/<w:trPr\b[\s\S]*?<\/w:trPr>/);
 			const before = trPr && (firstCell < 0 || trPr.index < firstCell) ? trPr[0].match(/<w:gridBefore\b[^>]*w:val="(\d+)"/) : null;
@@ -5253,6 +5392,7 @@ class DocxExtractor {
 						? { ...mk, nth: mk.nth + Utils.CountOccurrences(before, mk.text) } : mk)));   // the answer-mark side-channel
 				}
 				cells.push(paras.join(rules.table_markers.in_cell_line_break));
+				if (fills) thisRowFills.push(!paras.length && !pics.length && !/<w:(?:drawing|pict|sym|object)\b/.test(cellMatch[0]) ? (props.match(/<w:shd\b[^>]*w:fill="([^"]*)"/)?.[1] ?? "").toLowerCase().replace(new RegExp(shade.plain_fills), "") : null);
 				thisRowParas.push(paras.length > 1 ? paras.slice() : null);
 				if (paras.length > 1) anyParas = true;
 				thisRowNumbered.push(numbered.length ? numbered : null);
@@ -5268,6 +5408,18 @@ class DocxExtractor {
 			cellParas.push(thisRowParas);
 			cellNumbered.push(thisRowNumbered);
 			cellPics.push(thisRowPics);
+			if (fills) fills.push(thisRowFills);
+		}
+		// AN ANSWER MARKED BY THE COLOUR OF ITS EMPTY CELL is the writer's tick (answer_shading; env ANSWERSHADE_OFF): nearly every
+		// row has one coloured empty cell beside a plain empty one, the colour is one and it stands in more than one column
+		if (fills && rows.length > shade.min_rows) {
+			const hit = [], used = new Set(), cols = new Set();
+			fills.forEach((r, i) => {
+				const c = r.map((x, j) => (x ? j : -1)).filter((j) => j >= 0);
+				if (i && c.length === 1 && r.includes("")) { hit.push([i, c[0]]); used.add(r[c[0]]); cols.add(c[0]); }
+			});
+			const lines = rows.slice(1).filter((r) => r.some((x) => x)).length;
+			if (hit.length >= shade.min_rows && hit.length >= lines * shade.min_share && used.size === 1 && cols.size > 1) for (const [i, j] of hit) rows[i][j] = shade.mark;
 		}
 
 		// the corpus text form — what the tag pipeline scans

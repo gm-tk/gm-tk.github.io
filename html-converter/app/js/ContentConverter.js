@@ -6937,7 +6937,7 @@ class ContentConverter {
 		// finished body and swaps one element for one note, so no row, box or number moves).
 		// a link only staff can open is the developer's note (MediaBuilder.staffLinkPostpass - outermost of all).
 		const finalBody = MediaBuilder.staffLinkPostpass(ContentConverter.#besidePadding(ContentConverter.#untitledActivityFlag(ContentConverter.#titleAboveBox(ContentConverter.#cardAndBubbleClasses(ContentConverter.#videoSlides(ContentConverter.#carouselSlides(ContentConverter.#listAnswers(ContentConverter.#workingLines(ContentConverter.#clickDropSets(ContentConverter.#bracketLinkNote(ContentConverter.#levelOverview(ContentConverter.#bodyHeadingCase(ContentConverter.#carriedTagNote(ContentConverter.#dropEmptyListItems(ContentConverter.#liftVisibleTags(ContentConverter.#tagOnlyParagraphNote(ContentConverter.#redundantBold(ContentConverter.#unwrapLonePunct(ContentConverter.#mergeSplitRuns(ContentConverter.#familyRowPerBlock(ContentConverter.#familyQuoteParagraphs(
-			ContentConverter.#builtPictureNote(ContentConverter.#calloutSidePicture(MediaBuilder.productionDocPostpass(MediaBuilder.stockButtonPostpass(MediaBuilder.videoTimePostpass(MediaBuilder.videoIconPostpass(PanelsBuilder.panelTitleLevelPostpass(MediaBuilder.sideBySidePostpass(ContentConverter.#repeatedVideo(finalBody0, run), run), run), run), run), run), run), run), run), run), run), run), run), run), run), run), run), run)), page, run), page, run), page, run))))))), run), run), run);
+			ContentConverter.#builtPictureNote(ContentConverter.#calloutSidePicture(MediaBuilder.productionDocPostpass(MediaBuilder.stockButtonPostpass(MediaBuilder.linkBracketPostpass(MediaBuilder.videoTimePostpass(MediaBuilder.videoIconPostpass(PanelsBuilder.panelTitleLevelPostpass(MediaBuilder.sideBySidePostpass(ContentConverter.#repeatedVideo(finalBody0, run), run), run), run), run)), run), run), run), run), run), run), run), run), run), run), run), run), run)), page, run), page, run), page, run))))))), run), run), run);
 		// a fallback-shell page that built its panels is an inquiry page too (the body class and
 		// the inquiry footer class follow, as for every other mode; its footer LINKS stay the registry's own).
 		const inquiryActive = (inquiryMode || cedInquiryMode || secInquiryMode || inqFallbackMode) && finalBody0 !== bodyHtml;
@@ -6953,7 +6953,7 @@ class ContentConverter {
 		const menuOut0 = (flav && flav.lesson_menu === "none" && !page.isOverview && menu && menu.kind !== "none")
 			? { kind: "none" } : menu;
 		const menuOut = this.#tabListEcho(menuOut0, finalBody);   // the writer's tab list is not menu content (TABLISTECHO_OFF)
-		return { bodyHtml: this.#tableCellBold(this.#headingQuestionSplit(this.#journalHeadingLevel(this.#phaseOverviewNote(finalBody, run)))), menu: menuOut, titleBar, inquiryActive, inquiryFlavour,
+		return { bodyHtml: this.#leftOutNotes(this.#tableCellBold(this.#headingQuestionSplit(this.#journalHeadingLevel(this.#phaseOverviewNote(finalBody, run)))), run), menu: menuOut, titleBar, inquiryActive, inquiryFlavour,
 			cedInquiry: cedInquiryMode && finalBody0 !== bodyHtml };
 	};
 
@@ -12135,6 +12135,8 @@ class ContentConverter {
 			return null;
 		};
 
+		// where the definition ends, and a one-word list item's full stop (orphan_definition_weave.extent; env DEFEXTENT_OFF)
+		const ext = cfg.extent && cfg.extent.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[cfg.extent.env ?? "DEFEXTENT_OFF"]) ? cfg.extent : null;
 		let woven = 0;
 		for (let i = 0; i < bodyItems.length; i++) {
 			const it = bodyItems[i];
@@ -12187,8 +12189,12 @@ class ContentConverter {
 				const nxc = bodyItems[i + 1];
 				const closerAhead = live(nxc) && nxc.type === "tag" && closerRe.test(String(nxc.text ?? ""));
 				const pm = (parenRe && !innerT && !closerAhead) ? parenRe.exec(tailRaw.replace(leadSepRe, "")) : null;
+				// «private [definition] **no one else is allowed to see it** they can give you space …»: the bold words are the definition
+				const bm = ext && !pm && !innerT && !closerAhead ? new RegExp(ext.bold_pattern, "").exec(tailRaw.replace(leadSepRe, "")) : null;
 				if (pm && pm[2].trim()) {
 					def = pm[1]; continuation = pm[2];
+				} else if (bm) {
+					def = bm[1]; continuation = bm[2];
 				} else {
 					def = (innerT + tailRaw.replace(leadSepRe, "")).replace(/\s+/g, " ").trim();
 					continuation = null;                                      // the closer carries it
@@ -12240,7 +12246,9 @@ class ContentConverter {
 			// SHAPE A — the marker interrupts a sentence: the anchor is the last word behind.
 			if (!target) {
 				const p = cars[0];
-				const s = String(textOf(p)).replace(/[\*\s]+$/, "");
+				let s = String(textOf(p)).replace(/[\*\s]+$/, "");
+				// «• comprehension. [definition] Understanding what …»: a list item that is only its word, a full stop after it
+				if (ext && p.block === it.block && new RegExp(ext.item_pattern, "u").test(s)) s = s.slice(0, -1);
 				if (sentEndRe.test(s)) continue;                          // a completed sentence — not our anchor
 				const wm = s.match(/([\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N}'’\-]*)$/u);
 				if (!wm) continue;
@@ -12684,11 +12692,15 @@ class ContentConverter {
 				if (end < 0 || end > d.up.end) continue;
 			}
 			done = end;
+			const tl = c.title_line, tlOn = !!tl && tl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tl.env ?? "TASKBOXLEAD_OFF"]);
 			const back = html.slice(0, at), p = /<p>((?:(?!<\/?p\b)[\s\S])*)<\/p>\s*$/.exec(back);
-			if (p && p[1].length <= c.line_max && p.index > d.up.at && (!hand || hoLead.test(leadOf(d.at)))) {
+			// the example a paragraph ends on («… Example:») is that paragraph's
+			const overP = tlOn && p ? /<p>((?:(?!<\/?p\b)[\s\S])*)<\/p>\s*$/.exec(html.slice(0, p.index)) : null, plainP = overP ? overP[1].replace(/<[^>]+>/g, "").trim() : "";
+			if (p && !(overP && overP.index > d.up.at && new RegExp(tl.example_pattern, "i").test(plainP)) && p[1].length <= c.line_max && p.index > d.up.at && (!hand || hoLead.test(leadOf(d.at)))) {
 				at = p.index;
 				const h = /<h([3-5])>((?:(?!<\/?h[3-5]\b)[\s\S])*)<\/h\1>\s*$/.exec(html.slice(0, at));
 				if (h && h.index > d.up.at) { at = h.index; title = `<h3>${h[2]}</h3>\n`; }
+				else if (overP && overP.index > d.up.at && plainP.split(/\s+/).length <= tl.max_words && new RegExp(tl.pattern, "u").test(plainP)) { at = overP.index; title = `<h3>${plainP}</h3>\n`; }
 			}
 			const line = p && at <= p.index ? p[0].trim() + "\n" : "";
 			const flag = c.flag.replace("{name}", name), from = open.length ? open[0] : d.at;
@@ -14150,7 +14162,9 @@ class ContentConverter {
 			// each panel of a click-to-reveal shows its own video, whatever the panel beside it shows (panel_video)
 			const pv = cfg?.panel_video, open = pv && !envOn(pv, "CDLASTFORMS_OFF") ? out.lastIndexOf(pv.panel, h.at) : -1;
 			const inPanel = open >= 0 && (out.slice(open, h.at).match(/<div\b/g) ?? []).length > (out.slice(open, h.at).match(/<\/div>/g) ?? []).length;
-			const embedded = !inPanel && [...rest.matchAll(/<iframe\b[^>]*\bsrc="([^"]*)"/g)].some((x) => x[1].includes(key));
+			// … but a panel that already plays this very video does not play it twice (panel_video.once; env PANELVIDONCE_OFF)
+			const again = inPanel && pv.once && !envOn(pv.once, "PANELVIDONCE_OFF") && [...out.slice(open, h.at).matchAll(/<iframe\b[^>]*\bsrc="([^"]*)"/g)].some((x) => x[1].includes(key));
+			const embedded = again || !inPanel && [...rest.matchAll(/<iframe\b[^>]*\bsrc="([^"]*)"/g)].some((x) => x[1].includes(key));
 			let rep;
 			if (embedded) { rep = ""; nDrop++; }
 			else if (h.yt) {
@@ -15213,6 +15227,8 @@ class ContentConverter {
 				if (!keep.has(e.tag) && !(jc.thing_pattern && new RegExp(jc.thing_pattern).test(e.open))) break;
 				k = e.end + /^(?:\s*<!--[\s\S]*?-->)*\s*/.exec(out.slice(e.end))[0].length; e = elem(out, k);
 			}
+			// a box that ends in its own journal heading has no second one, and the lesson's closing words are not the activity's
+			if (toJournal && (/class="goJournal"/.test(out.slice(at, act.end)) || (jc.not_closing_words !== false && new RegExp(DataService.Data.EmitTemplates.activity_wrapper.closing_words_out.patterns.join("|"), "iu").test(plain(out.slice(i, i + 1500)).slice(0, 200))))) toJournal = false;
 			// the plain line after a box that ends in a video goes on with it (task_after_box.after_video; env VIDEOBOXTAIL_OFF)
 			const firstText = plain(out.slice(i, first.end)), isTask = taskOn && first.open === "<p>" && lead.test(firstText);
 			const afterVideo = !toJournal && !isTask && vOn && first.open === "<p>" && new RegExp(vc.box_end_pattern).test(out.slice(at, act.end)) && !new RegExp(vc.stop_pattern, "i").test(firstText);
@@ -15233,6 +15249,12 @@ class ContentConverter {
 				const sp = /^(?:\s*<!--[\s\S]*?-->)*\s*/.exec(out.slice(i))[0]; end = i + sp.replace(/\s+$/, "").length; i += sp.length;
 			}
 			if (end < 0) continue;
+			// what stands straight after the lines is the thing they introduce («Check you have:» and its checklist, «Try this video …» and the
+			// video): the lines stay with it (task_after_box.introduces)
+			if (!toJournal && c.introduces && c.introduces.enabled !== false) {
+				const after = out.slice(end).replace(/^(?:\s|<!--[\s\S]*?-->|<\/div>)*(?:<div class="row">\s*<div class="col-[^"]*">\s*)?/, "").slice(0, 400);
+				if (new RegExp(c.introduces.thing_pattern).test(after)) continue;
+			}
 			const moved = out.slice(start, end), rowAt = act.end + gap[0].indexOf(gap[1]);
 			const rest = /^\s*<\/div>\s*<\/div>/.exec(out.slice(end));   // nothing left in the row: it goes
 			const put = at + inner.index;
@@ -15286,12 +15308,12 @@ class ContentConverter {
 			if (kids.length < 2) continue;
 			let last = kids.length;   // the first of the plain lines after the box's last thing
 			while (last > 0 && (kids[last - 1].alert || plainTags.has(kids[last - 1].tag)) && !/<(?:iframe|video|audio)\b/.test(box.slice(kids[last - 1].s, kids[last - 1].e))) last--;
-			if (last === 0) continue;   // a box with nothing but words keeps them
+			if (kids.slice(0, last).every((x) => x.note || /^h[1-6]$/.test(x.tag) && !/goJournal/.test(x.open))) continue;   // a box with nothing but words, or its heading and words, keeps them
 			const k = kids.findIndex((x, n) => { if (n < last || x.note || !(x.alert || x.tag === "p")) return false; const t = text(box.slice(x.s, x.e)); return words.test(t) && !not.test(t); });
 			if (k < 0 || !kids[k - 1] || (/^h[1-6]$/.test(kids[k - 1].tag) && !/goJournal/.test(kids[k - 1].open)) || new RegExp(c.not_tail_pattern, "i").test(box.slice(kids[k].s, stop).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "))) continue;   // the lines go on to set a task
 			const moved = box.slice(kids[k].s, stop), rowEnd = end + gap[0].length;
 			const join = /^\s*<div class="row">\s*<div class="col-md-8 col-12">\s*(?=<p>)/.exec(out.slice(rowEnd));
-			out = out.slice(0, at) + box.slice(0, kids[k - 1].e) + tail[0] + gap[0]
+			out = out.slice(0, at) + box.slice(0, kids[k].s).trimEnd() + tail[0] + gap[0]
 				+ (join ? join[0] + moved + "\n" + out.slice(rowEnd + join[0].length) : "\n<div class=\"row\">\n<div class=\"col-md-8 col-12\">\n" + moved + "\n</div>\n</div>" + out.slice(rowEnd));
 			run?.AddNote?.("info", "ContentConverter", `the lesson's closing words left the activity box above them: «${text(moved).slice(0, 60)}» (closing_words_out).`);
 		}
@@ -15319,6 +15341,10 @@ class ContentConverter {
 			if (end < 0) continue;
 			const b = next.exec(out.slice(end)), inner = /\s*<\/div>\s*<\/div>\s*<\/div>$/.exec(out.slice(at, end));
 			if (!b || !inner || !label.test(b[4])) continue;
+			if (c.next_box_has_it !== false) {   // the hand-in is the next activity's, which has the same button (HPRE301 4B)
+				const rest0 = out.slice(end + b[0].length), nx = rest0.indexOf('<div class="activity');
+				if (nx >= 0 && nx < 600 && /^<div class="activity[^"]*\bdropbox\b/.test(rest0.slice(nx))) continue;
+			}
 			const cut = end + b[0].length, rest = /^\s*<\/div>\s*<\/div>/.exec(out.slice(cut)), put = at + inner.index;
 			const body = out.slice(at, put), had = new RegExp('<div class="button">' + b[4].replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "</div>\\s*</a>(?:\\s*<p class=\"cv2-note\"[^>]*>(?:(?!</p>)[\\s\\S])*</p>)*\\s*$").test(body);
 			const open = /^<div class="activity([^"]*)"/.exec(body);
@@ -19681,6 +19707,18 @@ ${nx.blackAfter ?? ""}`;
 	 * text, the code falls back to the safer, un-built placeholder form instead (whose raw
 	 * text is an intentional developer hand-off, not a leak).
 	 */
+	/** Would this free table, as the page builds it, print one of the writer's tags? (mtk_leak_guard.one_cell_unfold.side_cells) */
+	static TableShowsTag(block, run, norm) {
+		const quiet = Object.create(run, { AddNote: { value: () => {} } }), had = this.#norm;
+		if (!had) this.#norm = norm;
+		try {
+			const h = TablesAndGrids.layoutTableGrid(block.rows ?? [], quiet, false, norm, block.links ?? null, block) ?? TablesAndGrids.contentTable(block, quiet, false, norm);
+			if (!this.#htmlLeaksResolvedTag(h)) return false;
+			const again = TablesAndGrids.cellRequestsTable(block, quiet, norm);
+			return !again || this.#htmlLeaksResolvedTag(again);
+		} catch { return false; } finally { if (!had) this.#norm = had; }
+	}
+
 	static #htmlLeaksResolvedTag(html) {
 		const vis = String(html ?? "").replace(/<[^>]+>/g, " ");
 		for (const m of vis.matchAll(/\[([^\]\n]{1,60})\]/g)) {
@@ -20117,7 +20155,7 @@ ${nx.blackAfter ?? ""}`;
 		if (opens.length < (c.min_openers ?? 2)) return null;
 		const titled = opens.find((i) => String(M[i].blackAfter ?? "").trim()), bad = new RegExp(c.not_cell_pattern, "iu");
 		const at = M.map((m, i) => (m?.type === "table" ? i : -1)).filter((i) => i >= 0);
-		if (titled === undefined || !at.length || at.some((i) => i < titled || !(M[i].block?.rows?.length >= (c.min_rows ?? 2)) || M[i].block.rows.some((r) => r.length < 2 || r.some((x) => bad.test(String(x ?? "")))))) return null;
+		if (titled === undefined || !at.length || at.some((i) => i < titled || !(M[i].block?.rows?.length >= (c.min_rows ?? 2)) || (M[i].block.rows.every((r) => r.length === 2) && !String(M[i].block.rows[0][0] ?? "").trim()) || M[i].block.rows.some((r) => r.length < 2 || r.some((x) => /^\s*(?:\p{Extended_Pictographic}\uFE0F?\s*)+$/u.test(String(x ?? ""))) || r.some((x) => bad.test(String(x ?? "")))))) return null;
 		const mark = (n) => Utils.FillTemplate(c.mark, { n: String(n + 1) }), html = at.map((i) => args.renderTable(M[i]));
 		if (html.some((h) => !h)) return null;
 		const d = Object.getOwnPropertyDescriptors(bundle), gone = new Set(at.map((i) => i - 1).filter((i) => M[i]?.type === "tag" && M[i].parse?.primary?.tag === "table" && !String(M[i].blackAfter ?? "").trim()));
@@ -20141,6 +20179,79 @@ ${nx.blackAfter ?? ""}`;
 			if (wc !== null) return wc;
 		}
 		return null;
+	}
+
+	/**
+	 * WHAT A BUILT INTERACTIVE LEFT OUT. An un-built interactive keeps everything the writer typed on the hand-off page; a built one has no
+	 * entry there, so a file, a picture's address, a sentence for the learner or a button its builder did not use was on no page at all.
+	 * One red note after it names them. Data interactive_placeholder.built_left_out; env BUILTLEFT_OFF.
+	 * @returns {string} the note, or ""
+	 */
+	static #builtLeftOut(bundle, html, run) {
+		const c = DataService.Data.EmitTemplates.interactive_placeholder?.built_left_out;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "BUILTLEFT_OFF"])) return "";
+		// a hover word's meaning travels inside private marks: the comparison reads the sentence without it
+		const bare = (s) => String(s ?? "").replace(/\uE000[^\uE001]*\uE001/g, "").replace(/[\uE000-\uE0FF]/g, "");
+		const plain = (s) => bare(s).replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\[LINK:[^\]]*\]/g, " ").replace(/[*_\u2705]+/g, " ").replace(/\s+/g, " ").trim();
+		const fold = this.CaptureFold(bare(html)), keyOf = (u) => {
+			for (const p of c.address_keys ?? []) { const m = String(u).match(new RegExp(p, "i")); if (m) return m[1]; }
+			return String(u).replace(/^https?:\/\/(?:www\.)?/i, "").replace(/[?#].*$/, "").replace(/\/$/, "");
+		};
+		const left = [], seen = new Set(), skip = new RegExp(c.skip_button_pattern, "i"), paper = new RegExp(c.paper_pattern, "i");
+		const add = (key, words, slug = "") => { if (!seen.has(key)) { seen.add(key); left.push({ key, words, slug }); } };
+		// a picture stands under the words of its address («hongi-hika.jpg»), not its number
+		const slugOf = (u) => { const s = String(u).replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").pop().replace(/\.\w{2,4}$/, "").slice(0, 24); return s.length >= 8 && /-/.test(s) ? s : ""; };
+		const M = bundle.memberItems ?? [], tail = (m) => M.slice(M.indexOf(m) + 1).every((x) => x?.type !== "table" && x?.parse?.primary?.directive !== "INTERACTIVE");
+		for (const m of M) {
+			if (!m) continue;
+			const own = m.type === "table" ? JSON.stringify(m.block?.rows ?? []) : `${m.text ?? ""} ${m.blackAfter ?? ""}`;
+			const links = [...(m.type === "table" ? (m.block?.rowLinks ?? []).flat() : []), ...(m.block?.links ?? [])].filter((l) => l?.target && (own.includes(l.target) || (plain(l.text).length > 2 && plain(own).includes(plain(l.text)))));
+			for (const u of own.match(/https?:\/\/[^\s"\\\]<>|]+/g) ?? []) links.push({ target: u.replace(/[).,]+$/, ""), text: "" });
+			for (const l of links) {
+				const k = keyOf(l.target);
+				if (k.length >= 5 && !new RegExp(c.cut_off_pattern, "i").test(l.target) && !paper.test(plain(l.text)) && !(slugOf(l.target) && html.includes(slugOf(l.target))) && !html.includes(k) && !html.includes(Utils.EscapeHtml(k))) add(k, `${plain(l.text) && !/^https?:/i.test(plain(l.text)) ? `«${plain(l.text)}» ` : ""}${l.target}`, slugOf(l.target));
+			}
+			if (m.type === "table") continue;
+			const tag = m.type === "tag" ? String(m.parse?.primary?.tag ?? "") : "", say = plain(m.type === "tag" ? m.blackAfter : m.text).replace(/https?:\/\/\S+/g, "").trim();
+			if (/button/.test(tag)) {
+				const b = plain(`${m.text ?? ""} ${m.blackAfter ?? ""}`), w = this.CaptureFold(b).replace(/\b(?:buttons?|insert|add)\b/g, " ").replace(/\s+/g, " ").trim();
+				if (w && !skip.test(b) && !fold.includes(w)) {
+					add(`b:${w}`, b);
+					const to = [...b.matchAll(/https?:\/\/\S+/g)].map((x) => keyOf(x[0])), own = left[left.length - 1];
+					if (to.length && own?.key === `b:${w}`) Object.assign(own, { to, label: this.CaptureFold(plain(m.blackAfter).replace(/https?:\/\/\S+/g, " ")) });
+				}
+				continue;
+			}
+			if (m.type === "tag" && !(c.text_tags ?? []).includes(tag)) continue;
+			const w = this.CaptureFold(say).split(" ").filter((x) => x.length > 1 && !/^\d+$/.test(x));
+			if (w.length < (c.min_words ?? 6)) continue;
+			const pairs = w.slice(1).map((x, i) => `${w[i]} ${x}`);
+			if (pairs.filter((x) => fold.includes(x)).length > pairs.length * (c.shown_share ?? 0.4)) continue;   // the builder split it up or tidied it
+			// the last thing the writer typed, said to the learner («In your journal there is a close reading table …»), is page text
+			if (tail(m) && new RegExp(c.learner_pattern, "i").test(say) && !new RegExp(c.not_learner_pattern, "i").test(say) && !/[[\]]/.test(say) && !/^\W*(?:\d+|[A-Za-z])\s*[.)]/.test(say)) left.push({ key: `s:${this.CaptureFold(say)}`, parts: ListsAndRuns.renderBlackText(String(m.type === "tag" ? m.blackAfter : m.text).trim(), run, m.block?.links ?? []) });
+			else add(`t:${w.slice(0, 8).join(" ")}`, `«${say}»`);
+		}
+		if (left.length) (run._leftOut ??= []).push(left);
+		return (left.length ? `\n<!--cv2-left-${run._leftOut.length - 1}-->` : "");
+	}
+
+	/** The marks #builtLeftOut set, read against the finished page: what stands elsewhere on it, or was said already, goes; the rest is a red note. */
+	static #leftOutNotes(body, run) {
+		const c = DataService.Data.EmitTemplates.interactive_placeholder?.built_left_out;
+		if (!c || !String(body ?? "").includes("<!--cv2-left-")) return body;
+		const page = String(body), fold = this.CaptureFold(page), told = new Set();
+		return page.replace(/\n?<!--cv2-left-(\d+)-->/g, (w, n) => {
+			const says = [], list = (run._leftOut?.[Number(n)] ?? []).filter((x) => {
+				if (told.has(x.key)) return false;
+				if (x.key.startsWith("s:")) { told.add(x.key); if (!fold.includes(x.key.slice(2))) says.push(...x.parts.filter((h) => { const f = this.CaptureFold(h); return f && !fold.includes(f); })); return false; }
+				if (x.key.startsWith("t:")) { if (fold.includes(x.key.slice(2))) return false; }
+				else if (x.key.startsWith("b:")) return !(/journal/.test(x.key) && page.includes("goJournal")) && !(x.to?.length && x.to.every((k) => k.length >= 5 && page.includes(k)) && fold.includes(x.label));   // each button is asked for at its own place
+				else if ((x.slug && page.includes(x.slug)) || page.includes(x.key) || page.includes(Utils.EscapeHtml(x.key))) return false;
+				told.add(x.key);
+				return true;
+			}).map((x) => x.words);
+			return says.map((x) => `\n${x}`).join("") + (list.length ? `\n${NotesAndComments.redFlag(Utils.FillTemplate(c.note, { list: list.join("; ") }), run, "cs")}` : "");
+		});
 	}
 
 	static #interactivePlaceholder(bundle, run, opts = null) {
@@ -20254,10 +20365,11 @@ ${nx.blackAfter ?? ""}`;
 			// a button the builder handed back (a pop-out set's trailing button, modal.button_after_set) renders through the
 			// body path after the widget
 			const after = (bundle._afterButtons ?? []).flatMap((b) => this.#elementCore(b, [b], 0, null, run)).join("\n");
-			const out = (head?.html ?? "") + built + notes.filter((t) => !head || this.CaptureFold(t) !== head.key)
+			const outBare = (head?.html ?? "") + built + notes.filter((t) => !head || this.CaptureFold(t) !== head.key)
 				.map((t) => NotesAndComments.redFlag(t, run, "cs")).join("") + (after ? `\n${after}` : "")
 				// a picture the writer asked for and gave no address for is still to be made: its request is always shown
 				+ (bundle.pictureAsks ?? []).filter((t) => !notes.includes(t)).map((t) => `\n${NotesAndComments.redFlag(t, run, "cs")}`).join("");
+			const out = outBare + (opts?.nested ? "" : this.#builtLeftOut(bundle, outBare, run));
 			// a NESTED render (a widget inside a built widget's pane) adds none: the note would sit inside the parent's
 			// pane, where a literal bracket makes the parent decline its build (as on HPRE301's accordion)
 			if (!capFree || !capFree.length || opts?.nested || dropNotes) return out;

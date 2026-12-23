@@ -464,9 +464,11 @@ class MediaBuilder {
 			.replace(/&#39;/g, "'").replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
 			.replace(/[\[\]]/g, " "));
 		const minChars = pl.min_chars ?? 12, matchChars = pl.match_chars ?? 40;
+		const pm = DataService.Data.BoundaryBank?._meta?.opener_rule?.placed_media;   // its note stands without the «[Interactive]» mark
+		const placed = !!pm && pm.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[pm.env ?? "PLACEDMEDIA_OFF"]);
 		const recs = [...run.pastedPictures.values()]
 			.filter((r) => r.admitted && r.afterRed && !r.placed && r.where)
-			.map((r) => ({ r, key: fold(r.where.after).slice(0, matchChars).trim() }))
+			.map((r) => ({ r, key: fold(r.where.after).slice(0, matchChars).trim(), bare: placed ? fold(String(r.where.after).replace(/^\W*interactive\s*\]\s*(?=\S)/i, "")).slice(0, matchChars).trim() : "" }))
 			.filter((x) => x.key.length >= minChars)
 			.sort((x, y) => (x.r.order ?? 0) - (y.r.order ?? 0));
 		if (!recs.length) return html;
@@ -490,8 +492,9 @@ class MediaBuilder {
 		}
 		if (!notes.length) return html;
 		const byAt = new Map();
-		for (const { r, key } of recs) {
+		for (const { r, key, bare } of recs) {
 			let k = notes.findIndex((x) => x.text.includes(key));
+			if (k < 0 && bare.length >= minChars) k = notes.findIndex((x) => x.text.includes(bare));
 			if (k < 0) continue;
 			// one Word paragraph the page split into notes (a link between its words): the picture follows the last of them —
 			// the next note right after this one whose opening words are still the paragraph's words
@@ -1098,6 +1101,8 @@ class MediaBuilder {
 				if (r.length > 1) return "multi";
 				if (r.length === 1) return { start: sec(r[0][1], r[0][2]), end: sec(r[0][3], r[0][4]) };
 			}
+			const fr = dl.from;   // «[From 3:28]» (dialects.from; env VIDTIMEFROM_OFF)
+			if (start === null && fr && fr.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[fr.env ?? "VIDTIMEFROM_OFF"])) { const m = text.match(new RegExp(fr.pattern, "i")); if (m) start = sec(m[1], m[2]); }
 			if (start === null && dl.start_pattern) { const m = text.match(new RegExp(dl.start_pattern, "i")); if (m) start = sec(m[1], m[2]); }
 			if (end === null && dl.end_pattern) { const m = text.match(new RegExp(dl.end_pattern, "i")); if (m) end = sec(m[1], m[2]); }
 		}
@@ -1127,6 +1132,16 @@ class MediaBuilder {
 	 * @param {ConversionRun} run - the run (wtBlocks, mediaItems, the ids the media builder handled)
 	 * @returns {string} the body
 	 */
+	/**
+	 * THE ADDRESS TYPED IN BRACKETS AFTER ITS NAME. «Accessible Chef (https://accessiblechef.com/recipes/)»: the closing bracket went into the
+	 * address, so the link opened nothing, and the opening one stayed on the button. Data elements.link_bracket; env LINKBRACKET_OFF.
+	 */
+	static linkBracketPostpass(bodyHtml) {
+		const c = DataService.Data.EmitTemplates.elements?.link_bracket;
+		if (!c || c.enabled === false || !bodyHtml || (typeof process !== "undefined" && process.env && process.env[c.env ?? "LINKBRACKET_OFF"])) return bodyHtml;
+		return bodyHtml.replace(/<a href="(https?:[^"()]*)\)"([^>]*)>([\s\S]*?)<\/a>/g, (w, u, rest, inner) => `<a href="${u}"${rest}>${inner.replace(/\s*\((?=\s*(?:<\/|$))/, "")}</a>`);
+	}
+
 	static videoTimePostpass(bodyHtml, run) {
 		const c = DataService.Data.EmitTemplates.elements?.video_time_range;
 		const w = c?.widget_postpass;
@@ -1134,9 +1149,22 @@ class MediaBuilder {
 		if (typeof process !== "undefined" && process.env && (process.env[c.env ?? "VIDTIME_OFF"] || process.env[w.env ?? "VIDTIMEWIDGET_OFF"])) return bodyHtml;
 		if (!bodyHtml || bodyHtml.indexOf("/embed/") < 0) return bodyHtml;
 		const done = run?._timeParamsIds ?? new Set();
-		const cache = new Map();
+		const cache = new Map(), nth = new Map();
+		// A VIDEO TYPED IN SEVERAL PLACES: each player takes the times typed at its own place, none where the writer typed none
+		// (widget_postpass.each_place; env VIDTIMEEACH_OFF)
+		const ep = w.each_place, epOn = !!ep && ep.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ep.env ?? "VIDTIMEEACH_OFF"]);
+		const own = (id) => {
+			const places = this.#cropPlaces(id, run, c);
+			const players = (bodyHtml.match(new RegExp(`/embed/${id}[?"]`, "g")) ?? []).length;
+			return places.length > 1 && places.length === players && new Set(places).size > 1 ? places : null;
+		};
 		return bodyHtml.replace(/(youtube(?:-nocookie)?\.com\/embed\/)([\w-]{11})(?=")/g, (whole, host, id) => {
 			if (done.has(id)) return whole;
+			if (epOn) {
+				if (!nth.has(id)) nth.set(id, { places: bodyHtml.includes(`/embed/${id}?`) ? null : own(id), at: 0 });
+				const n = nth.get(id);
+				if (n.places) return whole + n.places[n.at++];
+			}
 			if (!cache.has(id)) cache.set(id, this.#cropFor(id, run, c));
 			return whole + cache.get(id);
 		});
@@ -1385,6 +1413,24 @@ class MediaBuilder {
 			i = end; open.lastIndex = end;
 		}
 		return out + one(src.slice(i));
+	}
+
+	/** The query typed at each place the Writers Template types a video's address, in order («» where none is typed). */
+	static #cropPlaces(id, run, c) {
+		// «0- 1.01» — a clip from the very beginning, its start typed as a bare nought (each_place.zero_start_pattern)
+		const zp = c.widget_postpass?.each_place?.zero_start_pattern;
+		const add = (s) => {
+			let r = this.#readCrop(s, c);
+			const z = !r && zp ? String(s ?? "").match(new RegExp(zp, "i")) : null;
+			if (z) r = { start: null, end: Number(z[1]) * 60 + Number(z[2]) };
+			out.push(r === "multi" ? "" : this.#cropQuery(r));
+		};
+		const out = [];
+		for (const b of (run?.wtBlocks ?? [])) {
+			const cells = b?.kind === "para" ? [b.text] : b?.kind === "table" && Array.isArray(b.rows) ? b.rows.flat() : [];
+			for (const x of cells) if (String(x ?? "").includes(id)) add(x);
+		}
+		return out;
 	}
 
 	/** The one crop written beside a video id in the run's Writers Template blocks and Media List rows, as a query. */

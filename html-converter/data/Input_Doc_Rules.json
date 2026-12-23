@@ -26,7 +26,19 @@
 		"_doc": "A LESSON TYPED INSIDE A PROOFREADING-COLUMN TABLE IS THE PAGE'S OWN CONTENT. A writer wraps each lesson in a table whose header row names the proofreading columns after the lesson's («English / Te Reo ║ PR1 ║ PR2») and whose one content row holds the whole lesson, nested tables included, in its first cell, every other cell empty (TRM1FUN116). Read as a table, the tags in that cell took the whole lesson with them: the accordion tag put the page into its hand-off box. The header row is dropped and the first cell of each content row is read in the table's place. Only a top-level table whose header cells after the first all match header_cell_pattern and whose content rows hold nothing outside their first cell is read this way; an answer-space sort table keeps its empty columns and stays whole. Env PROOFTBL_OFF.",
 		"enabled": true,
 		"env": "PROOFTBL_OFF",
-		"header_cell_pattern": "^\\s*PR\\s?\\d\\s*$"
+		"header_cell_pattern": "^\\s*PR\\s?\\d\\s*$",
+		"one_column": {
+			"_doc": "The same wrapper with no proofreading columns: a table of one column headed «English / Te Reo» whose content row opens with the lesson's «[Title bar]» (TRM1FUN118, every lesson). Its lessons stood as one hidden table each. Env PROOFONECOL_OFF.",
+			"enabled": true,
+			"env": "PROOFONECOL_OFF",
+			"head_pattern": "^English\\s*[/|]?\\s*Te\\s+Reo(?:\\s+Māori)?$",
+			"opens_pattern": "^\\[\\s*title\\s*bar\\s*\\]"
+		}
+	},
+	"audio_example_rows": {
+		"_doc": "A TABLE WHOSE EVERY ROW OPENS WITH AN AUDIO BUTTON IS A LIST OF EXAMPLES. «[Item4][Audio] He pene ║ He pene tēnei. ║ This (near me) is a pen.» (TRM1FUN117): the published table has no heading row, and the words beside the audio tag, which the next cell opens with, name the sound file and are not printed. Env AUDIOROWS_OFF.",
+		"enabled": true,
+		"env": "AUDIOROWS_OFF"
 	},
 	"alert_link_brackets": {
 		"_doc": "AN ALERT TAG WITH ITS ADDRESSES IN BRACKETS KEEPS ITS SENTENCE. A course writer types «[alert.top.] (address) (address) Not sure about a word? Visit the Collins Dictionary …», where the sentence's own words already carry the two links. Read as written, the box closed over the bracketed addresses and the sentence fell outside it. When every bracketed address is also linked in the paragraph, the bracketed copies leave the tag's line. Env ALERTLINKPARENS_OFF.",
@@ -369,6 +381,29 @@
 			"env": "INLINEBOLDTAG_OFF",
 			"pattern": "\\u{1f534}\\[RED TEXT\\](\\s*\\[\\s*body\\s*\\]\\s*)\\[\\s*bold\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}([^\\u{1f534}\\n]{1,120}?)\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*end\\s*bold\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}(\\s*[^\\n]{0,2})"
 		},
+		"split_mark": {
+			"_doc": "A MARK HALF BLACK, HALF RED IS ONE MARK. «To summarise ideas. [Cor» in black and «rect answer]» in red (ENWJ304, sixty times): the right answer's mark was cut in two, no quiz reader knew it, and the halves were printed. Env SPLITMARK_OFF.",
+			"enabled": true,
+			"env": "SPLITMARK_OFF",
+			"pattern": "\\[([a-z ]{0,14})(\\u{1f534}\\[RED TEXT\\]\\s*)([a-z ]{1,16}\\])",
+			"whole": "^correct(?:\\s+answers?)?\\]$"
+		},
+		"inline_hint": {
+			"_doc": "A HINT TYPED IN ITS SENTENCE. «He aha + demonstrative [hint button: Remember: a demonstrative is a word that points to something …]?» (TRM1FUN117): the hint's own words stand in the tag. It was read as the start of an activity and took the example tables after it. The published pages keep the line whole with the hint's button at its end and its words under it. Env HINTSENTENCE_OFF.",
+			"enabled": true,
+			"env": "HINTSENTENCE_OFF",
+			"tag": "\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*hint\\s*(?:button)?\\s*:\\s*([^\\[\\]\\u{1f534}]{6,300}?)\\s*\\]?\\s*\\[\\/RED TEXT\\]\\u{1f534}",
+			"button": "<span class=\"hint\"></span>",
+			"content": "<div class=\"hintDropContent\">\n<p>{text}</p>\n</div>"
+		},
+		"word_colours": {
+			"_doc": "WORDS THE WRITER ASKED TO COLOUR ARE PART OF THEIR SENTENCE. «Ko + subject [word highlighter: tertiary-3] + additional information» (TRM1FUN117 and TRM1FUN118): the word is typed red with its colour beside it. The tag was read as a word-select activity, so every example table was left as an empty box and every sentence was cut where the word stood. The published pages write the word in its colour (<span colour=\"tertiary-3\">) inside a wordHighlighter. Env WORDCOLOUR_OFF.",
+			"enabled": true,
+			"env": "WORDCOLOUR_OFF",
+			"tag": "\\[\\s*(?:word|letter|phrase)s?\\s*highlight(?:er|ing)?\\s*[:–-]\\s*(primary|secondary|tertiary)\\s*-\\s*([1-5])\\s*\\]",
+			"span": "<span colour=\"{colour}\">{word}</span>",
+			"wrapper_class": "wordHighlighter"
+		},
 		"inline_format_pairs": {
 			"_doc": "A «[bold] words [end bold]» or «[italics] words [end italics]» pair typed in the middle of a line formats the words where they stand and keeps the line whole. Env INLINEPAIR_OFF.",
 			"enabled": true,
@@ -539,6 +574,12 @@
 					"(\\[\\s*link\\s+audio\\s*\\]\\s*add\\s+a\\s+link\\s+to\\s[^.\\n]*\\.)"
 				]
 			},
+			"brace_closed_tag": {
+				"_doc": "A red tag closed with the wrong bracket («[Button} Go to journal.») is the tag the writer meant; it printed as lesson text. Env BRACETAG_OFF.",
+				"enabled": true,
+				"env": "BRACETAG_OFF",
+				"pattern": "(\\u{1f534}\\[RED TEXT\\]\\s*)\\[\\s*(button)\\s*\\}"
+			},
 			"close_box_ends": {
 				"_doc": "A writer's «[close alert box]» below an alert or important box it opened closes that box: it is read as «[end alert]». Env CLOSEBOXEND_OFF.",
 				"enabled": true,
@@ -658,6 +699,15 @@
 		},
 		"collapse_whitespace_only_note": "(As in OSBY201-03.) A merged red span whose entire content is WHITESPACE (a writer mis-coloured a space/tab red) is NOT wrapped in a [RED TEXT] marker — it is emitted as a single plain space. Without this, PageSplitter treats the empty marker as a standalone item and FRAGMENTS the paragraph (OSBY201-03 '**Banter is** like playful teasing' split into two <p> at a red space). A red span with any non-whitespace content (a real [tag]/instruction) is untouched — the strip fires ONLY on pure whitespace, so it can never drop a tag. Read by DocxExtractor.#parseParagraph; env REDWS_OFF turns it off.",
 		"note": "Verified against OSAH401 Writers Template.docx: writers use ff0000 (Word default red) and ee0000. Other colours observed (316757 green, 3494ba blue, 00b050 green, bfbfbf grey) are content emphasis, never tags. New red shade seen in the wild = append the hex here."
+	},
+	"answer_shading": {
+		"_doc": "THE ANSWER MARKED BY COLOUR. ENGC301 1D, ENGC401 1A, ENGR301 3A, ENGR302 6A, ENGC302, ENGS201, CEDR501, PWY1002 and TRR114 give the answers of a tick table by colouring the right empty cell («Yes ║ No ║ » over «‹red› ║ ║ Good on ya.»): the converter read the words only, so the quiz arrived with no answers and stayed on the hand-off page. In a table where nearly every row has exactly ONE coloured empty cell beside a plain empty one, all of one colour and in more than one column, that cell carries the writer's tick. Env ANSWERSHADE_OFF.",
+		"enabled": true,
+		"env": "ANSWERSHADE_OFF",
+		"min_rows": 3,
+		"min_share": 0.8,
+		"plain_fills": "^(?:auto|f{6})?$",
+		"mark": "🔴[RED TEXT] ✔ [/RED TEXT]🔴"
 	},
 	"table_markers": {
 		"rule": "Docx tables are serialised into the corpus text-table form so the same downstream parsing applies to fresh uploads and the historical parsed corpus.",

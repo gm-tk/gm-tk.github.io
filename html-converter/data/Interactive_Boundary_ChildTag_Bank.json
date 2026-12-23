@@ -57,6 +57,7 @@
 				"min_words": 5,
 				"end_pattern": "[.?!:][\"”’')]*$",
 				"deny_pattern": "\\bactivity\\s*\\d|^\\W*:",
+				"close_after": "\\bbutton\\b.{0,30}\\bjournal\\b",
 				"as": "[body]"
 			},
 			"placed_media": {
@@ -65,9 +66,13 @@
 				"env": "PLACEDMEDIA_OFF",
 				"pattern": "^\\W*interactive\\s*\\]\\s*(?:please\\s+)?(?:(?:just|only)\\s+)?(?:embed|insert|include|clip|use|can this just be presented as audio)\\b",
 				"bare_pattern": "^\\W*interactive\\W*$",
-				"bare_words_pattern": "^\\W*(?:link\\W+)?(?:\\(?reference:|extract from|just \\d)",
+				"bare_words_pattern": "^\\W*(?:link\\W+)?(?:\\(?reference:|extract from|just \\d)|^\\W*link\\W*$",
 				"deny_pattern": "flip|venn|cloze|drop|drag|carou|slide\\s?show|continuum|diagram|bubble|alert|template|quiz|activity table|hover|modal|accordion|tabs?\\b|button|game|match|tool|poll|slider|tick",
-				"bare_as": "[body]"
+				"bare_as": "[body]",
+				"clip_pattern": "^\\W*just\\s+\\d{1,2}\\s*[.:]\\s*\\d{2}\\s*[-–—]",
+				"label_pattern": "^\\s*source\\s+\\d+\\s*:\\s*$",
+				"address_scraps": [["^\\s*\\[\\s*(https?://\\S+?)\\s*\\]\\s*$", "$1"], ["(https?://\\S+)\\s+from:\\s+(?=https?://)", "$1 "]],
+				"_doc_mend": "ANZH301 and ANZH302: «Just 00.00–01.42: Introduction …» after the tag is the clip note (a red note, not lesson text); «Source 2:» in red names the words after it for the task; the bracket and the «from:» between two addresses are no lesson words."
 			},
 			"click_drop_section": {
 				"_doc": "ACT-35 r1601: «[Click Drop Activity 1] 4A [Click drop Image] Active Listening … [End Click Drop Activity 1]» (XDLS908 lessons 3 to 8): the black words after the tag are the numbers of the activity boxes the part holds, so it is a part of the lesson, not a click drop. The publisher printed every one of them on the page as an ordinary run of headings, videos and boxes. Read as a click drop, the whole part (its headings, paragraphs and videos) stood only on the hand-off page. The tag, its picture tag and its closing tag go: the picture was only the thing to click, and none of the XDLS908 ones was published (its address stays in the run's notes). A click drop with a title after its tag («[Click Drop Activity 1A with embedded image] Learn by heart») is untouched.",
@@ -77,6 +82,11 @@
 				"ids_pattern": "^(?:\\W*\\d{1,2}[A-Z]\\b)+\\W*$",
 				"image_pattern": "^\\W*click\\s*drop\\s+image\\W*$",
 				"note_pattern": "^\\W*click\\s*drop\\s+activity\\s+lessons\\b",
+				"_doc_ends": "The part's own words stay: the name beside its picture tag («Poster», «Memes», «T Shirt Design») is its heading when the writer types no heading after it, as published; its closing tag, or the next part's tag where none is typed, ends the activity above it (a drag and drop ran on into the next part); an activity taken from another module («[Activity 4A signs and symbols from …]» in part 8A) takes the part's number.",
+				"name_tag": "[H3]",
+				"end_tag": "[End activity]",
+				"heading_tags": ["h1", "h2", "h3", "h4", "h5", "heading"],
+				"borrowed_pattern": "(\\[\\s*activity\\s+)(\\d{1,2}[A-Z])\\b[^\\]]*\\bfrom\\b",
 				"end_pattern": "^\\W*end\\s+click\\s*drop\\s+activit(?:y|ies)\\b"
 			},
 			"video_set": {
@@ -333,8 +343,31 @@
 					"titled": "^\\**\\s*activity\\s*\\[?\\s*(\\d{1,2}[a-z])\\s*\\]?\\s*[:–—-]?\\s*(\\p{Lu}[^.?!:\\[\\]()]*)?$",
 					"widget_first": "^\\[([^\\]]+)\\]\\s*activity\\s+(\\d{1,2}[a-z])\\s*:?\\s*(\\p{Lu}[^.?!:\\[\\]()]*)?$",
 					"widget_words": "\\b(?:answer\\s+select|check\\s*box(?:es)?|slider|drag\\s*(?:and|&)\\s*drop|reorder|quiz|multi\\s*-?\\s*choice|drop\\s*-?\\s*down|word\\s+select|flip\\s*cards?|typing|self\\s*-?\\s*check|crossword|memory\\s+game)\\b",
-					"title_max_words": 8
+					"title_max_words": 8,
+					"heading_tags": ["h2", "h3", "h4", "h5"]
 				}
+			},
+			"request_before_heading": {
+				"_doc": "A REQUEST TYPED ABOVE ITS HEADING. «[drag and drop]» or «[Activity 2B] [drag and drop]», then «[H3] Who is the letter for?», the words and the table (WJFUN109, SCBI202, SSPE107, SSEA203, FRFUN07, …): the heading closed the box before it held anything, so the page said «no content captured» and printed the answers loose. The published pages have the heading over the interactive. The request is read after its heading when a table or marked answers follow before the next heading. Env REQHEAD_OFF.",
+				"enabled": true,
+				"env": "REQHEAD_OFF",
+				"_types": "Only quizzes and drag activities: under «[accordion]», «[tabs]», «[flip cards]» or «[memory game]» the heading is the first panel's own title (CEDR501, OSSM501, ENWJ106).",
+				"types": "quiz|multi|radio|drag|typing|type the answer|drop\\s*down|self.?check|tick|select|reorder|order",
+				"not_types": "accordion|tab|flip|carousel|slide|click|modal|memory|hint|bubble|upload|dropbox",
+				"heads": "^h[2-6]$",
+				"activity_pattern": "^\\s*(\\[\\s*(?:end\\s+)?activity[^\\]]*\\])\\s*(\\[.+\\])\\s*$",
+				"stops": "^(?:h[1-6]|activity|end activity|lesson|end page|page break|page|title)$",
+				"answer_pattern": "^\\W*(?:q\\s*\\d+\\s+)?(?:correct\\b|answers?\\W*$)",
+				"look": 24,
+				"table_within": 6
+			},
+			"answer_pop_out": {
+				"_doc": "A RIGHT ANSWER WITH ITS OWN POP-OUT IS ONE MARK, NOT A NEW WINDOW. Under a quiz the writer types «b. why and what if. [Correct] [Pop-out] Asking \u201cwhy\u201d helps us go deeper.» (XGF9004, every quiz of lessons 1 to 9): the line was read as a pop-up window, so the quiz was cut off at its first right answer and the rest left as a second box. The answer mark leads; the quiz's own reader sets the words as the choice's feedback. Env ANSPOPOUT_OFF.",
+				"enabled": true,
+				"env": "ANSPOPOUT_OFF",
+				"tag_pattern": "^\\s*\\[\\s*correct(?:\\s+answer)?\\s*\\]\\s*\\[\\s*pop\\W*(?:out|up)[^\\]]*\\]\\s*$",
+				"tag": "correct",
+				"join_gap": 4
 			},
 			"merged_id_title": {
 				"_doc": "THE MERGED ITEM'S NUMBER-AND-TITLE LINE IS THE NEXT BOX'S TITLE. A writer merging an activity from another course types «[Merged Item] 6EOther countries» — the new number glued to the title — and then the opener «[Rename Activity 2D to become 6E]» with the old resource's address; the published page opens box 6E with the h3 «Other countries». The line printed as a paragraph «6E Other countries» in the box before. A merged-item tag line whose words are an activity number and a title, followed within a few items by the opener of that same number, gives that box its title (the number dropped) and prints nothing itself. Env MERGEDIDTITLE_OFF.",
@@ -443,6 +476,14 @@
 						"min_rows": 2,
 						"ignore_pattern": "\\[?\\s*MTK\\s*Quiz(?:\\s*content)?\\s*\\]?|\\bgo\\s+to\\s+(?:the\\s+)?quiz\\b|\\[?\\s*written\\s+response\\s*\\]?",
 						"deny_pattern": "\\b(?:arrang\\w+|match\\w*|plac(?:e|ing)\\s+(?:the|each|these|them|it)|put\\s+(?:the|each|these|them)|emojis?|select\\w*|complete\\s+the\\s+(?:chart|table|sentences?)|correct\\s+(?:column|place|order|answers?)|embedded|dev|developer|cs|designer)\\b|_{3,}"
+					},
+					"plain_task": {
+						"_doc": "MED-13: EVERYDAY WORDS OF A TASK ARE NO WIDGET REQUEST. «Choose three of the sentences and ask your supervisor to record you» over a table of sentences (BLL274 1E), «Highlight the topic sentences … in your journal» over two paragraphs (ENGR201 4B), «Select a weird or wonderful creature … and write a 5Ws poem» (ENGJ302 6B), a cell naming the car «radio» or a «game»: choose, select and highlight are widget words to untyped_table, so the learner's table went to the hand-off page as an unknown interactive; the published pages show it as a table or as text in its activity. words are taken out before the span is read again; it is let through only when a table of at least min_rows rows stands there and no word of deny_pattern (an answer that can be right, a request to match or to drag) is said. Every other fence of untyped_table holds. Env PLAINTASK_OFF.",
+						"enabled": true,
+						"env": "PLAINTASK_OFF",
+						"min_rows": 2,
+						"words": "\\b(?:choose\\s+(?:a|an|the|one|which|from)|select(?:ion)?(?:\\s+(?:a|an|the|one|your|from))?|arrangements?|droplets?|clicked|highlight|(?:car\\s+)?radio|(?:video\\s+|board\\s+)?games?|shape\\s+cards?|click\\s+(?:here|on\\s+the\\s+(?:link|images?|video|button)))\\b",
+						"deny_pattern": "\\b(?:correct\\w*|incorrect|right\\s+(?:answers?|one|word)|options?\\s+below|best\\s+(?:fits?|match\\w*|describes?)|self|auto\\w*|answers?\\s+guide|drag\\w*|match\\w*)\\b"
 					},
 					"extra_families": {
 						"_doc": "THE FAMILIES MEASURED SINCE: further module families whose human build shows an untyped activity's table as plain content (a Spanish internal-assessment practice table, SPA1004 12A: «You will interact in spoken Spanish …» typed as a one-cell table). Env UNTYPEDEXTRA_OFF.",
@@ -575,6 +616,9 @@
 					"_doc": "The same for a last [Body] paragraph (and the plain paragraphs after it) with no list or heading, when the widget could not be built and stands as a hand-off box: «[body] Ka pai! You are becoming a skilled number detective.» after a drop-down's sentences (MXDI109), «[Body] When you have finished your list of words, read them back to …» after the flip cards (BLL254). The published pages show it outside the widget in about sixty of the sixty-three boxes read. A quiz, a typing box and the word games keep theirs (it is their question). A numbered line, a line ending in a colon and an address keep the stretch in the box. Env PAGEBODY_OFF.",
 					"enabled": true,
 					"env": "PAGEBODY_OFF",
+					"reveal_types": ["hint", "hintSlider", "modal", "clickDrop", "accordion", "tabs"],
+					"reveal_min_words": 8,
+					"_doc_reveal": "A widget that hides its words keeps the paragraph typed straight after its label, picture or heading: «[Hint button] Need help? [body] Email or phone your kaiako …» (MXDI104, MXDI109), the stories of HES1006's pop-ups, the third picture of SSCI205's click-to-reveal. It was printed openly and the hand-off entry was left with only the label.",
 					"next_line": true,
 					"unnamed_activity": true,
 					"media_tags": ["image", "video", "audio"],
@@ -680,6 +724,15 @@
 				"number_pattern": "^\\[\\s*accordion\\s*(?:(?:tab|panel|item)\\s*)?(\\d{1,2})\\b",
 				"closer_tags": ["end accordion"],
 				"other_interactive_stops": true,
+				"stop_tags": ["h1", "activity", "end activity", "lesson", "end page", "page break"]
+			},
+			"numbered_slides_absorb": {
+				"_doc": "SLIDE N HOLDS EVERYTHING UP TO SLIDE N+1. «[slideshow] / [slide 1] [image] … / [speech bubble] … / [slide 2] …» (MXDI104), «[slideshow] / [slide 1] / [Multichoice] … / [slide 2] / [Multichoice] …» (MXDI211): the bubble or the question typed inside slide 1 closed the slideshow, and every later slide shipped loose. While slide N+1 lies ahead, an interactive in slide N is that slide's own (its box nested in the slide); in the last slide only one of a kind the slides before it hold.",
+				"enabled": true,
+				"env": "SLIDESERIES_OFF",
+				"types": ["carousel"],
+				"number_pattern": "\\[\\s*slide\\s*(\\d{1,2})\\b",
+				"not_with": "\\b(?:typ(?:e|ing)|drop\\s*down|quiz|drag|sort|match|reorder)\\b",
 				"stop_tags": ["h1", "activity", "end activity", "lesson", "end page", "page break"]
 			},
 			"numbered_series_absorb": {
@@ -792,6 +845,15 @@
 			"_conversation_absorbs_clickdrop_note": "A CONVERSATION speechBubble (its invocation carries the 'Conversation layout' cue) absorbs an immediately-following clickDrop as its inline response reveal — the writer's 'Click to see its response:' + [Click drop] (front/drop) is the last chatbot turn (OSAI401-01 Prompt 4). The conversation builder renders it as the last bubble's CLICK reveal (button + clickDropContent), per the WT's literal [Click drop] — NOT the human's non-derivable hover. The clickDrop's [front]/[drop] members are then collected; a following [body] still terminates (the face/reveal-member rule). Read by InteractiveScanner.#swallowMembers.",
 			"_table_qualifier_note": "TABLE-QUALIFIED widget: when an inline-marker tag ALSO carries one of these qualifier tags ([Table wordSelect]), it is a STANDALONE table-data interactive (the human builds a clickable table) — NOT an inline highlight. The InteractiveScanner skips the inline-marker dissolution and starts a normal bundle that captures the following table, so the widget is WRAPPED in a placeholder instead of leaking as a raw <table> (OSAI401-01 Activity 1A '[Table wordSelect] What can AI do'). Read by InteractiveScanner.",
 			"_inline_markers_note": "INLINE MARKERS: these widget types are NOT standalone block widgets — they annotate text INLINE. Two roles, two lists:\n  • inline_markers ([highlight text]/[word select] → wordSelect/wordHighlighter): the human highlights text via the wordHighlighter class ON the surrounding container (e.g. a flip-card's back face). These get BOTH roles — (a) ABSORBED as a plain member when another widget is open (so XGF9001's back 'Being [highlight text] gifted means…' stays ONE back), and (b) standalone, the marker is dropped and the text renders as free body.\n  • standalone_inline_markers ([rollover/hover/mouseover definition] → infoTrigger): the human wraps the PRECEDING word in an inline <span class=\"infoTrigger\" info=\"…\"> tooltip (far more often than a block div). These get ONLY role (b) — a STANDALONE one (in body text) is dropped so it cannot swallow the rest of the page (as in SSFUN07-00/PHE1008-00). They are NOT absorbed inside an open widget (role a): inside a widget they TERMINATE as normal, because absorbing them would corrupt ENGS101's compound-word flip-cards (the [Rollover definition] CS-notes in the card region would be pulled into the build). The infoTrigger hover payload is left to the interactive build (the annotated word renders as readable plain text).",
+			"next_bubble_picture": {
+				"_doc": "THE NEXT BUBBLE'S PICTURE. A writer types a speech bubble and its picture on one line, «[Image] avatar Tina standing arm out <link> [speech bubble] Think of an algorithm …», straight after a set of click-to-reveals (TEDC402 lesson 7). The set's capture ended at the bubble and kept the picture, so once the set was built the picture was on neither page. The picture and its notes are given back to the bubble.",
+				"enabled": true,
+				"env": "BUBBLEPICBACK_OFF",
+				"bubble_tags": [
+					"speech bubble"
+				],
+				"image_tag": "image"
+			},
 			"trailing_media_extract": [
 				"video",
 				"audio"
@@ -864,6 +926,20 @@
 			"face_excludes_invocation_note": "(As in OSBY201-01.) For a DATA-TABLE widget (uses_data_table:true), body_terminates_after_face counts a face tag only on a genuine captured face MEMBER (a [front]/[back]/[drop]/[answer], which parses as a SUBTAG), NOT on the widget's OWN invocation whose MODIFIER words can coincide with a face word: [reorder – show answer] parses to tags [reorder, answer]; [Multichoice – correct answers are in red] -> [mcq, answer]; [click and drop on answers] -> [click drop, answer]. Counting the invocation would make the FIRST following [body] falsely terminate the bundle, so the data-table widget would capture NOTHING and its data table would leak outside the activity (OSBY201-01 1B reorder: 'no content captured' + a leaked <table>). The invocation is INTERACTIVE; genuine face members are SUBTAG — so InteractiveScanner.#swallowMembers skips INTERACTIVE-directive members in the sawFace test. SCOPED to uses_data_table widgets: for those a following table is unambiguously the widget's data (post-table body-termination is body_terminates_after_table), so suppressing the false face-terminator cannot over-capture free body; the true FACE/REVEAL widgets (flipCard/clickDrop/speechBubble) keep the plain face rule, and non-table pop-ups (modal 'Pop up with answer') are not covered. Env FACEINVOKE_OFF counts the invocation.",
 			"face_empty_keeps_body": true,
 			"face_empty_keeps_body_note": "(As in OSAI501-04.) An EMPTY face ([back]/[front] with no inline content) takes its content from the FOLLOWING [body] ELEMENT(s) — the [Front]/[H5] title [image]/[back]/[body] card form. That [body] is the face content, NOT a free-body section break, so body_terminates_after_face is suppressed while the most-recent face is still empty. The inline-content-face form (XGF9001 2-flipcards) still terminates. env FACEBODY_OFF.",
+			"marked_columns_table": {
+				"_note": "MRK: A TABLE WHOSE TOP CELLS NAME THE INTERACTIVE. The writer types a set of tabs as a table with no [tabs] line over it: every cell of the first row opens «[Tab Title 1] Conversation 1» (FRNO901, ten tables; FRNO902) and the cells under it are the panels; or every top cell opens «[Front] …» with «[Reverse] …» in the same cell (PWY1001), or «[drop click title] …» (ENGI400). No red tag there opens an interactive, so the whole table was hidden as one it could not show. Every filled cell of the first row must open with the pattern and there must be min_columns of them. The published pages build tabs, flip cards and click-drop buttons. Env TBLMARKS_OFF.",
+				"enabled": true,
+				"env": "TBLMARKS_OFF",
+				"ticks": {
+					"_note": "AGR: A TABLE OF TICKS. «Open ║ Closed ║ Example» with one tick a row (ENGC302 2A, ENGS201 4C) names no interactive: the published pages build the true / false style quiz. A tick here is the one the reader wrote from the coloured cell or a ✔ of the writer's own, alone in its cell, exactly one a row, in more than one column. Env ANSWERGRID_OFF.",
+					"enabled": true, "env": "ANSWERGRID_OFF", "type": "radioQuiz", "canon": "radio quiz", "min_rows": 3, "tick": "^(?:✔|✓|✅)$"
+				},
+				"rules": [
+					{ "type": "tabs", "canon": "tabs", "min_columns": 2, "lead": "^\\[?\\s*tab(?:\\s*\\d+)?(?:\\s*title)?(?:\\s*\\d+)?\\s*\\]" },
+					{ "type": "flipCard", "canon": "flip card", "min_columns": 2, "lead": "^\\[?\\s*front\\b[^\\]]*\\]?", "needs": "\\[\\s*(?:reverse|back)\\b" },
+					{ "type": "clickDrop", "canon": "click drop", "min_columns": 1, "lead": "^\\[?\\s*drop\\s*click\\s*title\\s*\\]" }
+				]
+			},
 			"face_table_capture": {
 				"enabled": true,
 				"require": [
@@ -1322,6 +1398,13 @@
 				"_doc": "THE UPLOAD BUTTON AFTER ANY WIDGET'S DATA IS THE ACTIVITY'S BUTTON. «[typing] <table> / [Button] Go to dropbox / [End activity]» (JPN1004 5.0, PWY1005 2.0, ENWJ108 6.0, SSPE107 5.0, BLL273 2.0): the member walk took the button into the interactive's capture, so the learner had no way to send the work; the published pages show it under the widget, in the activity. The walk ends at a clean [button] tag whose own words name the dropbox, once the capture holds content and no panel or table of the widget follows.",
 				"enabled": true,
 				"env": "UPBTNTAIL_OFF",
+				"journal": {
+					"_doc": "THE JOURNAL BUTTON AFTER A WIDGET'S DATA IS THE ACTIVITY'S BUTTON TOO. «[drag and drop] <table> / [Button] Complete activity 1A in your learning journal» (AGH1004, XGF9003): the box took the button and a red note said it was left out; the published pages show it under the widget. Env WIDGETJOURNAL_OFF.",
+					"enabled": true,
+					"env": "WIDGETJOURNAL_OFF",
+					"types": ["dragAndDrop", "dropDown", "multiChoiceQuiz", "radioQuiz", "typing", "selectionBox", "reorder", "wordDrag", "selfCheck"],
+					"label_pattern": "^(?:go\\s+to\\s+(?:your\\s+|the\\s+)?(?:learning\\s+)?journal\\b.{0,80}|complete\\s+(?:activity|task)\\b.{0,60}\\bjournal\\W*)$"
+				},
 				"except_types": ["clickDrop", "modal"],
 				"clean_hows": ["exact", "denumbered", "denumbered_head", "exception"],
 				"label_pattern": "^(?:(?:go|upload|submit)\\s+(?:it\\s+|your\\s+\\w+\\s+)?(?:in)?to\\s+(?:the\\s+|your\\s+)?)?drop\\s*-?\\s*box\\b.{0,60}$"
