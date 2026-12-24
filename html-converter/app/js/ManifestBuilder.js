@@ -540,6 +540,7 @@ class ManifestBuilder {
 				if (seen.has(blk)) continue;   // one line per source block, deduped
 				seen.add(blk);
 				push(this.#withLinkTargets(tableRows(blk) ?? (ak ? this.#answerKeyRaw(blk, ak) : (blk.text ?? "")), blk, lt));
+				for (const h of blk._hoverBlocks ?? []) if (!seen.has(h)) { seen.add(h); push(this.#withLinkTargets(h.text ?? "", h, lt)); }
 			} else {                            // synthetic member — no source block
 				push(m.type === "black" ? (m.text ?? "") : (m.blackAfter ?? ""));
 			}

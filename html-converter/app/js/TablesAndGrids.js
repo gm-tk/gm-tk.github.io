@@ -178,6 +178,11 @@ class TablesAndGrids {
 					// Data elements.table.cell_audio_word; env CELLAUDIOWORD_OFF.
 					const aw = awCfg ? this.cellAudioWord(cells, ci, awCfg) : null;
 					if (aw) return Utils.FillTemplate(cellTpl, { content: aw });
+					// a cell that is only the writer's request for a box to type in (elements.table.cell_write_box; env CELLWRITEBOX_OFF)
+					const wb = insidePlaceholder ? null : t.cell_write_box;
+					if (wb?.enabled && /RED TEXT/.test(c ?? "") && !(typeof process !== "undefined" && process.env && process.env[wb.env])
+						&& new RegExp(wb.pattern, "i").test(String(c).replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, "").replace(/\s+/g, " ").trim()))
+						return Utils.FillTemplate(cellTpl, { content: wb.form });
 					const tr = insidePlaceholder ? null : this.cellTrack(shown, r, ci);
 					if (tr) return Utils.FillTemplate(cellTpl, { content: tr });
 					// THE WRITER'S IMAGE REFERENCE IN A KEPT CELL: a red «Image: iStock: …:» label and its address render as the
@@ -209,7 +214,7 @@ class TablesAndGrids {
 							work = (String(work).trim() ? work + (P0 ? SEP : " ") : "") + toks.join(P0 ? SEP : " ");
 							changed = true;
 						}
-						const nz = this.cellNamedPictures(work, run, norm, links, P0 ? SEP : null, irImgs ? irImgs.length : 0);
+						const nz = this.cellNamedPictures(work, run, norm, links, P0 ? SEP : null, irImgs ? irImgs.length : 0, firstIsHeader && r > 0 && this.#picturesNamedByColumn(rows, ci));
 						if (nz) { irImgs = (irImgs ?? []).concat(nz.imgs); work = nz.text; changed = true; }
 						const pz = this.cellPastedPictures(work, run, P0 ? SEP : null, irImgs ? irImgs.length : 0);
 						if (pz) { irImgs = (irImgs ?? []).concat(pz.imgs); work = pz.text; changed = true; }
@@ -277,7 +282,7 @@ class TablesAndGrids {
 					return Utils.FillTemplate(cellTpl, { content: _cell });
 				}).join("");
 			html.push(t.row_open
-				+ (isHdr && imgRowOn && /<img\b/i.test(rowHtml) ? rowHtml.replace(/<th\b/g, "<td").replace(/<\/th>/g, "</td>") : rowHtml)
+				+ (isHdr && imgRowOn && /<img\b/i.test(rowHtml) && !this.#labelsOverPictures(cells) ? rowHtml.replace(/<th\b/g, "<td").replace(/<\/th>/g, "</td>") : rowHtml)
 				+ t.row_close);
 		});
 		html.push(t.close);
@@ -1354,8 +1359,27 @@ class TablesAndGrids {
 		return MediaBuilder.CanonicalStockUrl(hits[n % hits.length]);
 	}
 
+	/** A first row whose every filled cell opens with a heading tag or a bold label, a picture under it, is still the columns' names
+	 *  (part of cell_image_link_match.short_names; env CELLPICNAME_OFF). */
+	static #labelsOverPictures(cells) {
+		if (typeof process !== "undefined" && process.env && process.env.CELLPICNAME_OFF) return false;
+		const said = cells.map((x) => String(x ?? "").trim()).filter(Boolean);
+		return said.length > 1 && said.every((x) => /^(?:\u{1f534}\[RED TEXT\]\s*\[\s*h[1-6]\s*\]\s*\[\/RED TEXT\]\u{1f534}\s*[^\s/]|\*\*[^*]+\*\*\s*(?:\/|\n|$|\u{1f534}))/iu.test(x));
+	}
+
+	/** The column's own heading says what its pictures are, and every cell under it is one tagged picture with a short name
+	 *  (cell_image_link_match.named_column; env PICCOLNAME_OFF). */
+	static #picturesNamedByColumn(rows, ci) {
+		const c = DataService.Data.EmitTemplates.body_region?.cell_image_link_match?.named_column;
+		if (!c?.enabled || (typeof process !== "undefined" && process.env && process.env[c.env])) return false;
+		const head = String(rows[0]?.[ci] ?? ""), under = rows.slice(1).map((x) => String(x?.[ci] ?? "").trim()).filter(Boolean);
+		if (!/\p{L}{3}/u.test(head) || /RED TEXT/.test(head) || new RegExp(c.deny_pattern, "i").test(head) || under.length < c.min_rows) return false;
+		const one = new RegExp(`^\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*images?\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*(?:[*_]*[\\p{L}’'-]+[*_]*\\s*){1,${c.max_words}}$`, "iu");
+		return under.every((x) => one.test(x));
+	}
+
 	/** The lines of a kept cell that are nothing but a stock picture's linked name (its [image] tag aside) become the picture: { text, imgs } or null. */
-	static cellNamedPictures(cell, run, norm, links, sep = null, offset = 0) {
+	static cellNamedPictures(cell, run, norm, links, sep = null, offset = 0, keepName = false) {
 		const sn = DataService.Data.EmitTemplates.body_region?.cell_image_link_match?.short_names;
 		if (!links?.length || !sn || sn.enabled === false || (typeof process !== "undefined" && process.env && process.env[sn.env ?? "CELLPICNAME_OFF"])) return null;
 		const cut = sep ? sep : /(\s\/\s|\n)/, bits = sep ? String(cell ?? "").split(sep) : String(cell ?? "").split(cut), imgs = [];
@@ -1374,11 +1398,11 @@ class TablesAndGrids {
 			if (!m || /^\s*[*_]*https?:/i.test(m[2])) return b;   // an address alone is read by the cell's own image path
 			if (m[1] && !isTag(m[1])) return b;
 			// a tagged picture with a long linked name is placed by the cell's own reading (cell_image_link_match.min_anchor_length)
-			if (m[1] && m[2].replace(/\s+/g, " ").trim().length >= (DataService.Data.EmitTemplates.body_region?.cell_image_link_match?.min_anchor_length ?? 8)) return b;
+			if (m[1] && !keepName && m[2].replace(/\s+/g, " ").trim().length >= (DataService.Data.EmitTemplates.body_region?.cell_image_link_match?.min_anchor_length ?? 8)) return b;
 			const u = this.StockNameLink(m[2], links);
 			if (!u) return b;
 			imgs.push(this.cellImage(u, run).join(""));
-			return `⟦CV2IMG${offset + imgs.length - 1}⟧`;
+			return `⟦CV2IMG${offset + imgs.length - 1}⟧${keepName ? (sep ?? " ") + m[2].trim() : ""}`;
 		});
 		// a cell that still holds a tagged picture of its own keeps that path for all of them
 		const left = out.some((b) => [...b.matchAll(/\[([^\]\[]{3,40})\](?!\s*pasted:)/g)].some((x) => x[1] !== "RED TEXT" && isTag(x[1])));

@@ -1,4 +1,13 @@
 {
+	"media_replacement": {
+		"_doc": "THE REPLACEMENT PICTURE. Some Media Lists end in a column that gives an iStock picture to use in place of a Shutterstock one («Shutterstock replacement image», BLL246, BLL251, BLL255): all 30 of those rows are built with the iStock picture on the published pages. The new address takes the old one's place everywhere in the module, its acknowledgement included.",
+		"enabled": true,
+		"env": "STOCKSWAP_OFF",
+		"old_address": "shutterstock\\.com\\/[^\\s?#]*-(\\d{6,12})(?:\\.\\w{2,4})?(?:$|[?#\\s])",
+		"new_address": "https?:\\/\\/[^\\s]*istockphoto\\.com\\/\\S*(?:gm-?|\\/id\\/|id\\/)\\d{6,12}\\S*",
+		"any_old_address": "https?:\\/\\/[^\\s\\]\\[<>|║]*shutterstock\\.com\\/[^\\s\\]\\[<>|║?#]*-{id}(?!\\d)(?:\\.\\w{2,4})?(?:\\?[^\\s\\]\\[<>|║]*)?",
+		"source": "iStockphoto"
+	},
 	"link_replacement_address": {
 		"_doc": "THE WRITER'S RED REPLACEMENT ADDRESS IS THE ONE TO USE. A writer links a standard's number and types, in red straight after it, the address to use instead: «Unit Standard US27106 [link to 27106.pdf] [URL: https://…/28090.pdf] (Version 4)» (CEDW501, CEDO502); the published pages link to the red address in every such place. The link whose words end right before the red span takes the red address; the request is dropped and any other words in the red span stay as plain words. Env LINKREPLACE_OFF.",
 		"enabled": true,
@@ -260,6 +269,55 @@
 			"label_pattern": "^\\s*(?:caption|reverse|front|back|important note)\\s*$",
 			"deny_after_pattern": "^\\s*(?:\\*{0,3}|_{0,2})\\s*(?:https?:\\/\\/|www\\.)"
 		},
+		"tag_addresses": {
+			"_doc": "A BOX TAG FOLLOWED BY THE ADDRESSES OF ITS LINKS IN BRACKETS. The six Phase 5 modules type «[alert.top.] (https://www.collinsdictionary.com/) (https://maoridictionary.co.nz/) Not sure about a word? Visit the Collins Dictionary …», the round brackets red and the addresses black. The first address was read as the tag's words and the box was lost. The addresses are those of the links on the words that follow, so the tag is read alone.",
+			"enabled": true,
+			"env": "TAGADDRESS_OFF",
+			"tag_pattern": "^\\s*\\[\\s*alert\\.top\\.?\\s*\\]\\s*\\($",
+			"tag": " [alert.top] "
+		},
+		"highlighter_spelling": {
+			"_doc": "THE HIGHLIGHTER TAG SPELLED «[word/s highlighter]» OR «[word/s highlighter x5]» IS «[word highlighter]». WJFUN116 types it in and before a sentence; unread, it cut the sentence in two with a warning between. Two more forms of the same request are read: lines of one paragraph that each open with it are lines of their own, and the request typed on a letter in quote marks («the repeating [letter highlighter] ‘**s**’ sound») is dropped, the letter's own bold and quotes marking it, so the sentence is not cut there.",
+			"enabled": true,
+			"env": "HILITESPELL_OFF",
+			"pattern": "\\[\\s*(word|phrase|letter)(?:\\s*/\\s*s\\s+highlighters?(?:\\s*x\\s*\\d+)?|s?\\s+highlighters?\\s*x\\s*\\d+)\\s*\\]|\\[\\s*wordhighi?l?ighter\\s*\\]",
+			"line_pattern": "^\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[(?:word|phrase|letter) highlighter\\]\\s*\\[/RED TEXT\\]\\u{1f534}\\s*\\*",
+			"quote_pattern": "([‘“]?)(\\u{1f534}\\[RED TEXT\\]\\s*\\[(?:word|phrase|letter) highlighter\\]\\s*\\[/RED TEXT\\]\\u{1f534})\\s*([‘“]?)\\*\\*([^*\\n]{1,30})\\*\\*([’”])",
+			"tag": "[{kind} highlighter]"
+		},
+		"image_site_link": {
+			"_doc": "«[Image-Site link] The Waitangi Sheet» WITH ITS OWN ADDRESS IS A NAMED LINK. ANZH205 lists the nine copies of the treaty this way; read as a picture tag, each became the same grey box and its name and link were lost. The published page lists the nine names as links.",
+			"enabled": true,
+			"env": "IMAGESITE_OFF",
+			"pattern": "\\[\\s*image\\s*[-–]\\s*site\\s+link\\s*\\]",
+			"tag": "[link]"
+		},
+		"linked_words_address": {
+			"_doc": "THE ADDRESS TYPED AFTER WORDS THAT ALREADY CARRY THE LINK. TEFUN08 types «Scratch can also be [Link] downloaded [ https://scratch.mit.edu/download ] for Windows …» with the square brackets red; the address became a note to the designer and cut the sentence in two. The words between the link tag and the bracketed address are the link, inside their sentence.",
+			"enabled": true,
+			"env": "LINKEDADDRESS_OFF",
+			"red_address": {
+				"_doc": "THE SAME LINK WITH ITS ADDRESS IN RED TOO. «Scratch Jr is a [Link] downloadable app [https://www.scratchjr.org/] for tablets» (TEFUN08, the bracketed address one red run) and «[link] Learnz( https://learnz.org.nz/ )» (XDLS502, the address red inside black round brackets): the address was a writer's note and the words lost their link. Words inside a sentence are linked there; words alone on their line keep the tag and take the address, the ordinary link line.",
+				"enabled": true,
+				"env": "LINKREDADDRESS_OFF"
+			},
+			"max_length": 60
+		},
+		"box_colour_words": {
+			"_doc": "A LINE THAT ONLY SAYS WHAT COLOUR THE BOX IS. CBI1009 types «[Alert solid] Blue box» over each lesson's «We are learning about:» list, which goes to the page menu; the box printed on four pages reading just «Blue box». A line that is a box tag and those words alone is an instruction and prints nothing.",
+			"enabled": true,
+			"env": "BOXCOLOUR_OFF",
+			"pattern": "^\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*alert[^\\]]*\\]\\s*\\[/RED TEXT\\]\\u{1f534}\\s*(?:light |dark )?(?:blue|green|grey|yellow|pink|orange|red|purple) box\\s*\\.?\\s*$"
+		},
+		"box_heading_picture": {
+			"_doc": "A BOX TAG WHOSE HEADING TAG SITS ON THE PICTURE. XGF9003 types «[Alert] [H2] [Image] https://…» and the box's title in bold on the next line. The heading tag took the picture's address as its words and the box was lost. The heading tag is dropped, so the box holds the picture, the bold title and its list down to the writer's [End alert].",
+			"enabled": true,
+			"env": "BOXHEADPIC_OFF",
+			"end_pattern": "\\[\\s*end\\s+alert\\s*\\]",
+			"stop_pattern": "\\[\\s*(?:h[1-5]|alert|end\\s*page)\\s*\\]",
+			"end_within": 8,
+			"pattern": "(\\[\\s*alert\\s*\\]\\s*(?:\\[/RED TEXT\\]\\u{1f534}\\s*\\u{1f534}\\[RED TEXT\\]\\s*)?)\\[\\s*h[2-5]\\s*\\]\\s*(?=\\[\\s*image\\s*\\]\\s*\\[/RED TEXT\\]\\u{1f534}\\s*https?:\\S+)"
+		},
 		"hover_black_close": {
 			"_doc": "A HOVER MARKER WHOSE DEFINITION AND CLOSING BRACKET ARE BLACK. The red run ends on the marker's opener and its colon; the black words up to the closing bracket are the definition. They join the red run, so the sentence stays whole and the bracket never reaches the learner.",
 			"enabled": true,
@@ -392,6 +450,8 @@
 			"_doc": "A HINT TYPED IN ITS SENTENCE. «He aha + demonstrative [hint button: Remember: a demonstrative is a word that points to something …]?» (TRM1FUN117): the hint's own words stand in the tag. It was read as the start of an activity and took the example tables after it. The published pages keep the line whole with the hint's button at its end and its words under it. Env HINTSENTENCE_OFF.",
 			"enabled": true,
 			"env": "HINTSENTENCE_OFF",
+			"answer_after": "(<\\/div>\\s*)<p>\\(\\s*correct\\s+answers?\\s*:\\s*((?:(?!<\\/p>)[^)])+)\\)\\s*<\\/p>",
+			"answer_note": "$1<p class=\"cv2-note\" style=\"color: red; font-weight: bold;\">Designer To Do: the answer to the question above is «$2» — the learner is to choose or type it.</p>",
 			"tag": "\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*hint\\s*(?:button)?\\s*:\\s*([^\\[\\]\\u{1f534}]{6,300}?)\\s*\\]?\\s*\\[\\/RED TEXT\\]\\u{1f534}",
 			"button": "<span class=\"hint\"></span>",
 			"content": "<div class=\"hintDropContent\">\n<p>{text}</p>\n</div>"
@@ -707,6 +767,23 @@
 		"min_rows": 3,
 		"min_share": 0.8,
 		"plain_fills": "^(?:auto|f{6})?$",
+		"mark": "🔴[RED TEXT] ✔ [/RED TEXT]🔴"
+	},
+	"answer_cells": {
+		"_doc": "MORE ANSWERS MARKED BY A COLOURED CELL. ENGJ202 1A and ENGC302 3A type each question in a row of its own and its choices under it, and colour the empty cell in front of the right choice; ENGC201 5C colours the right choice's own cell; ENGR301 3B colours more than one empty cell a row («Recent ║ Relevant ║ Reliable»). The converter read the words only, so the quiz had no answers and stayed on the hand-off page. One colour in the whole table, and every question with some choices coloured and some not. The same switch reads one column of pasted ticks («Scenario ║ Question Mark?», ENGC201 3B). Env ANSWERCELL_OFF.",
+		"enabled": true,
+		"env": "ANSWERCELL_OFF",
+		"min_rows": 3,
+		"min_share": 0.8,
+		"plain_fills": "^(?:auto|f{6})?$",
+		"mark": "🔴[RED TEXT] ✔ [/RED TEXT]🔴"
+	},
+	"answer_pictures": {
+		"_doc": "THE ANSWER MARKED BY A PASTED TICK. ENGC201 2A, 3B, 3C and MXFU402 5A give the answers of a tick table by pasting one small tick picture into the right cell of each row («Scenario ║ Formal ║ Informal»); ENGI302 1A the same with several ticks a row. A picture that small is left out as decoration, so the quiz arrived with no answers and stayed on the hand-off page. In a table where nearly every row holds the SAME picture in a cell with no words, beside a cell left empty, under headings, in more than one column, those cells carry the writer's tick. Env ANSWERPICTURE_OFF.",
+		"enabled": true,
+		"env": "ANSWERPICTURE_OFF",
+		"min_rows": 3,
+		"min_share": 0.8,
 		"mark": "🔴[RED TEXT] ✔ [/RED TEXT]🔴"
 	},
 	"table_markers": {
@@ -1333,6 +1410,14 @@
 		"green_hex_values": [
 			"00b050"
 		],
+		"dark_red": {
+			"_doc": "The right choice typed in the darker red c00000, which is not the template's instruction red (OSGM301, OSGM501: «The correct answer is in red»). Recorded inside a table cell only, as a mark beside the text; the drop-down quiz table reads it. Env DROPASKED_OFF.",
+			"enabled": true,
+			"env": "DROPASKED_OFF",
+			"hex_values": [
+				"c00000"
+			]
+		},
 		"exclude_highlight_values": [
 			"none",
 			"white"

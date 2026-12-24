@@ -727,6 +727,32 @@ class ModuleResolver {
 				"No media list found — acknowledgements will hold the standing items plus per-lesson designer-media check lines only.");
 		}
 
+		// THE MEDIA LIST'S REPLACEMENT PICTURE: a row whose last column gives an iStock picture for its Shutterstock one («Shutterstock
+		// replacement image»). Every place that names the old address names the new one. Data media_replacement; env STOCKSWAP_OFF.
+		{
+			const mr = DataService.Data.InputDocRules?.media_replacement;
+			if (mr && mr.enabled !== false && run.mediaItems?.length && !(typeof process !== "undefined" && process.env && process.env[mr.env ?? "STOCKSWAP_OFF"])) {
+				const swaps = [];
+				for (const m of run.mediaItems) {
+					const old = new RegExp(mr.old_address, "i").exec(String(m.url ?? "")), cells = String(m.rowText ?? "").split("║").map((x) => x.trim());
+					const at = cells.findIndex((x) => old && x.includes(old[1])), next = at < 0 ? null : cells.slice(at + 1).map((x) => new RegExp(mr.new_address, "i").exec(x)?.[0]).find(Boolean);
+					if (!next) continue;
+					swaps.push([new RegExp(mr.any_old_address.replace("{id}", old[1]), "gi"), next]);
+					Object.assign(m, { url: next, source: mr.source, rowText: m.rowText.replace(swaps[swaps.length - 1][0], () => next), links: [] });
+				}
+				if (swaps.length) {
+					const put = (v) => {
+						if (typeof v === "string") return /https?:/.test(v) ? swaps.reduce((s, [re, to]) => s.replace(re, () => to), v) : v;
+						if (Array.isArray(v)) { for (let k = 0; k < v.length; k++) v[k] = put(v[k]); return v; }
+						if (v && typeof v === "object") for (const k of ["text", "target", "rows", "links", "rowLinks"]) if (k in v) v[k] = put(v[k]);
+						return v;
+					};
+					for (const b of wt.doc.blocks) put(b);
+					run.AddNote("info", "ModuleResolver", `${swaps.length} Shutterstock picture(s) replaced by the iStock ones the Media List gives for them (media_replacement).`);
+				}
+			}
+		}
+
 		// THE WORDS BEFORE «[insert item N – hyperlink]» LINK TO MEDIA LIST ROW N: «a website [insert item 19 – hyperlink] – great
 		// for …» links «a website» to row 19's address and drops the request. Data media_item_link_request; env MLITEMLINK_OFF.
 		{

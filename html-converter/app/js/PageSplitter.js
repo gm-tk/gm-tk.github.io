@@ -66,13 +66,25 @@ class PageSplitter {
 			&& !(typeof process !== "undefined" && process.env && process.env[_pt.env ?? "REDPUNCT_OFF"])) ? new RegExp(_pt.pattern, "u") : null;
 		const punctDenyRe = punctRe && _pt.deny_before_pattern ? new RegExp(_pt.deny_before_pattern, "iu") : null;
 
-		for (const block of this.#numberedTitleBlocks(this.#blackPageTagBlocks(this.#blackInstructionBlocks(this.#layoutInstructionBlocks(blocks))))) {
+		// «[Image-Site link]» with its own address is a named link (red_runs.image_site_link; env IMAGESITE_OFF)
+		const _is = DataService.Data.InputDocRules?.red_runs?.image_site_link;
+		if (_is && _is.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_is.env ?? "IMAGESITE_OFF"])) {
+			const isRe = new RegExp(_is.pattern, "gi");
+			blocks = blocks.flatMap((b) => (typeof b.text === "string" && (b.links?.length || /https?:/.test(b.text)) && b.text.search(isRe) >= 0
+				? b.text.split("\n").filter((l) => l.trim()).map((l) => ({ ...b, text: l.replace(isRe, _is.tag), links: (b.links ?? []).filter((k) => String(k?.text ?? "").trim() && l.includes(k.text)) })) : [b]));
+		}
+		const tidied = this.#highlighterSpelling([...this.#numberedTitleBlocks(this.#blackPageTagBlocks(this.#blackInstructionBlocks(this.#layoutInstructionBlocks(blocks))))]);
+		// a line that only names the box's colour prints nothing (red_runs.box_colour_words; env BOXCOLOUR_OFF)
+		const _bc = DataService.Data.InputDocRules?.red_runs?.box_colour_words;
+		const colourRe = _bc && _bc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_bc.env ?? "BOXCOLOUR_OFF"]) ? new RegExp(_bc.pattern, "iu") : null;
+		for (const block of tidied) {
+			if (colourRe && block.kind !== "table" && colourRe.test(block.text ?? "")) continue;
 			if (block.kind === "table") {
 				items.push({ type: "table", block });
 				continue;
 			}
 
-			const text = this.#hoverBlackClose(block.text);
+			const text = this.#hoverBlackClose(this.#tagAddresses(this.#boxHeadPicture(block, tidied)));
 			let pos = 0;
 			let pendingTag = null;   // last tag item awaiting its blackAfter
 			let blackSeen = false;   // black text already met in this paragraph
@@ -163,7 +175,73 @@ class PageSplitter {
 	 * writer left red in a run of its own joins too. Data
 	 * red_runs.hover_black_close; env HOVERBLACKCLOSE_OFF.
 	 */
-	static #hoverBlackClose(text) {
+	static #hoverBlackClose(text) { return this.#hoverClose(text); }
+
+	/** A box tag followed by the addresses of its own links in brackets is the tag alone (red_runs.tag_addresses; env TAGADDRESS_OFF). */
+	/** The highlighter request's other spellings and places (red_runs.highlighter_spelling; env HILITESPELL_OFF). */
+	static #highlighterSpelling(blocks) {
+		const cfg = DataService.Data.InputDocRules?.red_runs?.highlighter_spelling;
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "HILITESPELL_OFF"])) return blocks;
+		const re = new RegExp(cfg.pattern, "gi"), line = new RegExp(cfg.line_pattern, "iu"), quote = new RegExp(cfg.quote_pattern, "giu");
+		return blocks.flatMap((b) => {
+			if (b.kind === "table" || typeof b.text !== "string" || !/highlighter/i.test(b.text)) return [b];
+			const text = b.text.replace(re, (all, kind) => cfg.tag.replace("{kind}", kind ?? "word")).replace(quote, (all, q0, tag, q1, word, q2) => (q0 || q1 ? `${q0 || q1}**${word}**${q2}` : all)), lines = text.split("\n");
+			if (lines.length > 1 && lines.every((l) => line.test(l))) return lines.map((l) => ({ ...b, text: l }));
+			return [text === b.text ? b : { ...b, text }];
+		});
+	}
+
+	/** The address typed in red brackets after words that already carry the link (red_runs.linked_words_address; env LINKEDADDRESS_OFF). */
+	static #linkedWordsAddress(block) {
+		const text = block.text, cfg = DataService.Data.InputDocRules?.red_runs?.linked_words_address;
+		if (!cfg || cfg.enabled === false || typeof text !== "string" || !text.includes("[RED TEXT]")
+			|| (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "LINKEDADDRESS_OFF"])) return text;
+		const R0 = "\u{1f534}\\[RED TEXT\\]", R1 = "\\[\\/RED TEXT\\]\u{1f534}";
+		const link = (label, url) => {
+			if (!(block.links ?? []).some((l) => l?.text === label && l.target === url)) block.links = [...(block.links ?? []).filter((l) => !(l?.target === url && l.text === url)), { text: label, target: url }];
+		};
+		// the address in red too, in square brackets of its own or in black round ones (linked_words_address.red_address; env LINKREDADDRESS_OFF)
+		const ra = cfg.red_address;
+		let src = text;
+		if (ra && ra.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ra.env ?? "LINKREDADDRESS_OFF"]))
+			src = src.replace(new RegExp(`(${R0}\\s*\\[\\s*link\\s*\\]\\s*${R1})\\s*([^\\n\u{1f534}\\[\\]()]{2,${cfg.max_length ?? 60}}?)\\s*(?:${R0}\\s*\\[\\s*(https?:[^\\s\u{1f534}\\]]+)\\s*\\]\\s*${R1}|\\(\\s*${R0}\\s*(https?:[^\\s\u{1f534}]+)\\s*${R1}\\s*\\))`, "giu"), (all, tag, words, u1, u2, at, whole) => {
+				const label = words.replace(/[*_]+/g, "").trim(), url = u1 ?? u2, next = whole.slice(at + all.length), prev = whole.slice(0, at).split("\n").pop();
+				if (!/\p{L}/u.test(label)) return all;
+				if (!/\p{L}/u.test(next.split("\n")[0]) && !/[\p{L},]\s*$/u.test(prev)) return `${tag} ${label} ${url}`;
+				link(label, url);
+				return words + (/^[\p{L}\d]/u.test(next) ? " " : "");
+			});
+		return src.replace(new RegExp(`${R0}\\s*\\[\\s*link\\s*\\]\\s*${R1}\\s*([^\\n\u{1f534}\\[\\]]{2,${cfg.max_length ?? 60}}?)\\s*${R0}\\s*\\[\\s*${R1}\\s*(https?:[^\\s\u{1f534}]+)\\s*${R0}\\s*\\]\\s*${R1}`, "giu"),
+			(all, words, url, at, whole) => {
+				const label = words.replace(/[*_]+/g, "").trim();
+				if (!/\p{L}/u.test(label)) return all;
+				link(label, url);
+				return words + (/^[\p{L}\d]/u.test(whole.slice(at + all.length)) ? " " : "");
+			});
+	}
+
+	static #boxHeadPicture(block, blocks) {
+		// a heading tag typed on the box's picture is dropped where the writer ends the box (red_runs.box_heading_picture; env BOXHEADPIC_OFF)
+		const text = this.#linkedWordsAddress(block), bhp = DataService.Data.InputDocRules?.red_runs?.box_heading_picture;
+		if (!bhp || bhp.enabled === false || typeof text !== "string" || !text.includes("[RED TEXT]")
+			|| (typeof process !== "undefined" && process.env && process.env[bhp.env ?? "BOXHEADPIC_OFF"]) || !new RegExp(bhp.pattern, "iu").test(text)) return text;
+		const end = new RegExp(bhp.end_pattern, "i"), stop = new RegExp(bhp.stop_pattern, "i");
+		const next = blocks.slice(blocks.indexOf(block) + 1).slice(0, bhp.end_within ?? 8).find((b) => end.test(b.text ?? "") || stop.test(b.text ?? ""));
+		if (!next || !end.test(next.text)) return text;
+		return text.replace(new RegExp(bhp.pattern, "iu"), (all, a) => a.includes("[/RED TEXT]") ? a : `${a}[/RED TEXT]\u{1f534} \u{1f534}[RED TEXT] `);
+	}
+
+	/** A box tag followed by the addresses of its own links in brackets is the tag alone. */
+	static #tagAddresses(text) {
+		const cfg = DataService.Data.InputDocRules?.red_runs?.tag_addresses;
+		if (!cfg || cfg.enabled === false || typeof text !== "string" || !text.includes("[RED TEXT]")) return text;
+		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "TAGADDRESS_OFF"]) return text;
+		const R0 = "\u{1f534}\\[RED TEXT\\]", R1 = "\\[\\/RED TEXT\\]\u{1f534}", tag = new RegExp(cfg.tag_pattern, "i");
+		return text.replace(new RegExp(`${R0}([^\u{1f534}]*?)${R1}((?:https?:\\S+?${R0}\\s*\\)\\s*\\(?\\s*${R1})+)`, "gu"), (all, red) =>
+			tag.test(red.trim()) ? `\u{1f534}[RED TEXT]${cfg.tag}[/RED TEXT]\u{1f534}` : all);
+	}
+
+	static #hoverClose(text) {
 		const cfg = DataService.Data.InputDocRules?.red_runs?.hover_black_close;
 		if (!cfg || cfg.enabled === false || typeof text !== "string" || !text.includes("[RED TEXT]")) return text;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "HOVERBLACKCLOSE_OFF"]) return text;
@@ -766,6 +844,23 @@ class PageSplitter {
 				}
 				if (end - c.idx - 1 >= minAfter) _midOpeners.set(c.idx, c);
 			});
+		}
+
+		// THE SUB-LESSON HEADING WHOSE [END PAGE] WAS FORGOTTEN (page_split.mid_page_lesson_heading.dotted_heading; env FORGOTENDPAGE_OFF). A writer who
+		// opens every part of a lesson with «[End page]» + «[H2] Lesson 2.2 …» leaves the mark out once; that heading, the next number of its
+		// own lesson, opens its page as the others do.
+		const _dh = _mlh?.dotted_heading, _dotOpeners = new Set();
+		if (_mlhOn && _dh && _dh.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_dh.env ?? "FORGOTENDPAGE_OFF"])) {
+			const re = new RegExp(_dh.pattern, "u"), heads = [];
+			items.forEach((it, idx) => {
+				if (it.type !== "tag" || !(_mlh.heading_tags ?? ["h1", "h2", "h3"]).includes(it.parse?.primary?.tag)) return;
+				const m = String(it.blackAfter ?? "").replace(/\*/g, "").replace(/\s+/g, " ").trim().match(re);
+				if (!m) return;
+				let q = idx - 1;
+				while (q >= 0 && items[q].type === "black" && !String(items[q].text ?? "").trim()) q--;
+				heads.push({ idx, n: Number(m[1]), m: Number(m[2]), after: q >= 0 && items[q].type === "tag" && items[q].parse?.primary?.directive === "PAGE_BOUNDARY" });
+			});
+			if (heads.filter((h) => h.after).length >= (_dh.min_marked ?? 3)) heads.forEach((h, k) => { if (k && !h.after && heads[k - 1].n === h.n && heads[k - 1].m === h.m - 1) _dotOpeners.add(h.idx); });
 		}
 
 		const currentIsEmpty = () => current && !current.items.some((it) =>
@@ -1899,6 +1994,13 @@ class PageSplitter {
 					}
 				}
 				continue;
+			}
+
+			// ---- a sub-lesson heading whose [End page] was forgotten ----
+			if (!closed && _dotOpeners.has(i) && current && !current.isOverview && !currentIsEmpty()) {
+				closed = true;
+				it._afterPageBoundary = true;
+				run.AddNote("info", "PageSplitter", `«${String(it.blackAfter ?? "").trim()}» opens its own page as the writer's other numbered headings do (mid_page_lesson_heading.dotted_heading).`);
 			}
 
 			// ---- a mid-page lesson heading / black [LESSON N] line opens its page ----

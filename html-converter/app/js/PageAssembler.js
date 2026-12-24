@@ -2026,7 +2026,7 @@ class PageAssembler {
 						// The picture the writer pasted under a note goes straight after that note (MediaBuilder.PlaceNotePictures;
 						// pasted_pictures.files_only.include_after_red.place_on_page; env PASTEDAFTERREDPLACE_OFF) — before the note tidy, so the picture
 						// follows its own note and the notes after it stay a separate note.
-						const tidied = NotesAndComments.FlagBlankPage(NotesAndComments.TidyDeveloperNotes(MediaBuilder.PlaceNotePictures(BilingualBuilder.LearntTickBox(BilingualBuilder.LangSwapLists(BilingualBuilder.TickPairLists(
+						let tidied = NotesAndComments.FlagBlankPage(NotesAndComments.TidyDeveloperNotes(MediaBuilder.PlaceNotePictures(BilingualBuilder.LearntTickBox(BilingualBuilder.LangSwapLists(BilingualBuilder.TickPairLists(
 							NotesAndComments.OmitTemplateSample(NotesAndComments.OmitPlaceholderResidue(html))))), run)), run, filenames[i]);
 						// Adjacent sibling lists join into one (body_region.merge_adjacent_lists; env ULMERGE_OFF) — after TypedNumberList, before the link-text pass.
 						// A bare list-number paragraph leaves the page (body_region.lone_list_number; env LONENUM_OFF) — after TypedNumberList.
@@ -2040,6 +2040,8 @@ class PageAssembler {
 							NotesAndComments.redFlag(
 								DataService.Data.InputDocRules?.emoji_strip?.disclosure ?? "",
 								run, "diagnostic"))))))));
+						// an empty bullet, a writer's tag typed in black, a bullet typed before a paragraph (ListsAndRuns.StrayMarks; body_region.stray_marks)
+						tidied = ListsAndRuns.StrayMarks(tidied);
 						const ai = tidied.indexOf("<div class=\"acks");
 						// KB constraint 92 / CL-0093: every CJK run takes its language-font class
 						// (ListsAndRuns.LanguageFontWrap; data body_region.language_fonts; env LANGFONT_OFF) —
@@ -2108,6 +2110,8 @@ class PageAssembler {
 			kind: "manifest",
 		});
 
+		PageAssembler.#sentencesInNoFile(run);   // NOWHERENOTE_OFF
+
 		// ---- the writer's pasted pictures (Input_Doc_Rules.pasted_pictures) -------
 		// their files, after the pages and the manifest (the manifest indexes the outputs by page position)
 		MediaBuilder.ShipAdmittedPictures(run);
@@ -2129,6 +2133,104 @@ class PageAssembler {
 			});
 		}
 	};
+
+	/**
+	 * A SENTENCE OF THE WRITER'S IN NONE OF THE FILES. After every page and the hand-off page are written, each paragraph and table
+	 * cell of a page's text is read against all of them; a whole sentence found in none is named in one red note on its page, after the
+	 * place the text before it stands. The quiz content that goes to the MTK quiz tool is left out on purpose and is not named.
+	 * Data interactive_placeholder.built_left_out.nowhere; env NOWHERENOTE_OFF.
+	 */
+	static #sentencesInNoFile(run) {
+		const blo = DataService.Data.EmitTemplates.interactive_placeholder?.built_left_out, c = blo?.nowhere;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "NOWHERENOTE_OFF"])) return;
+		const tight = (s) => ContentConverter.TightText(s), media = new Set(blo.sentences?.media_tags ?? []), skip = new RegExp(c.skip, "i");
+		const all = run.outputs.filter((o) => o.kind === "page" || o.kind === "manifest").map((o) => ContentConverter.ShownText(o.content)).join(" ");
+		// an address counts as used by its picture's, film's or file's own number (built_left_out.address_keys)
+		// a picture that only its acknowledgement names is on no page (built_left_out.nowhere.acks; env NOWHEREACKS_OFF)
+		const off = (f, env) => !f || f.enabled === false || (typeof process !== "undefined" && process.env && process.env[f.env ?? env]);
+		const used = off(c.acks, "NOWHEREACKS_OFF") ? (s) => s : (s) => s.replace(new RegExp(c.acks.block, "g"), "").replace(new RegExp(c.acks.comment, "g"), "");
+		const raw = run.outputs.filter((o) => o.kind === "page" || o.kind === "manifest").map((o) => used(String(o.content))).join("\n"), rawPlain = raw.normalize("NFD").replace(/[\u0300-\u036f]/g, ""), paper = new RegExp(blo.paper_pattern, "i"), seenAt = new Set();
+		const lostLinks = (block) => {
+			const text = String(block.text ?? ""), out = [];
+			const links = [...(block.links ?? []), ...(block.rowLinks ?? []).flat(2), ...(text.match(/https?:\/\/[^\s"\]<>|*]+/g) ?? []).map((target) => ({ target, text: "" }))];
+			for (const l of links) {
+				const url = String(l?.target ?? "").replace(off(c.acks, "NOWHEREACKS_OFF") ? /$^/ : /[\u{1f534}\]].*$/u, "").replace(/[).,_]+$/, "");
+				let key = "";
+				for (const p of blo.address_keys ?? []) { const m = new RegExp(p, "i").exec(url); if (m) { key = m[1]; break; } }
+				// a picture named from its address's own words («young-man-denim-shirt-pondering-600w-265») stands on the page without its number
+				const last = off(c.acks, "NOWHEREACKS_OFF") ? "" : url.split(/[?#]/)[0].split("/").pop().replace(/\.\w{3,4}$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, c.acks.name_chars);
+				if (last.length >= c.acks.name_chars && raw.toLowerCase().includes(`text=${last}`)) continue;
+				if (!key || seenAt.has(key) || raw.includes(key) || paper.test(`${l.text ?? ""} ${url}`)) continue;
+				const words = String(l.text ?? "").replace(/\s+/g, " ").replace(/\s*-\s*(?:download image now|istock).*$/i, "").trim();
+				// a staff picture is asked for by its name where its placeholder stands
+				const slug = words.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\.\w{3,4}$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+				if (new RegExp(c.picture_address, "i").test(url) && slug && (rawPlain.includes(`images/${slug}`) || (slug.length > 5 && all.includes(tight(words))))) continue;
+				seenAt.add(key);
+				out.push(words && !/^https?:/.test(words) && (/[\p{L}\p{N}]/u.test(words) || off(c.acks, "NOWHEREACKS_OFF")) ? `${words}: ${url}` : url);
+			}
+			return out;
+		};
+		const ml = off(c.media_list, "MEDIALEFT_OFF") || !(run.mediaItems ?? []).length ? null : c.media_list;
+		const mediaPage = ml ? (run.pages ?? []).findIndex((x, k) => run.outputs[k]?.kind === "page") : -1;
+		const order = (run.pages ?? []).map((x, k) => k).filter((k) => k !== mediaPage).concat(mediaPage >= 0 ? [mediaPage] : []);   // the overview last: it asks for what every page left
+		order.forEach((i) => {
+			const page = run.pages[i], out = run.outputs[i];
+			if (!out || out.kind !== "page") return;
+			const items = page.items ?? [], blocks = new Map(), quiz = /\bmtk\s*-?\s*quiz/i, noText = new RegExp(c.skip_text, "i"), asks = new RegExp(c.questions, "i"), told = new Set();
+			let inQuiz = false;   // from the quiz's own marker to the next activity, section or page: the quiz tool's content
+			for (const it of items) {
+				const p = it?.type === "tag" ? it.parse?.primary : null, tags = it?.type === "tag" ? (it.parse?.tags ?? []) : [];
+				if (tags.some((t) => t.tag === "mtk quiz") || (it?.type === "tag" && asks.test(ContentConverter.PlainRed(it.text)))) inQuiz = true;
+				else if (p && (["CONTAINER_CLOSE", "PAGE_BOUNDARY", "SECTION_MARKER"].includes(p.directive) || /^h[1-4]$/.test(p.tag ?? "") || tags.some((t) => t.tag === "activity" && t.directive === "CONTAINER_OPEN"))) inQuiz = false;
+				if (!it?.block) continue;
+				const b = blocks.get(it.block) ?? { film: false, quiz: false, skip: false };
+				if (it.type === "tag" && media.has(String(it.parse?.primary?.tag ?? ""))) b.film = true;
+				if (inQuiz || it._quizOnly || it.consumedBy === "mtk-quiz-omit" || (it.block.kind === "table" && quiz.test(String(it.block.text ?? "")))) b.quiz = true;
+				if (it.type === "tag" && skip.test(String(it.text ?? ""))) b.skip = true;
+				blocks.set(it.block, b);
+			}
+			const lines = out.content.split("\n"), flat = lines.map(tight), end = lines.findIndex((l) => /<div id="footer"|<div class="acks/.test(l));
+			const groups = new Map();
+			const top = Math.max(0, lines.findIndex((l) => /<div id="body"/.test(l)));
+			let anchor = -1;
+			for (const [block, b] of blocks) {
+				const cells = block.kind === "table" ? (block.rows ?? []).flat() : [block.text];
+				for (const cell of cells) {
+					const clean = String(cell ?? "").replace(/[\uE000-\uE0FF]/g, "");
+					if (!b.quiz && !b.skip) for (const say of ContentConverter.UnshownSentences(clean, all, b.film)) if (!noText.test(say) && !run._pictureNames?.has(ContentConverter.TightText(say)) && !told.has(say) && told.add(say)) groups.set(anchor, [...(groups.get(anchor) ?? []), say]);
+					for (const s of clean.replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, "\n").split("\n").reverse()) {
+						const k = tight(s.replace(/[<>]/g, " "));
+						if (k.length < 12) continue;
+						const at = flat.findIndex((l, n) => n > Math.max(top, anchor - 40) && (end < 0 || n < end) && l.includes(k.slice(0, 60)));
+						if (at >= 0) { anchor = at; break; }
+					}
+				}
+				if (c.addresses !== false && !b.quiz && !b.skip) for (const u of lostLinks(block)) groups.set(anchor, [...(groups.get(anchor) ?? []), { url: u }]);
+			}
+			// THE MEDIA LIST'S OWN PICTURES THAT NO PAGE USES, asked for at the end of the overview once every page has been read
+			// (built_left_out.nowhere.media_list; env MEDIALEFT_OFF)
+			if (i === mediaPage) {
+				const kinds = new RegExp(ml.kinds, "i"), list = [];
+				for (const m of run.mediaItems) if (m?.url && kinds.test(`${m.itemType} ${m.description}`)) for (const u of lostLinks({ text: String(m.rowText ?? ""), links: [...((m.links ?? []).length > 1 ? m.links : []), { target: m.url, text: m.description }] })) list.push(`${m.wtPage ? `page ${m.wtPage}, ` : ""}${u}`);
+				if (list.length) groups.set("media", list);
+			}
+			const depth = (l) => /^\t*/.exec(l)[0].length, puts = [];
+			for (const [place, says] of groups) {
+				const from = place === "media" ? -1 : place;
+				// the page's own column round the place: its outermost, so the note stands inside no box or set
+				let open = -1;
+				for (let n = Math.max(from, 0), d = Infinity; n >= 0; n--) { const w = depth(lines[n]); if (w < d && lines[n].trim()) { d = w; if (/^\t*<div class="col-/.test(lines[n])) open = n; } }
+				let at = -1;
+				if (from >= 0 && open >= 0) at = lines.findIndex((l, n) => n > from && depth(l) === depth(lines[open]) && /^\t*<\/div>/.test(l));
+				if (at < 0) { for (let n = (end < 0 ? lines.length : end) - 1; n >= 0; n--) if (/^\t*<div class="col-/.test(lines[n])) { let m = n; for (let q = n, d = depth(lines[n]); q >= 0; q--) if (depth(lines[q]) < d) { d = depth(lines[q]); if (/^\t*<div class="col-/.test(lines[q])) m = q; } at = lines.findIndex((l, q) => q > m && depth(l) === depth(lines[m]) && /^\t*<\/div>/.test(l)); break; } }
+				if (at < 0) continue;
+				const note = place === "media" ? NotesAndComments.redFlag(Utils.FillTemplate(ml.note, { list: says.map((s) => `\uE1F2${s}`).join("") }), run, "cs").replace(/\s*\uE1F2/g, "<br />") : NotesAndComments.redFlag(Utils.FillTemplate(c.note, { list: [...new Set(says)].map((s) => (s.url ? s.url : `«${s}»`)).join("; ") }), run, "cs");
+				puts.push([at, "\t".repeat(depth(lines[at]) + 1) + String(note).trim()]);
+			}
+			for (const [at, line] of puts.sort((a, b) => b[0] - a[0])) lines.splice(at, 0, line);
+			if (puts.length) out.content = lines.join("\n");
+		});
+	}
 
 	/**
 	 * The module's own title from the front matter, for a [TITLE BAR] that holds only

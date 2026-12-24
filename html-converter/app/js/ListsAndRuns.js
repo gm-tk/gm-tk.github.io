@@ -1447,6 +1447,7 @@ class ListsAndRuns {
 		const leadRe = new RegExp("^(\\s*)(?:<(b|strong|i|em)>)?\\s*([" + marks + "])(\\s*</(?:b|strong|i|em)>)?(\\s+)(?=[^\\s<" + marks + "])", "u");
 		const prevTextRe = /(<\/(p|li)>)((?:\s*<\/(?:ul|ol)>)?\s*)$/;
 		const markEnd = new RegExp("[" + marks + "]\\s*(?:</(?:a|b|i|u|em|strong|span|sup|sub)>\\s*)*$", "u");
+		const gapCfg = DataService.Data.EmitTemplates?.interactive_builders?.dropDown?.gap_keys, gapOn = !!gapCfg && gapCfg.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[gapCfg.env ?? "GAPKEYS_OFF"]);
 		const leadFix = (s) => {
 			if (!ldOn || !lels.length) return s;
 			let out = "", last = 0, m;
@@ -1460,6 +1461,8 @@ class ListsAndRuns {
 				const keep = (wrapOpen && !wrapClosed) ? `${mm[1]}<${mm[2]}>` : mm[1];
 				let head = out + s.slice(last, at);
 				const before = head.slice(0, head.length - m[0].length);
+				// the mark after a drop-down gap belongs to the words that follow it (dropDown.gap_keys; env GAPKEYS_OFF)
+				if (gapOn && /<\/div>\s*$/.test(before)) { const gp = before.lastIndexOf('<div class="dropQuestion">'), g = gp < 0 ? "" : before.slice(gp); if (g && (g.match(/<div\b/g) ?? []).length === (g.match(/<\/div>/g) ?? []).length) continue; }
 				const pm = before.match(prevTextRe);
 				if (pm) {
 					const body = before.slice(0, before.length - pm[0].length);
@@ -1575,6 +1578,49 @@ class ListsAndRuns {
 		}
 		return out + live(src.slice(i));
 	};
+
+	/** MARKS THE LEARNER SHOULD NOT SEE leave the page: an empty bullet, a writer's tag typed in black, a «•» typed before a
+	 *  paragraph. Data body_region.stray_marks; env EMPTYITEM_OFF, BLACKTAG_OFF, PARABULLET_OFF. */
+	static StrayMarks(html) {
+		const cfg = DataService.Data.EmitTemplates?.body_region?.stray_marks;
+		if (!cfg || cfg.enabled === false || !html) return html;
+		const on = (c) => !!c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env]);
+		const ei = on(cfg.empty_item), bt = on(cfg.black_tag) ? cfg.black_tag : null, tb = on(cfg.typed_bullet) ? new RegExp(cfg.typed_bullet.pattern) : null;
+		const jt = on(cfg.journal_twice);
+		if (!ei && !bt && !tb && !jt) return html;
+		const alone = bt && new RegExp(bt.alone, "i"), head = bt && new RegExp(bt.heading, "iu");
+		const plain = (s) => s.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+		const work = (seg) => {
+			let s = seg;
+			if (ei) s = s.replace(/<ul>(?:\s*<li>\s*<\/li>)+\s*<\/ul>\s*/g, "");
+			if (bt || tb) s = s.replace(/<p>((?:(?!<\/?p\b)[\s\S])*)<\/p>(\s*)/g, (whole, inner, gap) => {
+				const t = plain(inner);
+				if (bt && t[0] === "[" && !/<img|<iframe/.test(inner)) {
+					if (alone.test(t)) return "";
+					const m = head.exec(t), rest = m ? t.slice(m[0].length) : "";
+					if (m && rest.split(" ").length <= (bt.max_words ?? 12)) { const l = m[1] ?? bt.title_level; return `<h${l}>${rest}</h${l}>${gap}`; }
+				}
+				if (tb && tb.test(t) && !/<br\s*\/?>\s*•/.test(inner)) return `<p>${inner.replace(/•\s*/, "")}</p>${gap}`;
+				return whole;
+			});
+			if (jt) s = s.replace(/(<h4 class="goJournal">[^<]*<\/h4>)(?:\s*\1)+/g, "$1");
+			if (tb) s = s.replace(/(<p class="mcqQuestionText">(?:<b>)?)•\s*/g, "$1");
+			return s;
+		};
+		// the hand-off boxes, the widgets whose empty item is their own, the notes and the scripts stand as they are
+		const open = new RegExp(`<div class="(?:[^"]*\\s)?(?:${cfg.skip_classes})\\b|<(script|style)\\b|<!--`, "g");
+		let out = "", i = 0, m;
+		while ((m = open.exec(html)) !== null) {
+			out += work(html.slice(i, m.index));
+			let end = -1;
+			if (m[0] === "<!--") { const e = html.indexOf("-->", m.index); end = e < 0 ? -1 : e + 3; }
+			else if (m[1]) { const e = html.indexOf(`</${m[1]}>`, m.index); end = e < 0 ? -1 : e + m[1].length + 3; }
+			else { const re = /<(\/?)div\b[^>]*>/g; re.lastIndex = m.index; let d = 0, x; while ((x = re.exec(html)) !== null) { d += x[1] ? -1 : 1; if (d === 0) { end = re.lastIndex; break; } } }
+			if (end < 0) return html;
+			out += html.slice(m.index, end); i = open.lastIndex = end;
+		}
+		return out + work(html.slice(i));
+	}
 
 	/**
 	 * ADJACENT SIBLING LISTS → ONE LIST. A writer's bullet run split into two

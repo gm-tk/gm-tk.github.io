@@ -1675,7 +1675,8 @@ class DocxExtractor {
 	static InlineHints(blocks, run = null) {
 		const rr = DataService?.Data?.InputDocRules?.red_runs, on = (c, e) => c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env ?? e]);
 		const h = rr?.inline_hint, w = rr?.split_mark, H = on(h, "HINTSENTENCE_OFF"), W = on(w, "SPLITMARK_OFF");
-		if (!H && !W) return blocks;
+		const noteTag = typeof process !== "undefined" && process.env && process.env.PROOFONECOL_OFF ? null : /^[^\p{L}\[]{0,4}note\s+to\s+CS\b/iu;
+		if (!H && !W && !noteTag) return blocks;
 		const re = H ? new RegExp("(\\S[^\\n]*?)[ \\t]*" + h.tag + "[ \\t]*([?.!,;:]?)", "giu") : null, half = W ? new RegExp(w.pattern, "giu") : null, whole = W ? new RegExp(w.whole, "i") : null;
 		const fix = (s) => {
 			if (typeof s !== "string" || !s.includes("\u{1f534}")) return s;
@@ -1685,7 +1686,9 @@ class DocxExtractor {
 			return out;
 		};
 		const cell = (x) => (typeof x === "string" ? (W && x.includes("\u{1f534}") ? x.replace(half, (m, a, red, z) => (whole.test((a + z).trim()) ? red + "[" + a + z : m)) : x) : x);
+		// a line to Creative Services that names a heading tag («Note to CS: … made into an [H3] heading») opens no heading (table_wrappers one_column; env PROOFONECOL_OFF)
 		for (const b of blocks) {
+			if (noteTag && typeof b?.text === "string" && noteTag.test(b.text)) b.text = b.text.replace(/\[\s*(h[1-6])\s*\]/gi, "$1");
 			if (b && typeof b.text === "string") b.text = fix(b.text);
 			if (W) for (const r of b?.rows ?? []) if (Array.isArray(r)) r.forEach((x, k) => { if (typeof x === "string") r[k] = cell(x); else if (x && typeof x.text === "string") x.text = cell(x.text); });
 		}
@@ -1705,7 +1708,8 @@ class DocxExtractor {
 				const line = body.replace(/\uE0B2([^\uE0B3]*)\uE0B3/g, (x, t) => { words.push(box(t)); return c.button; });
 				return /^(?:p|h\d)$/.test(tag) ? o + line + z + "\n" + words.join("\n") : o + line + "\n" + words.join("\n") + z;
 			});
-		return out.replace(/\uE0B2([^\uE0B3]*)\uE0B3/g, (x, t) => c.button + "\n" + box(t)).replace(/[\uE0B2\uE0B3]/g, "");
+		return out.replace(/\uE0B2([^\uE0B3]*)\uE0B3/g, (x, t) => c.button + "\n" + box(t)).replace(/[\uE0B2\uE0B3]/g, "")
+			.replace(c.answer_after ? new RegExp(c.answer_after, "gi") : /$^/g, c.answer_note ?? "$&");   // an answer typed after its hint is never printed to the learner
 	}
 
 	static #colourNames = ["primary", "secondary", "tertiary"].flatMap((x) => [1, 2, 3, 4, 5].map((n) => x + "-" + n));
@@ -4557,6 +4561,7 @@ class DocxExtractor {
 					const hl = run.match(/<w:highlight w:val="([^"]+)"/)?.[1];
 					if (hl && !(am.exclude_highlight_values ?? ["none", "white"]).includes(hl)) { mark = "hl"; markColor = hl; }
 					else if ((am.green_hex_values ?? ["00b050"]).includes(color)) mark = "green";
+					else if ((am.dark_red?.enabled ?? false) && numFormats?.inCell && am.dark_red.hex_values.includes(color) && !(typeof process !== "undefined" && process.env && process.env[am.dark_red.env ?? "DROPASKED_OFF"])) { mark = "tint"; markColor = color; }
 				}
 
 				// THE WRITER'S SUPERSCRIPT AND SUBSCRIPT: the run's <w:vertAlign w:val="superscript|subscript"/> rides on
@@ -5325,6 +5330,8 @@ class DocxExtractor {
 		const cellPicsOn = !!rels?.pictures && rels.pictures.mode === "files" && this.PlaceInCells(rels.pictures.cfg);
 		let anyCellPic = false;
 		const shade = rules.answer_shading, fills = shade && shade.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[shade.env]) ? [] : null;
+		const acCfg = rules.answer_cells, cellFills = acCfg && acCfg.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[acCfg.env]) ? [] : null;
+		const tickCfg = rules.answer_pictures, tickPics = tickCfg && tickCfg.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[tickCfg.env]) ? [] : null;
 		const cellPics = [];   // rows-aligned: cellPics[r][c] = the names of the pictures pasted into that cell (never its text)
 		for (const rowMatch of xml.matchAll(/<w:tr\b[\s\S]*?<\/w:tr>/g)) {
 			const cells = [];
@@ -5335,6 +5342,8 @@ class DocxExtractor {
 			const thisRowNumbered = [];
 			const thisRowPics = [];
 			const thisRowFills = [];
+			const thisRowCellFills = [];
+			const thisRowTicks = [];
 			const firstCell = rowMatch[0].search(/<w:tc\b/);
 			const trPr = rowMatch[0].match(/<w:trPr\b[\s\S]*?<\/w:trPr>/);
 			const before = trPr && (firstCell < 0 || trPr.index < firstCell) ? trPr[0].match(/<w:gridBefore\b[^>]*w:val="(\d+)"/) : null;
@@ -5362,7 +5371,7 @@ class DocxExtractor {
 				const pics = [];
 				for (const pm of cellMatch[0].matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)) {
 					const pend0 = cellPicsOn ? rels.pictures.pending.length : 0;
-					const block = this.#parseParagraph(pm[0], rels, new Map(), page, rules);
+					const block = this.#parseParagraph(pm[0], rels, Object.assign(new Map(), { inCell: true }), page, rules);
 					// A mark's nth counts the cell's EARLIER paragraphs too (the cell text
 					// is its paragraphs joined) — computed before this paragraph joins them
 					const before = paras.join(rules.table_markers.in_cell_line_break);
@@ -5393,6 +5402,10 @@ class DocxExtractor {
 				}
 				cells.push(paras.join(rules.table_markers.in_cell_line_break));
 				if (fills) thisRowFills.push(!paras.length && !pics.length && !/<w:(?:drawing|pict|sym|object)\b/.test(cellMatch[0]) ? (props.match(/<w:shd\b[^>]*w:fill="([^"]*)"/)?.[1] ?? "").toLowerCase().replace(new RegExp(shade.plain_fills), "") : null);
+				// every cell's own colour, "" when it is plain (answer_cells)
+				if (cellFills) thisRowCellFills.push((props.match(/<w:shd\b[^>]*w:fill="([^"]*)"/)?.[1] ?? "").toLowerCase().replace(new RegExp(acCfg.plain_fills), ""));
+				// the picture a cell without words holds, by its own name (answer_pictures)
+				if (tickPics) { const ids = [...cellMatch[0].matchAll(/<(?:a:blip|v:imagedata)\b[^>]*?r:(?:embed|id)="([^"]+)"/g)].map((m) => m[1]); thisRowTicks.push(paras.length ? null : ids.length === 1 ? ids[0] : ids.length ? null : ""); }
 				thisRowParas.push(paras.length > 1 ? paras.slice() : null);
 				if (paras.length > 1) anyParas = true;
 				thisRowNumbered.push(numbered.length ? numbered : null);
@@ -5409,6 +5422,8 @@ class DocxExtractor {
 			cellNumbered.push(thisRowNumbered);
 			cellPics.push(thisRowPics);
 			if (fills) fills.push(thisRowFills);
+			if (tickPics) tickPics.push(thisRowTicks);
+			if (cellFills) cellFills.push(thisRowCellFills);
 		}
 		// AN ANSWER MARKED BY THE COLOUR OF ITS EMPTY CELL is the writer's tick (answer_shading; env ANSWERSHADE_OFF): nearly every
 		// row has one coloured empty cell beside a plain empty one, the colour is one and it stands in more than one column
@@ -5420,6 +5435,41 @@ class DocxExtractor {
 			});
 			const lines = rows.slice(1).filter((r) => r.some((x) => x)).length;
 			if (hit.length >= shade.min_rows && hit.length >= lines * shade.min_share && used.size === 1 && cols.size > 1) for (const [i, j] of hit) rows[i][j] = shade.mark;
+		}
+
+		// THE SAME PICTURE PASTED INTO THE ANSWER CELLS is the writer's tick (answer_pictures; env ANSWERPICTURE_OFF): nearly every row has
+		// it in a cell with no words, beside a cell left empty, under a heading, in more than one column
+		if (tickPics && rows.length > tickCfg.min_rows) {
+			const hit = [], cols = new Set(), names = new Set(), lit = new Set();
+			tickPics.forEach((r, i) => { if (i) r.forEach((x, j) => { if (x) { hit.push([i, j]); cols.add(j); names.add(x); lit.add(i); } }); });
+			const lines = rows.slice(1).filter((r) => r.some((x) => x)).length;
+			// one column of ticks, some rows ticked and some not («Scenario ║ Question Mark?»): answer_cells.one_column
+			const oneCol = !!cellFills && cols.size === 1 && rows[0].length === 2 && [...cols][0] === 1 && lit.size > 1 && lines - lit.size > 1 && lines > 3;
+			if (names.size === 1 && (oneCol || (cols.size > 1 && lit.size >= tickCfg.min_rows && lit.size >= lines * tickCfg.min_share)) && [...cols].every((j) => rows[0][j])
+				&& tickPics.some((r, i) => i && [...cols].some((j) => r[j] === ""))) {
+				for (const [i, j] of hit) { rows[i][j] = tickCfg.mark; if (cellPics[i]?.[j]) { if (rels?.pictures?.pending) rels.pictures.pending = rels.pictures.pending.filter((p) => !cellPics[i][j].includes(p.name)); cellPics[i][j] = null; } }
+			}
+		}
+
+		// MORE WAYS A COLOURED CELL IS THE ANSWER (answer_cells; env ANSWERCELL_OFF), one colour in the whole table: several coloured empty
+		// cells a row under headings; or, under each question's own row, a coloured empty cell in front of a choice, or the choice's cell itself
+		if (cellFills && rows.length > acCfg.min_rows) {
+			const asks = rows.map((r, i) => (r.length === 1 && r[0] ? i : -1)).filter((i) => i >= 0), body = rows.map((r, i) => i).filter((i) => i && rows[i].length > 1);
+			const pick = (want) => { const h = []; for (const i of body) rows[i].forEach((x, j) => { if (cellFills[i][j] && want(x, i, j)) h.push([i, j]); }); return h; };
+			const oneColour = (h) => new Set(h.map(([i, j]) => cellFills[i][j])).size === 1, red = (x) => /\[RED TEXT\]/.test(x);
+			const empty = pick((x) => !x), filled = pick((x) => !!x);
+			let hit = [];
+			if (asks.length > 1 && asks[0] === 0) {
+				// each question: some of its choices coloured and some not
+				const groups = asks.map((a, k) => body.filter((i) => i > a && i < (asks[k + 1] ?? rows.length)));
+				const fits = (h, cell) => h.length > 0 && oneColour(h) && groups.every((g) => { const n = h.filter(([i]) => g.includes(i)).length, all = g.flatMap((i) => rows[i].filter(cell)).length; return n > 0 && n < all; });
+				if (!filled.length && empty.every(([i, j]) => rows[i][j + 1]) && fits(empty, (x) => !x)) hit = empty;
+				else if (!empty.length && !filled.some(([i, j]) => red(rows[i][j])) && fits(filled, (x) => !!x)) hit = filled;
+			} else if (!asks.length && !filled.length && empty.length && oneColour(empty)) {
+				const lit = new Set(empty.map(([i]) => i)), cols = new Set(empty.map(([, j]) => j));
+				if (empty.length > lit.size && cols.size > 1 && lit.size >= acCfg.min_rows && lit.size >= body.length * acCfg.min_share && [...cols].every((j) => rows[0][j]) && body.some((i) => [...cols].some((j) => !rows[i][j] && !cellFills[i][j]))) hit = empty;
+			}
+			for (const [i, j] of hit) rows[i][j] = rows[i][j] ? rows[i][j] + " " + acCfg.mark : acCfg.mark;
 		}
 
 		// the corpus text form — what the tag pipeline scans
