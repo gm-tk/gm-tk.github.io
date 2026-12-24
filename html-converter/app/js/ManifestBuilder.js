@@ -395,7 +395,9 @@ class ManifestBuilder {
 
 		// The writer's pasted pictures shipped as files in images/ and placed on no page (Input_Doc_Rules.pasted_pictures.files_only;
 		// env PASTEDFILES_OFF): one entry per picture — its file, size, alt text, the Writers Template page and the words it follows.
-		const pics = MediaBuilder.PastedFilesList(run);
+		// a picture placed under its own source note is on a page after all (files_only.include_after_red.own_picture; env OWNAIPIC_OFF)
+		const placed = DocxExtractor.OwnPictures(DataService.Data.InputDocRules.pasted_pictures) ? (run.outputs ?? []).filter((o) => o?.kind === "page").map((o) => o.content).join("") : "";
+		const pics = MediaBuilder.PastedFilesList(run).filter((x) => !placed.includes(`src="images/${x.name}"`));
 		if (pics.length) {
 			const fo = DataService.Data.InputDocRules.pasted_pictures.files_only;
 			out.push("");

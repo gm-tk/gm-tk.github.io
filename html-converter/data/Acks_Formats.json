@@ -170,6 +170,14 @@
    "external_source_pattern": "https?://|www\\.|\\.(?:com|org|net|nz|edu|gov|io|co)\\b",
    "_doc": "KB 05C: the entries are built from the module's EXTERNAL media; the standing «All other images © Te Aho o Te Kura Pounamu» line covers Te Kura's own. A Media List row that no other class claims, whose address is on SharePoint or whose source names it (the Media List's «Sharepoint / <staff member>»), is Te Kura's own material: classified 'tekura', so it takes no entry — unless its source column names an outside address (external_source_pattern: an image Te Kura made from another site's material keeps its credit). Tested after every other class, so a SharePoint copy of a stock or video item keeps that item's class. OFF = such a row falls to the default and is listed with its address."
   },
+  "tekura_drive": {
+   "enabled": true,
+   "env": "ACKDRIVE_OFF",
+   "host_pattern": "^\\s*https?://(?:[\\w-]+\\.)*(?:drive|docs)\\.google\\.com/(?!forms/)",
+   "own_source_pattern": "^(?:(?:self[- ]?)?(?:made|created|drawn|designed|filmed|recorded|written)\\s+(?:by|my|on|in)\\s+(?:me|us|canva|tk|te kura|our|\\w+ \\w+ for the purpose of)\\b.*|self[- ]created.*|(?:tk\\s+)?(?:kaimahi|teacher|developer)\\s+(?:created|generated|made).*|(?:our|personal|google)\\s+photo.*|photo taken by (?:kaimahi|me|us|tk).*|(?:template from )?canva.*|google(?:\\s+(?:drive|docs?|slides?|sheets?|folder))*(?:\\s*\\(.*\\)|\\s+tk kaiako)?|d2l|voice recording of .* made in voice memos)$",
+   "outside_pattern": "https?:|unsplash|pexels|\\btki\\b|school journal|ministry|\\bmoe\\b|connected|excerpt|permission|copyright|©|anthem|radio|\\bwebsite\\b",
+   "_doc": "TE KURA'S OWN FILES ON GOOGLE DRIVE TAKE NO CREDIT LINE. A Media List row whose address is on Google Drive or Docs and whose source says Te Kura made or stores it («Made by us in Canva», «Created by <name> for the purpose of PHE1003», «Google drive folder») is covered by the standing «All other images © Te Aho o Te Kura Pounamu» line, as its SharePoint rows are (tekura_sharepoint). On the pool the published pages leave 372 of 397 such lines out. A row that names outside material (outside_pattern) keeps its credit. Env ACKDRIVE_OFF."
+  },
   "tekura_rule": "Items classified 'tekura' are covered by the standing catch-all line — no individual entry is emitted.",
   "non_media_skip": "Item types in skip_types are lesson links, not acknowledgeable media — skip the entry, record a summary note (scope rule §1: external links used in lessons do not receive acknowledgements).",
   "skip_types": ["link", "external link", "website link", "url", "weblink"]
@@ -183,6 +191,13 @@
   "istock_slug_from_url": "istockphoto\\.com/[a-z-]*/([a-z0-9-]+)-gm-?\\d{6,10}",
   "url_normalise_strip_params": ["si", "feature", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"],
   "note": "Validated across the corpus (00_Copyright_Acks_Formatting_Rules.md §6.2)."
+ },
+
+ "staff_address": {
+  "enabled": true,
+  "env": "ACKSTAFFADDR_OFF",
+  "pattern": ",?\\s*(?:<a\\b[^>]*>\\s*)?https?://(?:[\\w-]+\\.)*(?:sharepoint\\.com|drive\\.google\\.com|docs\\.google\\.com)/(?:(?!\\. Used)[^\\s<,])*(?:\\s*</a>)?",
+  "_doc": "AN ADDRESS ONLY STAFF CAN OPEN IS NO PART OF A CREDIT. A Media List row often gives the working copy's own address (the school's SharePoint, Google Drive or Docs). Printed in the acknowledgements it is a link no learner can open. The published pages print the credit without it (CEDR203, ENGC201, PHE1003; FRFUN06 gives the author's own web address) and print the staff address in 31 of about 550 such lines. The title, the author and «Used with permission» stay. Env ACKSTAFFADDR_OFF."
  },
 
  "istock_slug_title": {

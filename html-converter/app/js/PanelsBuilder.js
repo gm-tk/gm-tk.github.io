@@ -291,7 +291,7 @@ class PanelsBuilder {
 		const skip = k && k.enabled !== false && k.tile_skip_src ? String(k.tile_skip_src) : "";
 		// a slideshow placeholder with no name is no picture for a phase tile (_numbered_panels.slide_forms; env SLIDEFORMS_OFF)
 		const sf = DataService.Data.EmitTemplates.interactive_builders?._numbered_panels?.slide_forms;
-		if (s && sf && sf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sf.env ?? "SLIDEFORMS_OFF"])) s = String(s).replace(/(<div class="item image">\s*)(?:<!--\s*)?<img\b[^>]*text=photo"[^>]*>(?:\s*<!--[\s\S]*?-->)?/gi, "$1");
+		if (s && sf && sf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sf.env ?? "SLIDEFORMS_OFF"])) { const t = String(s).replace(/<div class="front">\s*<img\b[^>]*>(?:\s*<!--[\s\S]*?-->)?/gi, '<div class="front">'); s = (/<img\b/i.test(t) ? t : String(s)).replace(/(<div class="item image">\s*)(?:<!--\s*)?<img\b[^>]*text=photo"[^>]*>(?:\s*<!--[\s\S]*?-->)?/gi, "$1"); }
 		if (!skip || !s) return s || "";
 		return String(s).replace(/<img\b[^>]*>/gi, (im) => (im.includes(skip) ? "" : im));
 	}

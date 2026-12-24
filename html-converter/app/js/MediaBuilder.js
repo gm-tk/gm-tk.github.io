@@ -217,7 +217,14 @@ class MediaBuilder {
 			: `${Utils.Slugify(it.parse.remainders.join(" ") || "image") || "image"}.jpg`;
 		const label = istockId ? `iStock-${istockId}` : os ? os.label : "image";
 
-		if (run.imageMode === "P") {
+		// a request that names no picture and gives no address: marked, so its empty box goes when the picture itself stands straight after it
+		const twin = !url && label === "image" && this.BareRequest(it.text) ? String(it.text ?? "").replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, " ").replace(/\s+/g, " ").trim() : null;
+		if (twin !== null) {
+			const at = out.length;
+			if (run.imageMode === "P") out.push(Utils.FillTemplate(tpl.mode_P.visible, { label }).replace(/\s*\/?>$/, ` data-cv2-na="${Utils.EscapeHtml(twin)}" />`), this.FinishImg(Utils.FillTemplate(tpl.mode_P.comment, { filename }), url, istockId, run));
+			else out.push(this.FinishImg(Utils.FillTemplate(tpl.mode_D.visible, { filename }), url, istockId, run));
+			out[at] = this.FinishImg(out[at], url, istockId, run);
+		} else if (run.imageMode === "P") {
 			out.push(this.FinishImg(Utils.FillTemplate(tpl.mode_P.visible, { label }), url, istockId, run));
 			out.push(this.FinishImg(Utils.FillTemplate(tpl.mode_P.comment, { filename }), url, istockId, run));
 		} else {
@@ -301,6 +308,31 @@ class MediaBuilder {
 		if (caption) out.push(...ListsAndRuns.renderBlackText(caption, run));
 		return out;
 	};
+
+	/**
+	 * ONE PICTURE, ONE BOX. «[image][media item 10]» over an address, «[6 images in a line]» over six pictures or «[image 1 label]» under one
+	 * each became an empty grey box beside the real picture. The empty box goes when the picture stands straight after it; what the request
+	 * said about the layout, and a character's name typed as the picture's label, go to the designer. Data image.empty_twin; env EMPTYTWIN_OFF.
+	 * @param {string} html - the assembled page
+	 * @returns {string}
+	 */
+	static DropEmptyTwins(html, run) {
+		const c = DataService.Data.EmitTemplates.image?.empty_twin;
+		if (!html) return html;
+		if (c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env ?? "EMPTYTWIN_OFF"])) html = String(html).replace(new RegExp(c.panel_twin, "g"), "$1$2");   // a panel whose picture has its box twice, the writer's words about it between them
+		if (!String(html).includes("data-cv2-na=")) return html;
+		const box = '<img\\b[^>]*data-cv2-na="([^"]*)"[^>]*>(?:\\s*<!--\\s*<img\\b[^>]*[^>]*>\\s*-->)?', real = '(?=<img\\b(?![^>]*data-cv2-na=)[^>]*(?:text=(?!image")|src="images/))';
+		const plain = (s) => String(s).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+		const say = (q) => { const t = plain(q).trim(); return new RegExp(c.layout_pattern, "i").test(t) ? NotesAndComments.redFlag(t, run, "cs") + "\n" : ""; };
+		let n = 0;
+		const out = String(html)
+			.replace(new RegExp(box + "\\s*<p>(" + c.name_pattern + ")</p>\\s*" + real, "gu"), (w, q, name) => { n++; return NotesAndComments.redFlag(`${plain(q)} ${plain(name)}`.trim(), run, "cs") + "\n"; })
+			.replace(new RegExp(box + "\\s*(?=<p\\b)", "g"), (w, q) => (new RegExp(c.label_pattern, "i").test(plain(q)) ? (n++, "") : w))
+			.replace(new RegExp(box + "\\s*" + real, "g"), (w, q) => { n++; return say(q); })
+			.replace(/ data-cv2-na="[^"]*"/g, "");
+		if (n) run?.AddNote?.("info", "MediaBuilder", `${n} empty picture box(es) beside the picture itself left out (image.empty_twin).`);
+		return out;
+	}
 
 	static #foldTitle(s) { return String(s ?? "").replace(/[*_]/g, "").replace(/\s+/g, " ").trim().toLowerCase(); }
 
@@ -418,7 +450,7 @@ class MediaBuilder {
 	 */
 	static PastedBySlug(filename, run) {
 		const cfg = DataService.Data.InputDocRules?.pasted_pictures;
-		if (!cfg || cfg.enabled === false || !run?.pastedPictures || !filename) return null;
+		if (!cfg || (cfg.enabled === false && !DocxExtractor.OwnPictures(cfg)) || !run?.pastedPictures || !filename) return null;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "PASTEDPIC_OFF"]) return null;
 		const want = String(filename).toLowerCase();
 		if (want.indexOf("pasted") < 0) return null;
@@ -456,6 +488,23 @@ class MediaBuilder {
 	 * @param {ConversionRun} run - the current run (its pasted-picture registry)
 	 * @returns {string} the page, with each matching picture after its note
 	 */
+	/** Does a picture request say only that a picture goes here and how it is placed («[Insert images to the LHS of the text]»)? (image.empty_twin) */
+	static BareRequest(words) {
+		const et = DataService.Data.EmitTemplates.image?.empty_twin;
+		if (!et || et.enabled === false || (typeof process !== "undefined" && process.env && process.env[et.env ?? "EMPTYTWIN_OFF"])) return false;
+		return !/\p{L}/u.test(String(words ?? "").replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, " ").replace(new RegExp(et.layout_words, "gi"), " "));
+	}
+
+	/** The picture tag of a request with no address, marked with the request's words (image.empty_twin). */
+	static MarkTwin(img, words) {
+		const et = DataService.Data.EmitTemplates.image?.empty_twin;
+		if (!et || et.enabled === false || (typeof process !== "undefined" && process.env && process.env[et.env ?? "EMPTYTWIN_OFF"])) return img;
+		const q = String(words ?? "").replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, " ").replace(/\s+/g, " ").trim();
+		return String(img).replace(/\s*\/?>$/, ` data-cv2-na="${Utils.EscapeHtml(q)}" />`);
+	}
+
+	static PlaceNotePicturesAndTwins(html, run) { return this.PlaceNotePictures(this.DropEmptyTwins(html, run), run); }
+
 	static PlaceNotePictures(html, run) {
 		const cfg = DataService.Data.InputDocRules?.pasted_pictures;
 		if (!cfg || !run?.pastedPictures || !html || !DocxExtractor.PlaceAfterRed(cfg)) return html;
@@ -482,19 +531,23 @@ class MediaBuilder {
 			const re = /<(\/?)div\b[^>]*>/g; re.lastIndex = h.index; let d = 0, x;
 			while ((x = re.exec(html)) !== null) { d += x[1] ? -1 : 1; if (d === 0) { spans.push([h.index, x.index + x[0].length]); break; } }
 		}
+		// a number is read whole («media item 7» is not «media item 78»), and a note of what a built set left out is no place for a picture (not_after; env NOTEPICPLACE_OFF)
+		const na = pl.not_after, naOn = na && na.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[na.env ?? "NOTEPICPLACE_OFF"]);
+		const holds = (t, k) => { for (let i = t.indexOf(k); i >= 0; i = t.indexOf(k, i + 1)) if (!naOn || !/\d$/.test(k) || !/\d/.test(t[i + k.length] ?? "")) return true; return false; };
 		const notes = [];
 		const noteRe = /<p\b[^>]*class="[^"]*\bcv2-note\b[^"]*"[^>]*>([\s\S]*?)<\/p>/g;
 		noteRe.lastIndex = bi;
 		let m;
 		while ((m = noteRe.exec(html)) !== null && m.index < end) {
 			if (spans.some(([a, z]) => m.index >= a && m.index < z)) continue;
+			if (naOn && new RegExp(na.note_pattern, "i").test(m[1])) continue;
 			notes.push({ start: m.index, at: m.index + m[0].length, text: fold(m[1]) });
 		}
 		if (!notes.length) return html;
 		const byAt = new Map();
 		for (const { r, key, bare } of recs) {
-			let k = notes.findIndex((x) => x.text.includes(key));
-			if (k < 0 && bare.length >= minChars) k = notes.findIndex((x) => x.text.includes(bare));
+			let k = notes.findIndex((x) => holds(x.text, key));
+			if (k < 0 && bare.length >= minChars) k = notes.findIndex((x) => holds(x.text, bare));
 			if (k < 0) continue;
 			// one Word paragraph the page split into notes (a link between its words): the picture follows the last of them —
 			// the next note right after this one whose opening words are still the paragraph's words
@@ -828,7 +881,7 @@ class MediaBuilder {
 			&& !(typeof process !== "undefined" && process.env && process.env.VIDTITLE_OFF);
 		const own = it.blackAfter ?? "";
 		const following = gathered.length > own.length ? gathered.slice(own.length) : "";
-		let keepRaw = ((dropTitleOn && kind === "video" && builtVideoEmbed) || audioNamedInText) ? following : gathered;
+		let keepRaw = ((dropTitleOn && kind === "video" && builtVideoEmbed && !it._contextRow) || audioNamedInText) ? following : gathered;
 		// THE HYPERLINKED LEAD. When the writer hyperlinked the WHOLE
 		// line "[audio] snail, paint, trail, stain, faint, train" to its sound file, the
 		// extractor counts the run as red so the tag is seen — but the words after the
@@ -1232,7 +1285,9 @@ class MediaBuilder {
 		const c = DataService.Data.EmitTemplates.elements?.upload_label_echo;
 		if (!c || c.enabled === false || !c.label_pattern) return bodyHtml;
 		if (typeof process !== "undefined" && process.env && process.env[c.env ?? "UPLOADECHO_OFF"]) return bodyHtml;
-		const labelRe = new RegExp(`^${c.label_pattern}\\.?$`, "i");
+		// the echo in other words («Go to dropbox», «Upload to the dropbox»), past the mark a built set leaves (upload_label_echo.other_words; env DBOXECHO_OFF)
+		const ow = c.other_words, owOn = ow && ow.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ow.env ?? "DBOXECHO_OFF"]);
+		const labelRe = new RegExp(`^${owOn ? ow.pattern : c.label_pattern}\\.?$`, "i");
 		const src = String(bodyHtml ?? "");
 		const btnRe = new RegExp(`<div class="button">${c.label_pattern}<\\/div><\\/a>`, "gi");
 		const cut = [];   // [start, end) spans to remove
@@ -1244,6 +1299,7 @@ class MediaBuilder {
 				const ws = src.slice(i).match(/^\s+/);
 				if (ws) i += ws[0].length;
 				if (src.startsWith("</div>", i)) { i += 6; continue; }
+				if (owOn && src.startsWith("<!--cv2-left-", i)) { i = src.indexOf("-->", i) + 3; continue; }
 				if (src.startsWith("<p class=\"cv2-note\"", i)) { const e = src.indexOf("</p>", i); if (e < 0) break; i = e + 4; continue; }
 				break;
 			}
@@ -1610,10 +1666,56 @@ class MediaBuilder {
 		return id ? `https://www.istockphoto.com/photo/${Utils.Slugify(String(rows[0].description ?? "")) || "picture"}-gm${id}` : "";
 	}
 
+	/**
+	 * A BARE VIDEO TAG AND THE MEDIA LIST'S ORDER. «[interactive: video]» with no address and no title: the list's video rows stand
+	 * in page order, so the bare tags are matched to them in order, each pair sharing words (the thumbnail's own title, the lines
+	 * around the tag) that are rare in the list; a tag whose words meet no row is left to the flag. Data
+	 * elements.media_list_item_row.context_row; env VIDLISTORDER_OFF.
+	 * @returns {{url: ?string, title: string}|null} the tag's row address (null = none matched) and the thumbnail's title
+	 */
+	static #contextRow(it, kind, run) {
+		const all = DataService.Data.EmitTemplates.elements?.media_list_item_row, c = all?.context_row;
+		if (!c || c.enabled === false || kind !== "video" || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		if (!it?.block || !Array.isArray(run?.mediaItems)) return null;
+		if (!run._videoTagRows) {
+			const map = run._videoTagRows = new Map(), blocks = run.wtBlocks ?? [];
+			const plain = (b) => String(b?.text ?? "").replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\s+/g, " ").trim();
+			const addrRe = /https?:|www\.|youtu/i, tagRe = new RegExp(c.tag_pattern, "i"), stop = new RegExp(c.stop_words, "i");
+			const stems = (t) => new Set(Utils.Fold(String(t)).replace(/https?:\S+/g, " ").replace(/[^\p{L}\p{N}]+/gu, " ").split(" ").filter((w) => w.length >= c.min_word_chars && !stop.test(w)).map((w) => w.slice(0, c.stem_chars)));
+			const id = (u) => String(u ?? "").match(/(?:v=|youtu\.be\/|embed\/|vimeo\.com\/)([\w-]+)/)?.[1] ?? "";
+			const used = blocks.map((b) => (b.kind === "table" ? JSON.stringify(b.rows ?? "") : String(b.text ?? "")) + (b.links ?? []).map((l) => l.target).join(" ")).join(" ");
+			const rows = run.mediaItems.filter((m) => new RegExp(all.row_type_pattern ?? "video", "i").test(String(m.itemType ?? "")) && this.MediaListRowEmbeddable(m.url) && id(m.url) && !used.includes(id(m.url)))
+				.map((m) => ({ m, w: stems(`${m.rowText ?? ""} ${m.description ?? ""} ${m.source ?? ""}`) }));
+			const df = new Map(); for (const r of rows) for (const w of r.w) df.set(w, (df.get(w) ?? 0) + 1);
+			const tags = [];
+			blocks.forEach((b, i) => {
+				if (b.kind !== "para" || !tagRe.test(plain(b)) || (b.links ?? []).length || addrRe.test(plain(b))) return;
+				const next = blocks[i + 1]?.kind === "para" ? blocks[i + 1] : null;
+				if (next && ((next.links ?? []).length || addrRe.test(plain(next)))) return;
+				const alts = [...(b.picAlts ?? []), ...(next && !tagRe.test(plain(next)) ? next.picAlts ?? [] : [])];
+				const near = [plain(b).replace(/\[[^\]]*\]/g, " "), next ? plain(next) : ""];
+				for (let k = i - 1, n = 0; k >= 0 && n < c.lines_before; k--) if (blocks[k].kind === "para" && plain(blocks[k])) { near.push(plain(blocks[k])); n++; }
+				tags.push({ b, title: alts[0] ?? "", a: stems(alts.join(" ")), n: stems(near.join(" ")) });
+			});
+			const score = (t, r) => { let s = 0; for (const w of r.w) s += (t.a.has(w) ? c.title_weight : t.n.has(w) ? 1 : 0) / df.get(w); return s >= c.min_score ? s : 0; };
+			// the best pairing that keeps both in order
+			const T = tags.length, R = rows.length, best = Array.from({ length: T + 1 }, () => new Float64Array(R + 1));
+			for (let i = T - 1; i >= 0; i--) for (let j = R - 1; j >= 0; j--) { const s = score(tags[i], rows[j]); best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], s ? s + best[i + 1][j + 1] : 0); }
+			for (let i = 0, j = 0; i < T; i++) {
+				while (j < R && best[i][j] === best[i][j + 1]) j++;
+				const s = j < R ? score(tags[i], rows[j]) : 0;
+				if (s && best[i][j] === s + best[i + 1][j + 1]) { map.set(tags[i].b, { url: String(rows[j].m.url).trim(), title: tags[i].title }); j++; }
+				else map.set(tags[i].b, { url: null, title: tags[i].title });
+			}
+		}
+		return run._videoTagRows.get(it.block) ?? null;
+	}
+
 	/** The Media List row's address when the page can embed it (embed_host_pattern); otherwise it is kept on
 	 *  it._mlRowUrl for the developer's flag and undefined is returned. */
 	static #mediaListRowEmbedUrl(it, kind, run) {
-		const url = this.MediaListRowUrl(it, kind, run);
+		let url = this.MediaListRowUrl(it, kind, run);
+		if (!url && !it._mediaUrl) { const cr = this.#contextRow(it, kind, run); if (cr?.url) { it._contextRow = true; url = cr.url; } else if (cr?.title) it._thumbTitle = cr.title; }
 		if (!url) return undefined;
 		if (this.MediaListRowEmbeddable(url)) return url;
 		it._mlRowUrl = url;
@@ -1704,7 +1806,8 @@ class MediaBuilder {
 				if (words.length) label = brackets.map((b) => b.replace(/^\[\s+/, "[").replace(/\s+\]$/, "]")).join(" ");
 			}
 		}
-		return NotesAndComments.redFlag(`${label} with no URL found — add the ${kind} source.`, run);
+		const seen = it?._thumbTitle ? Utils.FillTemplate(DataService.Data.EmitTemplates.elements.media_list_item_row.context_row.title_note, { title: Utils.EscapeHtml(it._thumbTitle) }) : "";
+		return NotesAndComments.redFlag(`${label} with no URL found — add the ${kind} source.${seen}`, run);
 	}
 
 	/**

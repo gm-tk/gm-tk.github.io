@@ -1041,6 +1041,13 @@ class TablesAndGrids {
 				const segs = !wpc && !below && sol && sol.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sol.env ?? "CELLPICPAIR_OFF"]) ? rest.split(new RegExp(sol.tag_pattern, "i")) : [];
 				const adds = segs.length > 1 ? segs.map((x) => this.StockNameLink(x, links, true)) : [];
 				if (wpc) out.push(...wpc); else if (adds.length && adds.every(Boolean)) for (const u of adds) out.push(...this.cellImage(u, run)); else out.push(...this.cellImage(rest, run, links));
+				// a sentence the writer typed in black beside the picture's address is its caption (layout_table_grid.picture_caption; env CELLPICCAP_OFF)
+				const pc = tpl.body_region.layout_table_grid.picture_caption;
+				if (!wpc && raw && raw.length === parts.length && pc && pc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[pc.env ?? "CELLPICCAP_OFF"])) {
+					const cap = raw[pi].replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\[[^\]]*\]/g, " ").split(/\s*https?:/)[0].replace(/\s+/g, " ").trim();
+					if ((cap.match(/\p{L}+/gu) ?? []).length >= pc.min_words && new RegExp(pc.pattern, "u").test(cap) && !new RegExp(pc.deny_pattern, "i").test(cap)
+						&& !(links ?? []).some((l) => String(l?.text ?? "").trim() && cap.includes(String(l.text).trim()))) out.push(`<p class="captionText">${ListsAndRuns.inlineMarkup(cap, cl)}</p>`);
+				}
 				// a line typed under the address in the same paragraph is the cell's own text, not the picture's
 				// (image.title_lines.cell_line_under; env PICSLOT_OFF)
 				const tl = DataService.Data.EmitTemplates.image?.title_lines;
@@ -1221,7 +1228,8 @@ class TablesAndGrids {
 			: `${Utils.Slugify(text.replace(/https?:\/\/\S+/g, "").replace(/^\s*istock[.:]?/i, "").trim() || "image") || "image"}.jpg`;
 		const label = istockId ? `iStock-${istockId}` : "image";
 		if (run.imageMode === "P") {
-			return [MediaBuilder.FinishImg(Utils.FillTemplate(tpl.mode_P.visible, { label }), url, istockId, run),
+			const shown = MediaBuilder.FinishImg(Utils.FillTemplate(tpl.mode_P.visible, { label }), url, istockId, run);
+			return [!url && MediaBuilder.BareRequest(text) ? MediaBuilder.MarkTwin(shown, text) : shown,
 				MediaBuilder.FinishImg(Utils.FillTemplate(tpl.mode_P.comment, { filename }), url, istockId, run)];
 		}
 		return [MediaBuilder.FinishImg(Utils.FillTemplate(tpl.mode_D.visible, { filename }), url, istockId, run)];
@@ -1374,7 +1382,7 @@ class TablesAndGrids {
 		if (!c?.enabled || (typeof process !== "undefined" && process.env && process.env[c.env])) return false;
 		const head = String(rows[0]?.[ci] ?? ""), under = rows.slice(1).map((x) => String(x?.[ci] ?? "").trim()).filter(Boolean);
 		if (!/\p{L}{3}/u.test(head) || /RED TEXT/.test(head) || new RegExp(c.deny_pattern, "i").test(head) || under.length < c.min_rows) return false;
-		const one = new RegExp(`^\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*images?\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*(?:[*_]*[\\p{L}’'-]+[*_]*\\s*){1,${c.max_words}}$`, "iu");
+		const one = new RegExp(`^\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*images?\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}\\s*(?:[*_]*\\(?[\\p{L}’'-]+\\)?[*_]*\\s*){1,${c.max_words}}$`, "iu");
 		return under.every((x) => one.test(x));
 	}
 

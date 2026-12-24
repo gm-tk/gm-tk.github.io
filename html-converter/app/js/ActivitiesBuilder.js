@@ -271,7 +271,8 @@ class ActivitiesBuilder {
 			if (!owns && bt && bt.enabled !== false && Array.isArray(bt.classes) && !(typeof process !== "undefined" && process.env && process.env[bt.env ?? "ACTINTBUILT_OFF"])) {
 				const at = seg.indexOf(">") + 1;
 				const rq = bt.radio?.enabled && !(typeof process !== "undefined" && process.env && process.env[bt.radio.env]) ? bt.radio.classes : [];
-				owns = [...bt.classes, ...rq].some((c) => new RegExp(`<div class="${c}[\\s"]`).test(seg.slice(at)));
+				const ty = bt.typing?.enabled && !(typeof process !== "undefined" && process.env && process.env[bt.typing.env]) ? bt.typing.classes : [];
+				owns = [...bt.classes, ...rq, ...ty].some((c) => new RegExp(`<div class="${c}[\\s"]`).test(seg.slice(at)));
 			}
 			// insert right after the literal `activity` word so the class reads
 			// "activity interactive{mods}" (the human's order): `<div class="`=12 + `activity`=8

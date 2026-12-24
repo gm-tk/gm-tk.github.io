@@ -1349,7 +1349,7 @@ class ContentConverter {
 
 	static ConvertPage(page, bundles, run, normaliser) {
 		this.#norm = normaliser;
-		run.handoffPage = page;   // the page a hand-off table box registered now belongs to (BilingualBuilder.UnbuiltBox)
+		if (!page._slice || !run.handoffPage) run.handoffPage = page;   // the page a hand-off table box registered now belongs to (BilingualBuilder.UnbuiltBox)
 		const tpl = DataService.Data.EmitTemplates;
 		this.#rejoinTailPunct(page, bundles);
 		const menuType = MenuBuilder.menuTypeFor(page, run);
@@ -3154,6 +3154,23 @@ class ContentConverter {
 				// a GHOST run: the quiz content's own title and instruction are dropped like its questions, no shell is built
 				mtk = { phase: "run", marker: c, frame: mtk.frame, kept: 0, isOpener: false, ghost: true };
 				return true;
+			}
+			// the lesson's own lines after the quiz's last question end the silence (omit_quiz_content.after_quiz; env QUIZAFTERBODY_OFF)
+			{
+				const aq = mtkCfg.after_quiz;
+				if ((mtk.phase !== "run" || mtk.ghost) && !hardEnd && aq && aq.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[aq.env ?? "QUIZAFTERBODY_OFF"])
+					&& c.type === "tag" && (aq.tags ?? []).includes(p?.tag ?? "") && c.consumedBy === undefined) {
+					const words = (x) => String((x.type === "black" ? x.text : x.blackAfter) ?? "").replace(/\*+/g, "").trim(), noRe = new RegExp(aq.deny, "iu"), yes = new RegExp(aq.pattern, "i");
+					const at = bodyItems.indexOf(c), lead = words(c) || bodyItems.slice(at + 1, at + 3).filter((x) => x.type === "black").map(words).join(" ");
+					let ok = yes.test(lead);
+					for (let k = bodyItems.indexOf(c), n = 0; ok && k < bodyItems.length; k++) {
+						const x = bodyItems[k], q = x.type === "tag" ? x.parse?.primary : null, tags = x.type === "tag" ? x.parse?.tags ?? [] : [];
+						if (x.type === "tag" && /\bend\b[^\]]*\bquiz\b/i.test(String(x.text ?? ""))) ok = false;   // the writer's own «[end quiz]»: the line is the quiz's
+						if (tags.some((t) => t.tag === "mtk quiz" || t.directive === "CONTAINER_OPEN") || ["CONTAINER_CLOSE", "PAGE_BOUNDARY", "SECTION_MARKER"].includes(q?.directive ?? null) || renderedHeading(q) !== null) break;
+						if (x.type === "table" || x.consumedBy !== undefined || noRe.test(words(x)) || (x.type === "tag" && noRe.test(String(x.text ?? ""))) || ++n > (aq.max_items ?? 8)) ok = false;
+					}
+					if (ok) { mtk = null; return false; }
+				}
 			}
 			if (mtk.phase === "run") {
 				const step = hardEnd ? "end" : this.#mtkQuizRunStep(c, mtk, mtkCfg, renderedHeading);
@@ -6912,8 +6929,8 @@ class ContentConverter {
 		// post-passes: every consumer that reads a box's writer id (the tile pairing, the dropbox
 		// modifier) has run, so the page's consecutive numbering is settled last.
 		const bodyHtml0 = this.#titleIdEcho(this.#boldMarkerResidue(this.#softBreakLead(this.#stripCloserResidue(PanelsBuilder.fundamentalsPanels(
-			this.#journalPlaceholderFill(this.#pageNumberNormalise(this.#emptyActivityDrop(this.#freeDropboxBox(this.#bannerFullRow(this.#introHeadingFullRow(this.#bareLinkUrlNote(this.#bareVideoUrlEmbed(this.#bareStockUrlImage(this.#bracketTagLine(this.#summaryHeadingAlert(this.#journalInstructionBox(this.#dropNoteResidueBullets(this.#alertTitleHeading(this.#cdTilePair(ActivitiesBuilder.activityDropboxPostpass(ActivitiesBuilder.activityInteractivePostpass(this.#promoteNamedHeadings(
-				ActivitiesBuilder.activityTitleLevelPostpass(this.#lessonLabelTitlePair(this.#relevelHeadings(body.filter(Boolean).join("\n"), run), run), run)))), tileRowTiles, run))), page, run), run), run), run), run), run, page), run), run), page, run), page, run), page, run), page, run),   // #journalPlaceholderFill, #emptyActivityDrop, #freeDropboxBox, #journalInstructionBox, #introHeadingFullRow, #summaryHeadingAlert, #bareStockUrlImage, #bareVideoUrlEmbed, #bareLinkUrlNote
+			this.#redCaptions(bodyItems, this.#journalPlaceholderFill(this.#pageNumberNormalise(this.#emptyActivityDrop(this.#freeDropboxBox(this.#bannerFullRow(this.#introHeadingFullRow(this.#bareLinkUrlNote(this.#bareVideoUrlEmbed(this.#bareStockUrlImage(this.#bracketTagLine(this.#summaryHeadingAlert(this.#journalInstructionBox(this.#dropNoteResidueBullets(this.#alertTitleHeading(this.#cdTilePair(ActivitiesBuilder.activityDropboxPostpass(ActivitiesBuilder.activityInteractivePostpass(this.#promoteNamedHeadings(
+				ActivitiesBuilder.activityTitleLevelPostpass(this.#lessonLabelTitlePair(this.#relevelHeadings(body.filter(Boolean).join("\n"), run), run), run)))), tileRowTiles, run))), page, run), run), run), run), run), run, page), run), run), page, run), page, run), page, run), page, run)),   // #redCaptions, #journalPlaceholderFill, #emptyActivityDrop, #freeDropboxBox, #journalInstructionBox, #introHeadingFullRow, #summaryHeadingAlert, #bareStockUrlImage, #bareVideoUrlEmbed, #bareLinkUrlNote
 			{ on: fundPanelMode, sentinel: FUND_SENTINEL, lessonSentinel: FUND_LESSON_SENTINEL,
 				phaseTextSentinel: FUND_PHASETEXT_SENTINEL, run,
 				// the level-pages dialect's nav/tile labels + registry row
@@ -8108,7 +8125,7 @@ class ContentConverter {
 	}
 
 	/** The last page passes: the padding beside pictures, then the knowledge base's box widths and website button labels. */
-	static #besidePadding(...a) { return this.#dragPictureClass(this.#quizQuestionAbove(this.#websiteLabels(this.#boxWidths(this.#quizBoxOnly(this.#answerPanels(this.#tabMarks(this.#supervisorRowClose(this.#besidePaddingRows(...a))))))))); }
+	static #besidePadding(...a) { return this.#dragPictureClass(this.#quizQuestionAbove(this.#buttonsInARow(this.#websiteLabels(this.#boxWidths(this.#quizBoxOnly(this.#answerPanels(this.#tabMarks(this.#supervisorRowClose(this.#besidePaddingRows(...a)))))))))); }
 
 	/** One body_region rule, or null when its flag or its switch is off. */
 	static #bodyRule(name) {
@@ -8560,6 +8577,19 @@ class ContentConverter {
 		});
 	}
 
+	/** REVEAL BUTTONS STAND SIDE BY SIDE. Buttons of one set that the page gave a full row each go into one row: three, four or six as columns,
+	 *  any other number one after the other (body_region.reveal_button_rows; env BTNROWS_OFF). */
+	static #buttonsInARow(html) {
+		const c = DataService.Data.EmitTemplates.body_region?.reveal_button_rows;
+		if (!html || !c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "BTNROWS_OFF"])) return html;
+		const one = '<div class="row">\\s*<div class="col-md-8 col-12">\\s*(?:<div class="button clickDrop">[^<]*</div>\\s*)+</div>\\s*</div>';
+		return String(html).replace(new RegExp(`${one}(?:\\s*${one})+`, "g"), (all) => {
+			const b = all.match(/<div class="button clickDrop">[^<]*<\/div>/g), col = c.columns?.[String(b.length)];
+			const inner = col ? `<div class="row">\n${b.map((x) => `<div class="${col}">\n${x}\n</div>`).join("\n")}\n</div>` : b.join("\n");
+			return `<div class="row">\n<div class="col-md-8 col-12">\n${inner}\n</div>\n</div>`;
+		});
+	}
+
 	/** KB 05D: a website button that holds the writer's note about the link, or the name the text has just given, reads «Go to website»
 	 *  (website_button_label; env WEBLABEL_OFF). */
 	static #websiteLabels(html) {
@@ -8571,7 +8601,10 @@ class ContentConverter {
 			if (new RegExp(c.working_words, "iu").test(label)) return a + c.label + z;
 			if (!bare || new RegExp(c.call_to_action, "iu").test(label)) return all;
 			const before = plain(html.slice(Math.max(0, at - c.near_chars), at).replace(/^[^<]*>/, "")).toLowerCase();
-			return a + (before.includes(bare.toLowerCase()) ? c.label : bare) + z;
+			// buttons side by side each keep the name the writer gave them (in_a_row; env BTNROWNAMES_OFF)
+			const ir = c.in_a_row, near = ir && ir.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ir.env ?? "BTNROWNAMES_OFF"])
+				&& (new RegExp(ir.after, "i").test(html.slice(at + all.length, at + all.length + 400)) || new RegExp(ir.before, "i").test(html.slice(Math.max(0, at - 900), at)));
+			return a + (!near && before.includes(bare.toLowerCase()) ? c.label : bare) + z;
 		});
 	}
 
@@ -8699,6 +8732,10 @@ class ContentConverter {
 			if (full.slice(pre.length).startsWith("<p data-keep=")) return full.replace(" data-keep=\"1\"", "");
 			if (!text || text.length > maxLen) return full;
 			if (keepRe && keepRe.test(full.slice(pre.length, full.indexOf(">", pre.length) + 1))) return full;
+			// the first of a series of like lines («**Who** was involved?» over «**What** happened?») is no title (alert_title_heading.keep_series; env ALERTHSERIES_OFF)
+			const ks = cfg.keep_series;
+			if (ks && ks.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ks.env ?? "ALERTHSERIES_OFF"])
+				&& new RegExp(ks.line_pattern).test(inner) && new RegExp(ks.next_pattern).test(after + whole.slice(offset + full.length, offset + full.length + 600))) return full;
 			if (kliOn && staysLeadIn(text, (after + whole.slice(offset + full.length, offset + full.length + 4000)).replace(/^\s*(?:<p class="cv2-note"(?:(?!<\/p>)[\s\S])*<\/p>\s*)+/, ""))) return full;
 			return `${pre}<h${level}>${inner}</h${level}>${after}`;
 		});
@@ -12635,6 +12672,22 @@ class ContentConverter {
 	 *  («complete activity 3X», «… activity XY») names that box's number instead (AGH1008 6.0: «… complete activity 6B.»,
 	 *  the gold's). A placeholder outside every box is left as the writer typed it.
 	 *  Data activity_wrapper.journal_instruction_box.placeholder; env JOURNALPH_OFF. */
+	/** «[caption: A kiwi is a topic …]» typed in red after a picture: the picture's caption (elements.caption_text.red_after_picture; env REDCAPTION_OFF) */
+	static #redCaptions(items, html) {
+		const c = DataService.Data.EmitTemplates.elements?.caption_text?.red_after_picture;
+		if (!c || c.enabled === false || !html || (typeof process !== "undefined" && process.env && process.env[c.env ?? "REDCAPTION_OFF"])) return html;
+		const re = new RegExp(c.pattern, "i"), flat = (s) => String(s).replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/[^\p{L}\p{N}]+/gu, " ").toLowerCase();
+		let from = 0;
+		for (const it of items ?? []) {
+			const m = it?.type === "tag" ? re.exec(String(it.text ?? "")) : null, words = m ? m[1].replace(/\*+/g, "").trim() : "";
+			if (words.split(/\s+/).length < (c.min_words ?? 4) || flat(html).includes(flat(words).trim())) continue;
+			const src = String(it.block?.text ?? ""), at = src.indexOf(m[1]), ids = (it.block?.links ?? []).map((l) => [src.indexOf(String(l.text ?? "").trim().split(/\s+-\s+/)[0]), /gm(\d{6,})/.exec(String(l.target ?? ""))?.[1]]).filter((x) => x[1] && x[0] >= 0 && x[0] < at).sort((x, y) => x[0] - y[0]), id = ids.length ? ids[ids.length - 1][1] : null;
+			const pic = id ? new RegExp(`<img\\b[^>]*iStock-${id}\\b[^>]*>(?:\\s*<!--\\s*<img\\b[^>]*>\\s*-->)?`).exec(html) : null;
+			if (pic) html = html.slice(0, pic.index + pic[0].length) + "\n" + Utils.FillTemplate(c.template, { text: Utils.EscapeHtml(words) }) + html.slice(pic.index + pic[0].length);
+		}
+		return html;
+	}
+
 	static #journalPlaceholderFill(html, page, run) {
 		const cfg = DataService.Data.EmitTemplates?.activity_wrapper?.journal_instruction_box;
 		const ph = cfg?.placeholder;
@@ -15569,7 +15622,7 @@ class ContentConverter {
 	 *  Data activity_wrapper.free_dropbox_box; env FREEDBXBOX_OFF. */
 	static #freeDropboxBox(html, page, run) {
 		const cfg = DataService.Data.EmitTemplates?.activity_wrapper?.free_dropbox_box;
-		if (!cfg || cfg.enabled === false || !html || !/drop\s?box/i.test(html)) return html;
+		if (!cfg || cfg.enabled === false || !html || !(/drop[\s-]?box/i.test(html) || (cfg.always?.journal && html.includes("goJournal")))) return html;
 		if (typeof process !== "undefined" && process.env && process.env[cfg.env || "FREEDBXBOX_OFF"]) return html;
 		const labelRe = new RegExp(cfg.button_label_pattern, "i"), handinRe = new RegExp(cfg.handin_pattern, "i");
 		const maxWords = Number(cfg.max_words ?? 150), titleLevel = Number(cfg.title_level ?? 3);
@@ -15602,23 +15655,38 @@ class ContentConverter {
 			return out;
 		};
 		const skip = new Set();   // button starts already judged unboxable — never re-judged
-		const find = (s) => {
+		const find = (s, lr = labelRe, jr = false) => {
 			const re = /<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b([^>]*)>/g; const stack = []; let m;
 			while ((m = re.exec(s)) !== null) {
 				const tag = m[2].toLowerCase();
 				if (!CONT.has(tag) || /\/$/.test(m[3])) continue;
 				if (m[1]) { const k = stack.map((x) => x.tag).lastIndexOf(tag); if (k >= 0) stack.length = k; continue; }
-				if (tag === "a" && stack.length === 2 && !skip.has(m.index)
+				if (jr && tag === "h4" && /\bgoJournal\b/.test(classOf(m[0])) && stack.length === 2 && !skip.has(m.index)
+					&& stack[0].tag === "div" && /\brow\b/.test(stack[0].cls) && stack[1].tag === "div" && /\bcol-/.test(stack[1].cls)) return { aStart: m.index, aEnd: s.indexOf("</h4>", m.index) + 5, row: stack[0], col: stack[1] };
+				if (!jr && tag === "a" && stack.length === 2 && !skip.has(m.index)
 					&& stack[0].tag === "div" && /\brow\b/.test(stack[0].cls) && stack[1].tag === "div" && /\bcol-/.test(stack[1].cls)) {
 					const aClose = s.indexOf("</a>", m.index);
 					const b = aClose > 0 ? BUTTON_A.exec(s.slice(m.index, aClose + 4)) : null;
-					if (b && labelRe.test(plain(b[1]))) return { aStart: m.index, aEnd: aClose + 4, row: stack[0], col: stack[1] };
+					if (b && lr.test(plain(b[1]))) return { aStart: m.index, aEnd: aClose + 4, row: stack[0], col: stack[1] };
 				}
 				stack.push({ tag, cls: classOf(m[0]), start: m.index, end: m.index + m[0].length });
 			}
 			return null;
 		};
 		let out = html, guard = 0;
+		// THE UPLOAD BUTTON SAYS «UPLOAD TO DROPBOX» (free_dropbox_box.button_name; env UPLOADNAME_OFF): what more its label said stands above it, or is told to the designer
+		const bn = cfg.button_name;
+		if (bn && bn.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[bn.env ?? "UPLOADNAME_OFF"]))
+			out = out.replace(/(<a\b[^>]*>\s*<div class="button[^"]*">)([^<]*drop[\s-]?box[^<]*)(<\/div>\s*<\/a>)/gi, (m, a, raw, z) => {
+				const t = raw.replace(/\s+/g, " ").trim(), first = (s) => s.charAt(0).toUpperCase() + s.slice(1), say = (w) => `<p class="cv2-note" style="color: red; font-weight: bold;">${Utils.FillTemplate(bn.note, { words: w })}</p>\n`;
+				if (new RegExp(bn.keep, "i").test(t)) return m;
+				const base = (/^go\b/i.test(t) ? "Go" : "Upload") + " to dropbox", put = (lead) => lead + a + base + "\uE1F3" + z;   // the mark keeps the narrower reading below to the labels the writer typed
+				let k = /^(?:upload|go) to (?:the )?drop[\s-]?box\W*$/i.exec(t); if (k) return put("");
+				k = /^drop[\s-]?box your\b/i.exec(t); if (k) return put("");
+				k = /^drop[\s-]?box (?:one|two|three|four|\d)\s*:\s*\S/i.exec(t); if (k) return put(`<h5 class="cv2-ut">${t}</h5>\n`);
+				k = /^(?:upload|go) to (?:the )?drop[\s-]?box\s*([:.–-]?)\s*(\S.*)$/i.exec(t); if (k) return put(new RegExp(bn.title, "i").test(k[2]) ? `<h5 class="cv2-ut">${k[2]}</h5>\n` : k[1] === "." ? `<p>${first(k[2])}</p>\n` : say(k[2]));
+				return /^(?:upload|submit|you have)\b/i.test(t) && t.split(" ").length > 3 ? ((t) => put(`<p>${first(t).replace(/([^.!?])$/, "$1.")}</p>\n`))(t.replace(/\s*\([^()]*drop[\s-]?box[^()]*\)/i, "")) : m;
+			});
 		// the «Dropbox» heading in a row of its own joins the row of its section (free_dropbox_box.named_heading)
 		const nh0 = cfg.named_heading;
 		if (nh0 && nh0.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[nh0.env ?? "DBXNAMEDHEAD_OFF"]))
@@ -15724,7 +15792,98 @@ class ContentConverter {
 			if (run && typeof run.AddNote === "function")
 				run.AddNote("info", "ContentConverter", `Page ${page?.lessonLabel ?? "?"}: the writer's dropbox button and the hand-in text before it ("${learner.slice(0, 60)}") boxed as activity ${id} (free_dropbox_box).`);
 		}
-		return out;
+		// NO UPLOAD BUTTON STANDS OUTSIDE A BOX (free_dropbox_box.always; env UPLOADBOX_OFF): the buttons the narrower reading left loose
+		out = out.replace(/\uE1F3/g, "");
+		const al = cfg.always;
+		if (!al || al.enabled === false || (typeof process !== "undefined" && process.env && process.env[al.env ?? "UPLOADBOX_OFF"])) return out.replace(/ class="cv2-ut"/g, "");
+		const wide = new RegExp(al.label, "i"), task = new RegExp(al.task, "i"), clean = (s) => s.replace(/<!--[\s\S]*?-->/g, "").replace(/<p class="cv2-note"[^>]*>[\s\S]*?<\/p>/g, "").trim();
+		// «GO TO YOUR JOURNAL» is a task too (free_dropbox_box.always.journal; env JOURNALLOOSE_OFF)
+		const jc = al.journal, kinds = jc && jc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[jc.env ?? "JOURNALLOOSE_OFF"]) ? [false, true] : [false];
+		for (const jr of kinds) { skip.clear(); for (let c = find(out, wide, jr), n = 0; c && n < 40; c = find(out, wide, jr), n++) {
+			const colClose = divClose(out, c.col.end), rowClose = divClose(out, c.row.end);
+			if (!colClose || !rowClose || /<div\b/i.test(out.slice(colClose.end, rowClose.start))) { skip.add(c.aStart); continue; }
+			let segEnd = c.aEnd;
+			const note = /^\s*(?:<p class="cv2-note"[^>]*>[\s\S]*?<\/p>\s*)+/.exec(out.slice(segEnd, colClose.start));
+			if (note) segEnd += note[0].replace(/\s+$/, "").length;
+			// back to the task's heading; without one near enough, to the last line that says what to do
+			const kids = children(out, c.col.end, c.aStart), text = (k) => plain(out.slice(k.start, k.end)), said = (k) => (k.tag === "p" && !classOf(k.open)) || k.tag === "ul" || k.tag === "ol";
+			let first = kids.length, head = null, words = 0, whole = true;
+			for (let i = kids.length - 1; i >= 0; i--) {
+				const k = kids[i], cls = classOf(k.open);
+				if (k.end < 0 || k.tag === "div" || k.tag === "table" || (k.tag === "a" && wide.test(text(k))) || (jr && /\bgoJournal\b/.test(cls))) { whole = false; break; }
+				if (said(k)) words += text(k).split(" ").length;
+				if (words > (jr ? jc.max_words : al.max_words) || kids.length - i > (jr ? jc.max_blocks : al.max_blocks)) { whole = false; break; }
+				first = i;
+				if (/\bcv2-ut\b/.test(cls) && !new RegExp(al.assessment, "i").test(kids.slice(Math.max(0, i - 3), i).filter((x) => x.tag === "p").map(text).join(" "))) continue;
+				if (/^h[2-5]$/.test(k.tag) && !/\bgoJournal\b/.test(cls)) { if (k.tag === "h2") { first = i + 1; whole = false; } else head = k; break; }
+			}
+			if (!head) {
+				let at = -1; for (let i = kids.length - 1; i >= first; i--) if (kids[i].tag === "p" && !classOf(kids[i].open) && task.test(text(kids[i]))) { at = i; break; }
+				if (at < 0) for (let i = kids.length - 1; i >= first; i--) if (kids[i].tag === "p" && !classOf(kids[i].open)) { at = i; break; }
+				if (at >= 0) first = at;
+			}
+			// the forms the published pages box (al.forms): a heading that is no part's label and not the page's own title, or a bare button straight after an activity
+			const fm = al.forms ?? {}, start = first < kids.length ? kids[first].start : c.aStart;
+			if (head && (new RegExp(fm.part_heading, "i").test(text(head)) || new RegExp(fm.not_a_task, "i").test(plain(out.slice(start, c.aStart))) || !plain(out.slice(0, head.start).replace(/<p class="cv2-note"[^>]*>[\s\S]*?<\/p>/g, "")))) { skip.add(c.aStart); continue; }
+			if (!head && !clean(out.slice(c.col.end, start)) && (fm.join_lines !== false || (!jr && !plain(clean(out.slice(start, c.aStart))) && !/^(?:\s|<!--[\s\S]*?-->|<\/div>|<div class="(?:row|col-[^"]*)">)*<div class="[^"]*\bdropbox\b/.test(out.slice(rowClose.end))))) {
+				const re = /<div class="(?:[^"]*\s)?activity(?:\s[^"]*)?"[^>]*>/g, B = out.slice(0, c.row.start); let a = null, m; while ((m = re.exec(B)) !== null) a = m;
+				const end = a ? divClose(out, a.index + a[0].length) : null;
+				if (end && end.end <= c.row.start && !out.slice(end.end, c.row.start).replace(/<!--[\s\S]*?-->|<\/div>|\s+/g, "")) {
+					const inner = /<\/div>\s*<\/div>\s*$/.exec(out.slice(a.index, end.start));
+					if (inner) {
+						const at = a.index + inner.index, open = jr || /\bdropbox\b/.test(a[0]) ? a[0] : a[0].replace(/\bactivity\b/, "activity dropbox"), rest = out.slice(segEnd, colClose.start);
+						const row = clean(rest) ? out.slice(c.row.start, c.col.end) + rest + out.slice(colClose.start, rowClose.end) : "";
+						out = out.slice(0, a.index) + open + out.slice(a.index + a[0].length, at) + out.slice(start, segEnd) + "\n" + out.slice(at, c.row.start) + row + out.slice(rowClose.end);
+						continue;
+					}
+				}
+			}
+			if (start === c.aStart) { skip.add(c.aStart); continue; }
+			const taken = () => new RegExp(`\\bnumber="${id}"`, "i").test(out.slice(segEnd));
+			const ids = [...out.slice(0, start).matchAll(/<div class="(?:[^"]*\s)?activity(?:\s[^"]*)?"[^>]*? number="([^"]*)"/g)].map((x) => x[1]);
+			let id = null;
+			if (ids.length) { const p = /^(\d+)([A-Za-z])$/.exec(ids[ids.length - 1].trim()); if (p && !/[Zz]/.test(p[2])) id = p[1] + String.fromCharCode(p[2].toUpperCase().charCodeAt(0) + 1); }
+			else if (/^\d+$/.test(String(page?.lessonNumber ?? ""))) id = String(page.lessonNumber) + "A";
+			if (!id || (page?.isOverview && new RegExp(`\\bnumber="${id}"`, "i").test(out.slice(start)))) { skip.add(c.aStart); continue; }
+			// an activity box with no journal or upload button of its own yet is unfinished: the task's lines join it (forms.unfinished)
+			const uf = fm.unfinished, near = uf && uf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[uf.env ?? "BOXUNFINISHED_OFF"]) && !head ? (() => {
+				const B = out.slice(0, c.row.start), all = [...B.matchAll(/<div class="(?:[^"]*\s)?activity(?:\s[^"]*)?"[^>]*>/g)], a = all[all.length - 1], e = a ? divClose(out, a.index + a[0].length) : null;
+				return !!e && e.end <= c.row.start && !new RegExp(uf.done, "i").test(out.slice(a.index, e.start));
+			})() : false;
+			const open = near && (taken() || uf.last === true);
+			// a line ending in a colon, its list and the button are a whole task (forms.unfinished.list_task)
+			const listed = uf && uf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[uf.env ?? "BOXUNFINISHED_OFF"]) && uf.list_task && !head && !jr
+				&& kids[first]?.tag === "p" && new RegExp(uf.list_task, "i").test(text(kids[first])) && /^(?:ul|ol)$/.test(kids[first + 1]?.tag ?? "");
+			if (!head && fm.last_line === false && !open && !listed && (jr || !taken())) { skip.add(c.aStart); continue; }
+			// the next letter is taken by the writer's next activity: the task is the activity's before it, with the lines between (al.join); a letter is never shifted
+			if (taken() || open) {
+				const re = /<div class="(?:[^"]*\s)?activity(?:\s[^"]*)?"[^>]*>/g, B = out.slice(0, c.row.start); let a = null, m, flat = null; while ((m = re.exec(B)) !== null) a = m;
+				const end = a ? divClose(out, a.index + a[0].length) : null, inner = end && end.end <= c.row.start ? /<\/div>\s*<\/div>\s*$/.exec(out.slice(a.index, end.start)) : null;
+				if (inner) {
+					// what stands between, as plain blocks: rows of one column alone
+					const tail = /^(?:\s|<!--[\s\S]*?-->|<\/div>)*/.exec(out.slice(end.end, c.row.start))[0], from = end.end + tail.length, closers = tail.lastIndexOf("</div>") + 6;
+					let mid = out.slice(from, c.row.start); flat = "";
+					for (;;) { mid = mid.replace(/^(?:\s|<!--[\s\S]*?-->)+/, ""); if (!mid) break; const o = /^<div class="row">\s*<div class="col-[^"]*">/.exec(mid), cc = o ? divClose(mid, o[0].length) : null, rc = cc ? /^\s*<\/div>/.exec(mid.slice(cc.end)) : null; if (!rc) { flat = null; break; } flat += mid.slice(o[0].length, cc.start).trim() + "\n"; mid = mid.slice(cc.end + rc[0].length); }
+					if (flat !== null) {
+						flat += out.slice(c.col.end, segEnd).trim() + "\n";
+						const say = plain(flat.replace(/<p class="cv2-note"[^>]*>[\s\S]*?<\/p>/g, " ")), n = (flat.match(/<(?:p|h[2-6]|li|img|table)\b/g) ?? []).length;
+						if (say.split(" ").length > al.join.max_words || n > al.join.max_blocks || new RegExp(open ? (taken() ? uf.stop : uf.stop_last) : al.join.stop, "i").test(flat)) flat = null;
+					}
+					if (flat !== null) {
+						const at = a.index + inner.index, open = jr || /\bdropbox\b/.test(a[0]) ? a[0] : a[0].replace(/\bactivity\b/, "activity dropbox"), rest = out.slice(segEnd, colClose.start);
+						out = out.slice(0, a.index) + open + out.slice(a.index + a[0].length, at) + flat + out.slice(at, end.end + closers) + "\n" + (clean(rest) ? out.slice(c.row.start, c.col.end) + rest + out.slice(colClose.start, rowClose.end) : "") + out.slice(rowClose.end);
+						continue;
+					}
+				}
+				skip.add(c.aStart); continue;
+			}
+			let inner = out.slice(start, segEnd).trim();
+			if (head) inner = inner.replace(/^<h([3-5])\b([^>]*)>([\s\S]*?)<\/h\1>/, `<h${titleLevel}$2>$3</h${titleLevel}>`);
+			const before = out.slice(c.col.end, start), after = out.slice(segEnd, colClose.start), rowTag = out.slice(c.row.start, c.row.end), colTag = out.slice(c.col.start, c.col.end);
+			out = out.slice(0, c.row.start) + (before.trim() ? rowTag + "\n" + colTag + before.replace(/\s+$/, "") + "\n</div>\n</div>\n" : "") + rowTag + "\n" + colTag + "\n" + Utils.FillTemplate(jr ? jc.box_open : cfg.box_open, { id }) + "\n" + inner + "\n" + cfg.box_close + "\n</div>\n</div>"
+				+ (after.trim() ? "\n" + rowTag + "\n" + colTag + "\n" + after.replace(/^\s+/, "") + out.slice(colClose.start, rowClose.end) : "") + out.slice(rowClose.end);
+		} }
+		return out.replace(/ class="cv2-ut"/g, "");
 	}
 
 	/** Half two, THE PAIRING POST-PASS (the dropbox-postpass
@@ -20406,7 +20565,12 @@ ${nx.blackAfter ?? ""}`;
 			html = kids(html).map((k) => { if (!/^\s*<div class="row">/.test(k)) return k; const c = kids(inner(k)).filter((x) => x.trim()); return c.length === 1 && /^\s*<div class="col-[^"]*">/.test(c[0]) ? inner(c[0]) : k; }).join("\n");
 			// a source name or a script's file name typed as a line of its own is the designer's
 			const asNote = new RegExp(`<p>(${DataService.Data.EmitTemplates.interactive_builders._panel_rescue.note_line})(\\s*<span class="cv2-note"[\\s\\S]*?<\\/span>)?\\s*<\\/p>`, "giu");
-			html = html.replace(asNote, (_, t, s) => NotesAndComments.redFlag(t.trim(), run, "cs") + (s ? `\n<p>${s.trim()}</p>` : ""));
+			// the file's own address goes with its name; a table cell's red instruction is the designer's too
+			const at = (t) => { const l = blocks.flatMap((b) => b.links ?? []).find((x) => /\.docx$/i.test(String(x?.text ?? "").trim()) && t.includes(String(x.text).trim()) && !t.includes(String(x.target))); return l ? `${t} Link: ${l.target}` : t; };
+			html = html.replace(/<p>\s*([^<]*\.docx)\s*<p class="cv2-note"[^>]*>Writers Note:\s*(\[[^\]<]*\])\s*<\/p>\s*<\/p>/gi, (_, f, k) => NotesAndComments.redFlag(at(`${k} ${f.trim()}`), run, "cs"));
+			const asked = new Set(blocks.filter((b) => b.kind === "table").flatMap((b) => [...String(b.text ?? "").matchAll(/\u{1f534}\[RED TEXT\]([^[\]]*)\[\/RED TEXT\]\u{1f534}/gu)].map((m) => m[1].replace(/\s+/g, " ").trim()).filter((x) => x.split(" ").length > 3)));
+			if (asked.size) html = html.replace(/<p>\s*([^<]{12,}?)\s*<\/p>/g, (w, t) => (asked.has(t.replace(/\s+/g, " ").trim()) ? NotesAndComments.redFlag(t.trim(), run, "cs") : w));
+			html = html.replace(asNote, (_, t, s) => NotesAndComments.redFlag(at(t.trim()), run, "cs") + (s ? `\n<p>${s.trim()}</p>` : ""));
 			return html.trim();
 		} finally {
 			[this.#norm, this.#pageEnglishTitle, this.#pageRawTitle, this.#pageLessonTitle, this.#firstBodyHeadingSeen, this.#pageIsLesson, this.#pageLessonNumber, this.#lessonLetterMap, this.#lettersModule] = state;
@@ -20472,13 +20636,33 @@ ${nx.blackAfter ?? ""}`;
 		const at = page.items.map((it, i) => (i >= bundle.startIndex && i < stop && named.test(red(it)) ? i : -1)).filter((i) => i >= 0), last = at[at.length - 1];
 		if (joined && at.length > 1 && !spans(stop) && page.items[last]?.block === page.items[stop - 1]?.block)
 			for (let k = last - at[at.length - 2] - 1; k > 0 && page.items[stop] && !stops.test(red(page.items[stop])) && !/^\s*\[?\s*h\d\b/i.test(red(page.items[stop])); k--) stop++;
-		while (stop > bundle.endIndex && page.items[stop]?.block && page.items[stop].block === page.items[stop - 1].block) stop++;
+		while (page.items[stop]?.block && page.items[stop].block === page.items[stop - 1].block && (stop > bundle.endIndex || page.items[stop].consumedBy === undefined)) stop++;
+		// «They are:» ends the last panel's captured lines: the list it announces is the panel's too
+		const list = stop, rest = [];
+		if (last !== undefined && !spans(stop) && /:\s*$/.test(plain(page.items[stop - 1]?.block?.text))) while (page.items[stop]?.type === "black" && page.items[stop].consumedBy === undefined && page.items[stop].block?.list && /^\s*[•·]/.test(String(page.items[stop].text ?? ""))) stop++;
+		// the page joins the list and the lines after it into one: those lines stay after the set
+		if (stop > list) for (const said = String(page.items[list].text ?? ""); page.items[stop]?.type === "black" && page.items[stop].consumedBy === undefined && page.items[stop].block && said.includes("\n") && said.includes(String(page.items[stop].text ?? "").trim()); stop++) rest.push(page.items[stop].block);
 		const blocks = [...new Set(page.items.slice(bundle.startIndex, stop).map((it) => it?.block).filter(Boolean))].flatMap(spread);
 		const panels = [], lead = [], tail = [], bare = new RegExp(`^\\s*\\[?\\s*(?:${words})\\s*\\]?\\s*$`, "iu"), next = new RegExp(c.next_request, "iu"), refuse = new RegExp(c.refuse, "i");
 		const closed = blocks.some((b) => b.kind !== "table" && [...String(b.text ?? "").matchAll(RED)].some((m) => end.test(m[1])));
 		const first = 1;
+		// a request for another activity and its table of the writer's own red labels is that activity's own box, and a column of faces the page cannot show is the designer's: the set keeps its hand-off box
+		if (c.lost_cell && blocks.some((b) => b.kind === "table" && (b.rows ?? []).some((r) => r.length > 1 && r.some((x) => new RegExp(c.lost_cell, "u").test(String(x ?? "")))))) return null;
+		// «[Clickdrop] - outside the Accordion]»: its lines, up to the next panel, stand after the set
+		const outside = [], away = c.outside ? new RegExp(c.outside.replace("{type}", words), "iu") : null;
+		let off = false;
 		for (const b of blocks) {
+			if (rest.includes(b)) { tail.push(b); continue; }
 			let text = String(b.text ?? "");
+			if (away && b.kind !== "table" && panels.length) {
+				const reds = [...text.matchAll(RED)];
+				if (off && reds.some((m) => named.test(m[1]) || end.test(m[1]))) off = false;
+				if (!off && reds.some((m) => away.test(m[1]))) { off = true; text = text.replace(RED, (m, s) => (away.test(s) ? RT(s.replace(away, "]").trim().replace(/^(?!\[)/, "[")) : /^[\s\[\]]*$/.test(s) ? "" : m)); }
+			}
+			if (off) { outside.push(text === b.text ? b : { ...b, text }); continue; }
+			// «• [Body] Pick and Reflect …»: the tag inside a list's own line is no new paragraph
+			if (b.list && b.kind !== "table") text = text.replace(/^(\s*[•·]\s*)\u{1f534}\[RED TEXT\]\s*\[\s*body\s*\]\s*\[\/RED TEXT\]\u{1f534}\s*/iu, "$1");
+			if (c.cut_ask) text = text.replace(RED, (m, s) => { const k = new RegExp(c.cut_ask, "iu").exec(s); return k ? RT(`[CS please ${k[1].trim()}]`) : m; });
 			if (b.kind !== "table") {
 				const spans = [...text.matchAll(RED)];
 				for (const m of spans) {
@@ -20515,6 +20699,14 @@ ${nx.blackAfter ?? ""}`;
 			}
 			cur.blocks.push(text === b.text ? b : { ...b, text });
 		}
+		if (tail.some((b) => b.kind === "table" && (b.rows ?? []).filter((r) => r.length > 1 && /\p{L}|\p{N}/u.test(String(r[0] ?? "").replace(/RED TEXT/g, "")) && !plain(String(r[0] ?? ""))).length > 1) && tail.some((b) => next.test(String(b.text ?? "")))) return null;
+		// its button is the short bold line under a whole paragraph of body text, never the paragraph
+		for (let i = 0; i + 1 < outside.length; i++) {
+			const [x, y] = [outside[i], outside[i + 1]], m = /^\s*\u{1f534}\[RED TEXT\]\s*(\[[^\]]+\])/u.exec(String(x.text ?? "")), w = plain(y.text);
+			if (m && x.kind !== "table" && y.kind !== "table" && plain(x.text).split(" ").length > c.title_words && (any.test(m[1]) || /drop/i.test(m[1])) && /^\s*\*\*[^*]+\*\*\s*$/.test(String(y.text ?? "")) && w.split(" ").length <= 8)
+				outside.splice(i, 2, { ...y, text: `${RT(m[1])}${w}` }, { ...x, text: String(x.text).replace(RED, " ").trim() });
+		}
+		tail.unshift(...outside);
 		// «[Accordion] Understanding percentages» before «[Accordion 1]»: a panel of its own the numbers do not count
 		if (onlyJoined && lead.some((b) => b.kind !== "table" && b._bare)) return null;
 		if (panels.length < c.min_panels || panels.some((p) => !p.title || !p.blocks.length)) return null;
@@ -20636,6 +20828,9 @@ ${nx.blackAfter ?? ""}`;
 	static #builtLeftOut(bundle, html, run) {
 		const c = DataService.Data.EmitTemplates.interactive_placeholder?.built_left_out;
 		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "BUILTLEFT_OFF"])) return "";
+		// a passage's missing words stand on their tiles: the comparison reads the passage with them in (dragAndDrop.passage)
+		if (bundle._passageWords) { const drop = /<span class="drop" option="(\d+)"><\/span>/g, whole = String(html); html = whole.replace(drop, (x, i) => bundle._passageWords.get(Number(i)) ?? x) + "\n" + whole.replace(drop, " "); (run._passages ??= []).push(html); }
+		if (bundle._shownToo) { html = String(html) + "\n" + bundle._shownToo; (run._passages ??= []).push(bundle._shownToo); }   // a sentence whose words are its tiles (reorder.tiles)
 		// a hover word's meaning travels inside private marks: the comparison reads the sentence without it
 		const bare = (s) => String(s ?? "").replace(/\uE000[^\uE001]*\uE001/g, "").replace(/[\uE000-\uE0FF]/g, "");
 		const plain = (s) => bare(s).replace(/\u{1f534}\[RED TEXT\]|\[\/RED TEXT\]\u{1f534}/gu, " ").replace(/\[LINK:[^\]]*\]/g, " ").replace(/[*_\u2705]+/g, " ").replace(/\s+/g, " ").trim();
@@ -20709,19 +20904,57 @@ ${nx.blackAfter ?? ""}`;
 			}
 			for (const s of [...(sounds.length > heard ? sounds : []), ...pictures, ...(bundle._asksAfter ?? [])]) add(`r:${this.CaptureFold(s)}`, s);
 		}
+		// a button, a pop-up meaning or a thing to make, asked for inside the set and neither shown in it nor named (built_left_out.requests; env BUILTREQS_OFF)
+		const rq = c.requests;
+		if (rq && rq.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[rq.env ?? "BUILTREQS_OFF"])) {
+			const rx = (k) => new RegExp(rq[k], "i"), RED = /\u{1f534}?\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}?/gu, runs = [];
+			const whole = this.CaptureFold(String(html).replace(/<!--[\s\S]*?-->/g, " ").replace(/[<>="]/g, " ")) + " " + this.CaptureFold(left.map((x) => x.words ?? "").join(" "));
+			const cell = (t) => { const T = String(t), ms = [...T.matchAll(RED)]; let open = "", tail = ""; ms.forEach((m, i) => { const next = T.slice(m.index + m[0].length, ms[i + 1]?.index ?? T.length).split(/\s\/\s|\n/)[0]; open += m[1] + " "; tail = next; if ((open.match(/\[/g) ?? []).length > (open.match(/\]/g) ?? []).length && i < ms.length - 1) { open += next + " "; return; } runs.push([plain(open), plain(tail)]); open = ""; }); };
+			for (const m of M) { if (!m || m.nestedBundle) continue; if (m.type === "table") for (const x of (m.block?.rows ?? []).flat()) cell(typeof x === "string" ? x : x?.text ?? ""); else if (m.type === "tag" && (m !== M[0] || (rq.always && rx("always").test(plain(m.text))))) runs.push([plain(m.text), plain(m.blackAfter)]); }
+			const shown = { journal: (html.match(/goJournal/g) ?? []).length, dropbox: (html.match(/>[^<]*drop\s*box[^<]*<\/(?:div|a|h\d)>/gi) ?? []).length }, want = { journal: 0, dropbox: 0 }, lost = {}, short = {};
+			const has = (t) => { const w = this.CaptureFold(t); return !w || whole.includes(w); };
+			for (const [r, next] of runs) {
+				if (rq.always && rx("always").test(r)) { const t = r.replace(/[\[\]]+/g, " ").replace(/\s+/g, " ").trim(); if (!has(t)) add(`r:${this.CaptureFold(t)}`, `«${t}»`); continue; }
+				if (/https?:/.test(r) || rx("not").test(r) || (r.split(/\s+/).length < rq.long_words && rx("not_short").test(r))) continue;
+				const label = (/button\s*\d*\s*[:–-]\s*([^\]]+)/i.exec(r)?.[1] ?? next).replace(/\(?\s*https?:\S*/g, "").replace(/[\[\]]/g, " ").trim(), all = `${r} ${label}`;
+				if (rx("button").test(r)) {
+					const kind = /journal/i.test(all) ? "journal" : /drop\s*box/i.test(all) ? "dropbox" : "";
+					if (kind) { if (++want[kind] > shown[kind]) { lost[kind] ??= label && label.split(" ").length < 9 ? label : r.replace(/[\[\]]/g, "").replace(/^\s*buttons?\W*/i, "").trim() || `Go to ${kind}`; short[kind] = want[kind] - shown[kind]; } }
+					else if (!skip.test(all) && !/\baudio/i.test(all)) { const w = label.replace(/\s*\(.*$/, "").trim(), n = w.split(/\s+/).length; if (n > 1 && n < 9 && !has(w)) add(`q:${this.CaptureFold(w)}`, `a button: «${w}»`); }
+				} else if (rx("meaning").test(r)) {
+					const w = (/(?:hover|definition|pop-?up|pronunciation|trigger)[^:]{0,40}:\s*([^\]]+)/i.exec(r)?.[1] ?? /\bshow\s+(?:the\s+)?words?\s+([^\]]+)/i.exec(r)?.[1] ?? next).replace(/[\[\]]/g, " ").trim();
+					if (/[\p{L}]{3}/u.test(w) && w.split(/\s+/).length < 40 && !has(w.split(/\s+/).slice(0, 5).join(" "))) add(`r:${this.CaptureFold(w)}`, `a pop-up: «${r.replace(/[\[\]]/g, "").trim()}${r.includes(w) ? "" : " " + w}»`);
+				} else if (rx("make").test(r) && r.split(/\s+/).length >= rq.min_words) {
+					const w = this.CaptureFold(r).split(" ").filter((x) => x.length > 2), pairs = w.slice(1).map((x, i) => `${w[i]} ${x}`);
+					if (pairs.length && pairs.filter((x) => whole.includes(x)).length <= pairs.length * (c.shown_share ?? 0.4)) add(`r:${this.CaptureFold(r)}`, `«${r.replace(/[\[\]]+/g, " ").replace(/\s+/g, " ").trim()}»`);
+				}
+			}
+			for (const k of Object.keys(lost)) left.push({ key: `q:${k}`, words: "", slug: "", name: lost[k], count: short[k] });
+		}
 		if (left.length) (run._leftOut ??= []).push(left);
 		return (left.length ? `\n<!--cv2-left-${run._leftOut.length - 1}-->` : "");
 	}
 
 	/** The marks #builtLeftOut set, read against the finished page: what stands elsewhere on it, or was said already, goes; the rest is a red note. */
+	/** A drag and drop built by a later form follows the writer's «autocheck» as the first forms do (dragAndDrop.auto_check_any.late; env DDAUTOLATE_OFF). */
+	static #lateAutoCheck(bundle, built) {
+		const ac = DataService.Data.EmitTemplates.interactive_builders?.dragAndDrop?.auto_check_any, c = ac?.late;
+		if (bundle?.type !== "dragAndDrop" || !c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "DDAUTOLATE_OFF"])) return built;
+		const open = /<div class="dragAndDrop" layout="(?:standard|column)"/g, html = String(built);
+		if ((html.match(open) ?? []).length !== 1 || !(bundle.memberItems ?? []).some((m) => m?.type === "tag" && /drag/i.test(String(m.text ?? "")) && new RegExp(ac.pattern, "i").test(m.text))) return built;
+		return (ac.drop_buttons ?? []).reduce((h, b) => h.replace(new RegExp(`[ \\t]*<div class="activityButton ${b}">[^<]*</div>\\n?`), ""), html.replace(open, (x) => x.replace('"dragAndDrop"', '"dragAndDrop autoCheck"')));
+	}
+
 	static #leftOutNotes(body, run) {
 		const c = DataService.Data.EmitTemplates.interactive_placeholder?.built_left_out;
 		if (!c || !String(body ?? "").includes("<!--cv2-left-")) return body;
 		const page = String(body), fold = this.CaptureFold(page), told = new Set();
 		// a mark with nothing to say takes the row wrapped round it alone away with it (built_left_out.sentences; env BUILTSENT_OFF)
 		const sc = c.sentences, rowsToo = !!sc && sc.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sc.env ?? "BUILTSENT_OFF"]);
-		const done = page.replace(/\n?<!--cv2-left-(\d+)-->/g, (w, n) => {
+		const done = page.replace(/\n?<!--cv2-left-(\d+)-->/g, (w, n, at) => {
 			const says = [], list = (run._leftOut?.[Number(n)] ?? []).filter((x) => {
+				// a journal or dropbox button typed at the box's end stands straight after it (built_left_out.requests)
+				if (x.name) { const next = page.slice(at, at + 700), n = x.count - ((x.key === "q:journal" ? /goJournal/ : />[^<]*drop\s*box[^<]*<\/(?:div|a|h\d)>/i).test(next) ? 1 : 0); x.words = n > 1 ? `${n} buttons: «${x.name}»` : `a button: «${x.name}»`; return n > 0; }
 				if (told.has(x.key)) return false;
 				if (x.key.startsWith("s:")) { told.add(x.key); if (!fold.includes(x.key.slice(2))) says.push(...x.parts.filter((h) => { const f = this.CaptureFold(h); return f && !fold.includes(f); })); return false; }
 				if (x.key.startsWith("t:") || x.key.startsWith("r:")) { if (fold.includes(x.key.slice(2))) return false; }
@@ -20872,7 +21105,7 @@ ${nx.blackAfter ?? ""}`;
 			// a button the builder handed back (a pop-out set's trailing button, modal.button_after_set) renders through the
 			// body path after the widget
 			const after = (bundle._afterButtons ?? []).flatMap((b) => this.#elementCore(b, [b], 0, null, run)).join("\n");
-			const outBare = (head?.html ?? "") + built + notes.filter((t) => !head || this.CaptureFold(t) !== head.key)
+			const outBare = (head?.html ?? "") + this.#lateAutoCheck(bundle, built) + notes.filter((t) => !head || this.CaptureFold(t) !== head.key)
 				.map((t) => NotesAndComments.redFlag(t, run, "cs")).join("") + (after ? `\n${after}` : "")
 				// a picture the writer asked for and gave no address for is still to be made: its request is always shown
 				+ (bundle.pictureAsks ?? []).filter((t) => !notes.includes(t)).map((t) => `\n${NotesAndComments.redFlag(t, run, "cs")}`).join("");
@@ -20932,6 +21165,8 @@ ${nx.blackAfter ?? ""}`;
 		// THE WRITER'S TEXT AFTER THE WIDGET IS PAGE TEXT: the trailing [Body] paragraph and the plain paragraphs after it render
 		// as page text just after the box (interactive_placeholder.tail_body_release; env BOXTAILBODY_OFF)
 		const tailOnly = reoTables.after.length ? new Set() : this.#tailBodyRelease(bundle, tpl, released);
+		// THE LESSON GOES ON AFTER THE WIDGET'S OWN DATA (tail_body_release.data_end; env BOXDATATAIL_OFF)
+		if (!reoTables.after.length && !tailOnly.size) for (const m of this.#dataEndRelease(bundle, tpl, released)) tailOnly.add(m);
 		// THE WRITER'S [BODY] LINE IN THE MIDDLE OF A ONE-WIDGET BOX IS PAGE TEXT TOO: it renders with the tail, just after the box
 		// (interactive_placeholder.mid_body_release; env BOXMIDBODY_OFF)
 		// A line standing before the box's first table introduces the widget, so it renders before the box with the lead
@@ -21295,6 +21530,36 @@ ${nx.blackAfter ?? ""}`;
 			? letters((it.block?.rows ?? []).flat().map(cellText).join(" "))
 			: letters(it.type === "black" ? it.text : (String(it.blackAfter ?? "").trim() ? it.blackAfter : ""))), 0);
 		return left >= (cfg.min_box_chars ?? 60) ? out : none;
+	}
+
+	/** The lines after the widget's last table (and its answer line), or after a widget given whole as a file: the lesson's own words, bullets and headings with them */
+	static #dataEndRelease(bundle, tpl, lead) {
+		const c = tpl?.tail_body_release?.data_end;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "BOXDATATAIL_OFF"])) return [];
+		const types = new Set(c.types ?? []);
+		if (![bundle.type, ...(bundle.extraTypes ?? [])].every((t) => types.has(t))) return [];
+		const mi = (bundle.memberItems ?? []).filter((m) => m && !(m.type === "black" && !String(m.text ?? "").trim()));
+		const words = (s) => String(s ?? "").trim().split(/\s+/).filter(Boolean).length, tagOf = (m) => (m.type === "tag" && (m.parse?.tags ?? []).length === 1 ? m.parse?.primary?.tag ?? "" : "");
+		let at = mi.length; while (at > 0 && mi[at - 1].type !== "table") at--;
+		if (!at) { if (mi[0]?.type !== "tag" || mi[0].parse?.primary?.directive !== "INTERACTIVE" || !new RegExp(c.given_whole, "i").test(String(mi[0].text ?? "") + " " + String(mi[0].blackAfter ?? "") + " " + String(mi[0].block?.text ?? "")) || tagOf(mi[1] ?? {}) !== "body") return []; at = 1; }
+		while (at < mi.length && ((mi[at].type === "black" && new RegExp(c.answer_line, "i").test(mi[at].text)) || (mi[at].type === "tag" && !mi[at].parse?.primary))) at++;
+		let end = mi.length; while (end > at && tagOf(mi[end - 1]) === "button") end--;
+		const run = mi.slice(at, end), deny = new RegExp(c.deny, "iu"), out = [];
+		if (!run.length || run.length > c.max_items) return [];
+		let long = 0, last = null, n = 0;
+		for (const m of run) {
+			const t = String(m.type === "black" ? m.text ?? "" : m.blackAfter ?? "").trim(), g = tagOf(m), h = /^h([2-5])$/i.exec(g);
+			if (lead.has(m) || deny.test(t) || mi.some((x) => x !== m && x.block && x.block === m.block) || (m.type === "black" && /\u{1f534}/u.test(String(m.block?.text ?? "")))) return [];
+			if (h) { if (!t) return []; m._leadHeadingLevel = +h[1]; out.push(m); last = null; continue; }
+			if (m.type !== "black" && g !== "body") return [];
+			if (!t) continue;
+			if (/^[•▪◦]\s/.test(t)) { if (!last || !/:[\s*]*$/.test(last.head)) return []; if (last.list) { last.list._leadText += "\n" + t; long++; } else { m._leadText = t; last.list = m; out.push(m); } continue; }
+			if (/:[\s*]*$/.test(t) && m === run[run.length - 1]) return [];
+			if (words(t) < c.each_words || !/[.!?:…][\s*_"”’)]*$/.test(t) || ++n > c.max_sentences) return [];
+			if (words(t) >= c.min_words) long++;
+			out.push(m); last = { head: t };
+		}
+		return long ? out : [];
 	}
 
 	static #tailBodyRelease(bundle, tpl, lead) {

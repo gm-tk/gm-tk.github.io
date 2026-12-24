@@ -973,6 +973,11 @@
 			"_doc": "A run that is both bold and italic is marked with both, so the page keeps both. Env BOLDITALIC_OFF.",
 			"enabled": true,
 			"env": "BOLDITALIC_OFF",
+			"in_italic": {
+				"_doc": "A BOLD WORD INSIDE AN ITALIC SENTENCE KEEPS ITS ITALICS. «*Kupe showed strong* ***leadership*** *as he led his people …*» (WJFUN303), «*We visited* ***Palmerston North****,* ***Feilding****,* *and* ***Levin****.*» (WJFUN204): the word stood beside another styled run, so it was marked bold only and the italics broke off in the middle of the sentence. A space before the word keeps the markers apart, and a comma or full stop styled on its own after it needs no marks. The published pages keep the italics. Env BOLDITALICMIX_OFF.",
+				"enabled": true,
+				"env": "BOLDITALICMIX_OFF"
+			},
 			"spaced_next": {
 				"_doc": "A BOLD-ITALIC WORD BEFORE AN ITALIC ONE, A SPACE BETWEEN THEM, KEEPS BOTH. «Subitise » (bold and italic) followed by «might be a new word …» (italic) was marked bold only, because a styled run beside it could run its markers together; a space at the edge between the two runs keeps the markers apart («***Subitise*** *might …*»), so the word keeps its italics. Env BOLDITALICSPACE_OFF.",
 				"enabled": true,
@@ -1296,7 +1301,20 @@
 				"_doc": "THE PICTURES AFTER A RED INSTRUCTION JOIN THE FILES. A picture-only paragraph right after a mostly red one (skip_after_red keeps it off the page — it often illustrates the writer's request to the developer, not the learner's page) still ships as images/<name> and is listed with the rest, with the line below so the developer knows it followed an instruction. Nothing reaches a page. Env PASTEDAFTERRED_OFF.",
 				"enabled": true,
 				"env": "PASTEDAFTERRED_OFF",
+				"own_picture": {
+					"_doc": "THE PICTURE ITSELF UNDER A NOTE OF HOW IT WAS MADE. «[Image created in Co-Pilot]», «[RHS image, created in MS Co-pilot]» and nothing more, with the picture pasted under it: the note names the picture's source, and the published pages show the picture there (ENWJ111's four slides and two posters, WJFUN116, WJFUN115, ENWJ110). The line becomes the writer's image request with the pasted picture as its file, so a slide, a panel or the page shows it where it was typed. «[Create an image similar to this Co-Pilot sample]» asks for another picture and stays a sample. Env OWNAIPIC_OFF.",
+					"enabled": true,
+					"env": "OWNAIPIC_OFF",
+					"pattern": "^\\W*(?:[RL]HS\\s+)?(?:image|picture)\\b[\\s,.–-]*(?:[RL]HS\\b[\\s,.–-]*)?(?:created|made|generated)\\s+(?:in|with|by|using|on)\\s+(?:ms\\s*(?:365)?\\s*)?co\\s*-?\\s*pilot\\W*$",
+					"line": "\ud83d\udd34[RED TEXT] [image{side}] [/RED TEXT]\ud83d\udd34 pasted:{name}"
+				},
 				"place_on_page": {
+					"not_after": {
+						"_doc": "A picture is placed after a note by the note's whole words: «Insert media item 7» is not «Insert media item 78» (PHE1007, a heart muscle printed under two joints). A note of what a built set left out is no place for a picture: the picture stays on the hand-off page's list. Env NOTEPICPLACE_OFF.",
+						"enabled": true,
+						"env": "NOTEPICPLACE_OFF",
+						"note_pattern": "The writer also gave this for the interactive above|Click\\s*drop \\d+ with (?:an )?image"
+					},
 					"_doc": "THE PICTURE THE WRITER PASTED UNDER THEIR NOTE SITS UNDER THE NOTE. A picture-only paragraph right after a mostly red one is the writer showing the designer what the note asks for («Can we line the texts up on the ‘shelf’ like this?» and the mock-up under it). The note reaches the page as the red Writers Note, so before the page's notes are tidied (the notes after it stay a note of their own) the picture is placed straight after the note that carries the words it follows (its first match_chars characters, folded; at least min_chars) — the Word document's own order — as <img class=\"img-fluid\" loading=\"lazy\" src=\"images/<name>\"> with its file in images/ (MediaBuilder.PlaceNotePictures). Nothing is added to the document's blocks, so no page, heading, menu or widget boundary moves. A note inside an un-built hand-off box is never used, and a picture whose note is not on the page stays a file. Only these pictures are placed; every other pasted picture stays a file listed in the interactives file (the list leaves out the placed ones). Env PASTEDAFTERREDPLACE_OFF keeps them as files only.",
 					"enabled": true,
 					"env": "PASTEDAFTERREDPLACE_OFF",

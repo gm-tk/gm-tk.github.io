@@ -2907,6 +2907,11 @@ class InteractiveScanner {
 			const said = both ? both[2] : cl(it);
 			if (!type.test(said) || not.test(said)) continue;
 			let marks = 0, ok = false, at = 0;
+			if (c.numbered) {
+				const near = items.slice(i + 2, i + 2 + c.look), stopAt = near.findIndex((x) => stop.test(tag(x)) || x.type === "table"), L = (stopAt < 0 ? near : near.slice(0, stopAt)).flatMap((x) => String((x.type === "tag" ? x.blackAfter : x.text) ?? "").split("\n")).map((x) => x.trim()).filter(Boolean);
+				// words of its own first, then «1. … A. … B. …»
+				if (L.length && !new RegExp(c.numbered).test(L[0]) && L.filter((x) => new RegExp(c.numbered).test(x)).length > 1 && L.filter((x) => new RegExp(c.lettered).test(x)).length > 3) continue;
+			}
 			for (let k = i + 2; k < Math.min(items.length, i + 2 + c.look) && !ok; k++) {
 				const x = items[k];
 				if (x.type === "table") { at = k; ok = k - i - 2 < c.table_within && (x.block?.rows ?? []).length > 1 && (x.block.rows[0] ?? []).length > 1 && !/\n|\s\/\s/.test((x.block.rows[0] ?? []).map((y) => String(typeof y === "string" ? y : y?.text ?? "").trim()).slice(0, 1).join("")); break; }   // an instruction typed in the first cell is the old reading's
@@ -2915,6 +2920,13 @@ class InteractiveScanner {
 				if (x.type === "tag" && ans.test(cl(x)) && ++marks > 1) ok = true;
 			}
 			if (!ok) continue;
+			// a task before it whose own box is still open: that box ends here, as it would have at the request
+			let shut = false;
+			if (!both && c.open_box !== false && !act1(i)) {
+				let k = i - 1;
+				while (k >= 0 && !/^(?:activity|end[_ ]activity|end[_ ]page|lesson|h[12])$/.test(tag(items[k])) && !/^\W*end\b/i.test(items[k].type === "tag" ? cl(items[k]) : "")) k--;
+				shut = k >= 0 && tag(items[k]) === "activity" && !/^\W*end\b/i.test(cl(items[k])) && items.slice(k + 1, i).some((x, q, all) => x.type === "tag" && /^\W*answers?\s+(?:guide|key)\b/i.test(cl(x)) && all.slice(q + 1).some((y) => /^h[2-6]$/.test(tag(y))));
+			}
 			let moved = it;
 			// what the writer says between the request and its table: the drag reader needs it to tell a sort from a match
 			const between = items.slice(i + 1, at || i + 2).filter((x) => x.type !== "table").map((x) => cl({ text: `${x.type === "tag" ? "" : x.text ?? ""} ${x.blackAfter ?? ""}` })).join(" ").trim();
@@ -2922,7 +2934,7 @@ class InteractiveScanner {
 			if (both) { moved = { ...it, text: " " + both[2] + " ", parse: ask, blackAfter: "" }; it.text = " " + both[1] + " "; it.parse = normaliser.Parse(both[1] + " "); items.splice(at || i + 2, 0, moved); }
 			// over a table it goes straight above it: the words between the heading and the table are the activity's own
 			else if (at && act1(i) && items.slice(i + 2, at).every((x) => x.type === "black" || (/^(?:body|text|paragraph|list)$/.test(tag(x)) && !/🔴/u.test(String(x.blackAfter ?? ""))))) continue;   // its own activity tag above it and only plain words before the table: the heading-then-table rule reads it (heading_table_owner)
-			else { items.splice(at || i + 2, 0, it); items.splice(i, 1); }
+			else { items.splice(at || i + 2, 0, it); items.splice(i, 1); if (shut) { items.splice(i, 0, { ...it, text: " [End activity] ", parse: normaliser.Parse(" [End activity] "), blackAfter: "" }); if (at) at++; i++; } }
 			moved._saidAbove = between;
 			// «[correct answers are currently in place]» is about the table: it goes down with the request
 			for (let k = items.indexOf(moved) - 1, w = items.indexOf(moved); k > i; k--) if (tag(items[k]) === "correct" && !String(items[k].blackAfter ?? "").trim()) { items.splice(w, 0, items.splice(k, 1)[0]); w--; }
@@ -7526,6 +7538,7 @@ class InteractiveScanner {
 		const all = [...span.filter((x) => x.type !== "table").map((x) => (x.type === "black" ? (x.text ?? "") : `${x.text ?? ""} ${x.blackAfter ?? ""}`)),
 			...cells.map((x) => x.replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, " "))].join(" ");
 		if (new RegExp(c.quiz_pattern, "i").test(all)) return false;
+		if (c.refuse_said && new RegExp(c.refuse_said, "i").test(all.replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, "").replace(/\s+/g, " "))) return false;
 		const words = all.replace(new RegExp(c.words, "giu"), " ").replace(new RegExp(cfg.any_family.ignore_pattern, "gi"), " ").replace(new RegExp(cfg.plain_task.words, "gi"), " ");
 		return ![cfg.any_family.deny_pattern, cfg.widget_pattern, cfg.request_pattern, cfg.plain_task.deny_pattern, cfg.developer_pattern].some((p) => p && new RegExp(p, "i").test(words));
 	}
@@ -8144,12 +8157,16 @@ class InteractiveScanner {
 		const out = []; let cur = null, plain = 0, subs = 0, named = 0, grids = 0;
 		const text = src.map((m) => (m.type === "table" ? (m.block?.rows ?? []).flat().map(bare).join("\n") : m.type === "nested" ? "" : String(m.type === "tag" ? says(m) + "\n" + (m.blackAfter ?? "") : m.text ?? ""))).join("\n");
 		if (re("answers").test(text)) return null;   // the answers of a task nobody named are not the learner's to read
+		if (c.filled_gap && src.some((m) => m.type === "black" && re("filled_gap").test(String(m.text ?? "")))) return null;   // «There are ___6___ left»: a gap with its answer typed in it
+		if (c.journal_sheet && src.some((m) => m.type === "tag" && !m.parse?.primary && re("journal_sheet").test(says(m)))) return null;   // the sheet of the learner's journal, typed under the task
 		const start = (type, canon) => {
 			cur = { type, canonTag: canon, modifier: null, activityId: bundle.activityId ?? null, headingText: bundle.headingText ?? "", openerItems: [], memberItems: [], tables: [], instructions: [], media: [], redFlags: [], positionContext: bundle.positionContext, startIndex: bundle.startIndex, endIndex: bundle.endIndex, nested: true };
 			out.push({ type: "nested", nestedBundle: cur }); subs++; if (type !== "unclassified") named++;
 		};
 		const feed = (m) => { this.#collectMember(cur, m, run); if (m.type === "table") cur.tables.push(m.block); };
 		const page = (m, n = 0) => { cur = null; plain += n; out.push(m); };
+		// an empty table whose heads are the places of the drag-and-drop asked for right under it goes with it
+		const heads = (type) => { const l = out.at(-1), r = l?._page ? l.block?.rows ?? [] : []; if (c.filled_gap && type === "dragAndDrop" && r.length > 1 && r[0].length > 1 && r.slice(1).flat().every((x) => !str(x).trim())) { out.pop(); return l; } return null; };
 		const asks = (t) => { const p = normaliser.Parse(t); return p.primary?.directive === "INTERACTIVE" && !/^[_\W]*$/.test(t) ? { type: this.#widgetTypeFor(p.primary.tag, p.primary.alias, normaliser), tag: p.primary.tag } : null; };
 		const cut = (b, from, to) => { const x = { ...b }; for (const k of Object.keys(x)) if (Array.isArray(x[k]) && x[k].length === b.rows.length) x[k] = x[k].slice(from, to); x.text = x.rows.map((r) => r.map(str).join(" ║ ")).join("\n"); return x; };
 		for (const m of src) {
@@ -8161,6 +8178,7 @@ class InteractiveScanner {
 				if ((!cur || cur._choices) && opts.length >= 3 && opts.length <= 6 && rows.length <= 2 && !rows.flat().some((x) => /https?:/.test(str(x)) || words(bare(x)) > 40)) {
 					let k = held.findLastIndex((x) => x.type === "black" && /^\s*(?:\*\*)?\d{1,2}[.)]\s/.test(String(x.text ?? ""))); if (k < 0) k = held.findLastIndex((x) => x.type === "black" && /\?\W*$/.test(String(x.text ?? "")));
 					const lit = !held.length && rows.length === 1 && (b.cellMarks?.[0] ?? []).some((x) => (x ?? []).some((y) => y?.kind === "hl"));
+					if (lit && !cur && c.filled_gap && m === src[0]) return null;   // its question was left on the page: the quiz would open with bare choices
 					if (lit && !cur) { start("multiChoiceQuiz", "mcq"); cur._choices = true; feed(m); cur = null; continue; }
 					if (k >= 0) {
 						const stem = held.slice(k); out.splice(q + k); const last = out.at(-1)?.nestedBundle;
@@ -8181,7 +8199,7 @@ class InteractiveScanner {
 					// a story beside its picture, a table of three or more columns or many rows, or the help over a writing task is the page's; any other is a task with no name
 					const story = rows.length <= c.story_rows && rows.every((r) => r.length <= 2) && (re("picture").test(rows.flat().map(str).join(" ")) || rows.flat().length === 1);
 					// crosses or ticks down its columns are a sorting task's answers
-					if (rows.flat().filter((x) => /^\s*[x✓✔✅]\s*$/iu.test(bare(x))).length > 2) return null;
+					if (rows.flat().filter((x) => /^\s*[x✓✔✅]\ufe0f?\s*$/iu.test(c.filled_gap ? str(x).replace(RED, "$1") : bare(x))).length > 2) return null;
 					if (!story && !(rows.some((r) => r.length > 2) && rows.length > 1 && rows[0].every((x) => words(bare(x)) < 6)) && rows.length < 10 && !re("writing").test(text)) { start("unclassified", "interactive"); feed(m); cur = null; continue; }
 					if (!story) grids++;
 					page({ ...m, _page: true }, words(rows.flat().map(bare).join(" "))); continue;
@@ -8208,18 +8226,22 @@ class InteractiveScanner {
 				const kind = this.#widgetTypeFor(p.tag, p.alias, normaliser), type = kind === "dragAndDrop" && re("order").test(t) ? "reorder" : kind;
 				// the question typed over a drop-down menu goes with it
 				if (type === "dropDown" && !cur && out.at(-1)?.type === "black" && /\?\W*$/.test(String(out.at(-1).text ?? ""))) { const q = out.pop(); start(type, p.tag); feed(q); feed(m); continue; }
-				if (cur && (cur.type === type || !cur.tables.length)) { feed(m); continue; }
-				start(type, p.tag); feed(m); continue;
+				if (cur && (cur.type === type || cur.tables.length <= (cur._places ? 1 : 0))) { feed(m); continue; }
+				const places = heads(type);
+				start(type, p.tag); feed(m); if (places) { feed({ ...places, _page: undefined }); cur._places = true; } continue;
 			}
-			if (/^(?:body|h[1-6])$/.test(p?.tag ?? "") && (!cur || cur.tables.length)) { page(m, words(m.blackAfter)); continue; }
+			if (/^(?:body|h[1-6])$/.test(p?.tag ?? "") && (!cur || cur.tables.length > (cur._places ? 1 : 0))) { page(m, words(m.blackAfter)); continue; }
 			if (cur) { feed(m); continue; }
-			if (re("undone").test(t)) return null;
+			if (re("undone").test(t) || (p?.tag === "button" && /^\W*(?:go\s+to\s+(?:the\s+)?)?quiz\b/i.test(String(m.blackAfter ?? "").trim()))) return null;   // the school's own quiz and its questions
 			page(m, words(m.blackAfter));
 		}
 		if (!named && !src.some((m) => m.type === "nested") && (re("task").test(text) || src.some((m) => m.type === "tag" && re("makes").test(says(m))))) return null;   // a task told only in words
 		if (!named && !src.some((m) => m.type === "nested") && (subs || (grids && !re("writing").test(text)))) return null;
 		if (c.two) {
 			// two tasks of different kinds, each with something of its own in it
+			// the questions of the school's own quiz stay together, and a task that opens with another activity's number («7B Choose …») and has left its table outside is not this box's
+			if (c.two.whole && src.some((m) => m.type === "tag" && new RegExp(c.two.whole, "i").test(says(m)))) return null;
+			if (c.two.next_number && src.some((m, i) => { if (src.slice(i + 1).some((x) => x.type === "table" || x.type === "nested")) return false; const n = new RegExp(c.two.next_number, "u").exec(String((m.type === "tag" ? m.blackAfter : m.text) ?? "")); return n && n[1] !== String(bundle.activityId ?? "").replace(/\s/g, ""); })) return null;
 			const boxes = out.filter((m) => m.type === "nested").map((m) => m.nestedBundle), full = (x) => x.tables?.length || words((x.memberItems ?? []).map((m) => (m.type === "black" ? m.text : m.blackAfter) ?? "").join(" ")) >= c.two.min_words;
 			return new Set(boxes.map((x) => x.type)).size > 1 && boxes.every(full) && boxes[0].type === bundle.type ? out : null;
 		}

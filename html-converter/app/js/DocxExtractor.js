@@ -3363,6 +3363,11 @@ class DocxExtractor {
 			if (cfg.skip_after_red !== false && prevRed && !this.#filesAfterRed(cfg)) return;
 			state.picBlock = true;
 			afterRed = cfg.skip_after_red !== false && prevRed;
+			// «[Image created in Co-pilot]» over the picture itself: the note says where the picture came from, and the picture is the page's own
+			if (prevRed && pics.length === 1 && pp.byName.get(pics[0].name) && this.OwnPictures(cfg)) {
+				const own = cfg.files_only.include_after_red.own_picture, m = new RegExp(own.pattern, "iu").exec(this.#pastedPlain(prev.text).replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ").replace(/\s+/g, " ").trim());
+				if (m) { const side = (/\b[RL]HS\b/i.exec(m[0]) ?? [""])[0].toUpperCase(); prev.text = Utils.FillTemplate(own.line, { side: side ? " " + side : "", name: pics[0].name }); prev.redShare = 0; delete prev.marks; afterRed = false; }
+			}
 		}
 		for (const p of pics) {
 			const rec = pp.byName.get(p.name);
@@ -3371,6 +3376,12 @@ class DocxExtractor {
 			rec.admitted = true;
 			if (!rec.where) { rec.w = p.w; rec.h = p.h; rec.order = pp.nextOrder = (pp.nextOrder ?? 0) + 1; rec.where = { page: state.lastPage ?? null, after: state.lastText ?? "" }; }
 		}
+	};
+
+	/** Is a picture under a note that only says how it was made the page's own (files_only.include_after_red.own_picture; env OWNAIPIC_OFF)? */
+	static OwnPictures(cfg) {
+		const o = cfg?.files_only?.include_after_red?.own_picture;
+		return !!o && o.enabled !== false && this.PlaceInCells(cfg) && !(typeof process !== "undefined" && process.env && process.env[o.env ?? "OWNAIPIC_OFF"]);
 	};
 
 	/** FILES-ONLY mode: is a picture pasted into a table cell placed in that cell (files_only.place_in_cells; env PASTEDCELLPIC_OFF)? */
@@ -3868,6 +3879,13 @@ class DocxExtractor {
 				const end = this.#findClose(body, at, "w:p");
 				const paraXml = body.slice(at, end);
 				const block = this.#parseParagraph(paraXml, rels, numFormats, page, rules);
+				// the title Word keeps on a pasted video thumbnail (its picture's description), read by MediaBuilder's video-list
+				// matching (Emit_Templates elements.media_list_item_row.context_row); a picture-only paragraph's goes on the block before it
+				if (paraXml.includes('descr="')) {
+					const _alts = [...paraXml.matchAll(/<wp:docPr\b[^>]*\bdescr="([^"]+)"/g)].map((m) => this.#decodeXml(m[1]).trim()).filter(Boolean);
+					const _to = block.text.trim() ? block : blocks[blocks.length - 1];
+					if (_alts.length && _to) (_to.picAlts ??= []).push(..._alts);
+				}
 				const found = findComments(paraXml);
 				// keep empty paragraphs out — they carry no content and the
 				// corpus form separates blocks with blank lines anyway
@@ -5120,8 +5138,17 @@ class DocxExtractor {
 								|| (!!_bisn.next_leads_space && _bisn.next_leads_space.enabled !== false
 									&& !(typeof process !== "undefined" && process.env && process.env[_bisn.next_leads_space.env ?? "BOLDITALICLEAD_OFF"])
 									&& /^\s/.test(String(pieces[i].text ?? ""))));
+						// inside an italic sentence («*showed strong* ***leadership*** *as he …*», «***Feilding****,*»): a space before the word keeps
+						// the markers apart, and a stop or comma styled after it needs no marks (bold_italic.in_italic; env BOLDITALICMIX_OFF)
+						const _bimx = bi?.in_italic;
+						const _mix = bold && italic && !!_bimx && _bimx.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_bimx.env ?? "BOLDITALICMIX_OFF"]);
+						if (_mix && pieces[i] && !pieces[i].red && (pieces[i].bold || pieces[i].italic) && !(pieces[i].bold && pieces[i].italic) && String(pieces[i].text ?? "").trim() && !/[\p{L}\p{N}*]/u.test(pieces[i].text)) {
+							const _stop = /^[^\s]+/.exec(pieces[i].text)?.[0];   // a bold colon or question mark stays bold with the word
+							if (pieces[i].bold && _stop && !bTail) { blackText = blackText.trimEnd() + _stop; pieces[i].text = pieces[i].text.slice(_stop.length); }
+							pieces[i].bold = false; pieces[i].italic = false;
+						}
 						const _styledNext = !_spacedNext && !!pieces[i] && !pieces[i].red && (pieces[i].bold || pieces[i].italic) && !!String(pieces[i].text ?? "").trim();
-						if (bold && italic && bi && bi.enabled !== false && /[\p{L}\p{N}]/u.test(blackText) && !blackText.includes("*") && !_styledNext && !/\*\s*$/.test(out)
+						if (bold && italic && bi && bi.enabled !== false && /[\p{L}\p{N}]/u.test(blackText) && !blackText.includes("*") && !_styledNext && !(_mix ? /\*$/.test(out + bLead) : /\*\s*$/.test(out))
 							&& !(typeof process !== "undefined" && process.env && process.env[bi.env ?? "BOLDITALIC_OFF"])) {
 							const mk = rules.formatting_markers.italic + rules.formatting_markers.bold;
 							blackText = `${bLead}${mk}${blackText.trim()}${mk}${bTail}`;

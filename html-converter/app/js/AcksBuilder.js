@@ -311,6 +311,11 @@ class AcksBuilder {
 			&& entry?.html && new RegExp(kn.pattern, "u").test(entry.html))
 			entry = { ...entry, html: entry.html.replace(new RegExp(kn.pattern, "u"), (m0, kind) => Utils.FillTemplate(kn.form, { kind: kind.trim() })) };
 
+		// an address only staff can open is no part of the credit (staff_address; env ACKSTAFFADDR_OFF)
+		const sa = fmt.staff_address;
+		if (sa && sa.enabled !== false && entry?.html && !(typeof process !== "undefined" && process.env && process.env[sa.env ?? "ACKSTAFFADDR_OFF"]) && new RegExp(sa.pattern, "i").test(entry.html))
+			entry = { ...entry, html: this.#tidyEmptyFields(entry.html.replace(new RegExp(sa.pattern, "gi"), "")) };
+
 		// A ROW WHOSE CELL IS A REQUEST TO THE DESIGNER («Please create (this one was made on Co-Pilot)», «Use the photo side of the
 		// flip cards») names no picture: it is a to-do, its request kept in the red note after it (designer_request; env ACKREQUEST_OFF)
 		const asked = entry && ["website", "other_stock"].includes(entry.sourceClass) ? this.#designerRequestRow(item, entry.html.match(/^\s*<p[^>]*>\W*([^:<]{2,30}):/)?.[1] ?? prefix) : null;
@@ -1112,6 +1117,10 @@ class AcksBuilder {
 		if (sp && sp.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sp.env ?? "ACKSSHAREPOINT_OFF"])
 			&& ((sp.domains ?? []).some((d) => url.includes(d)) || (sp.source_keywords ?? []).some((k) => source.includes(k)))
 			&& !(sp.external_source_pattern && new RegExp(sp.external_source_pattern, "i").test(source))) return "tekura";
+		// the same for its own files on Google Drive («Made by us in Canva», «Google drive folder»): source_classification.tekura_drive; env ACKDRIVE_OFF
+		const gd = rules.tekura_drive;
+		if (gd && gd.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[gd.env ?? "ACKDRIVE_OFF"])
+			&& new RegExp(gd.host_pattern, "i").test(url) && new RegExp(gd.own_source_pattern, "i").test(source.trim()) && !new RegExp(gd.outside_pattern, "i").test(`${source} ${Utils.Fold(item.description ?? "")}`)) { item._ownDrive = true; return "tekura"; }   // named to the designer when no page has its address
 		return rules.default;
 	};
 

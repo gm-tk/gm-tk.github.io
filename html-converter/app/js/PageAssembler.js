@@ -282,6 +282,12 @@ class PageAssembler {
 			// two links typed on one line are two buttons, each with its own address
 			.flatMap((t) => String(t ?? "").split(/(?=\u{1f534}\[RED TEXT\]\s*\[external link\])/iu)).filter((t) => String(t ?? "").trim());
 		if (!paras.every(paired)) return null;
+		// «[image] Post 1», the name a link: its address goes with it, or nobody could find the picture
+		for (const [i, t] of paras.entries()) {
+			const m = /^\s*\u{1f534}\[RED TEXT\]\s*\[\s*image\s*\]\s*\[\/RED TEXT\]\u{1f534}\s*([^\u{1f534}]+)$/iu.exec(String(t ?? "")), say = m?.[1].replace(/[*_]/g, "").trim();
+			const own = say && !/https?:/.test(say) ? (b.links ?? []).filter((l) => /^https?:/.test(String(l?.target ?? "")) && String(l?.text ?? "").replace(/[*_]/g, "").trim() === say) : [];
+			if (own.length === 1) paras[i] = String(t).trimEnd() + " " + own[0].target;
+		}
 		return PageSplitter.BuildItemStream(paras.map((t) => ({ kind: "para", text: String(t), links: (b.links ?? []).filter((l) => (l?.target && String(t).includes(l.target)) || (l?.text && String(t).includes(String(l.text).trim()))), wtPage: b.wtPage, list: "", listLevel: 0 })), normaliser);
 	}
 
@@ -2026,7 +2032,7 @@ class PageAssembler {
 						// The picture the writer pasted under a note goes straight after that note (MediaBuilder.PlaceNotePictures;
 						// pasted_pictures.files_only.include_after_red.place_on_page; env PASTEDAFTERREDPLACE_OFF) — before the note tidy, so the picture
 						// follows its own note and the notes after it stay a separate note.
-						let tidied = NotesAndComments.FlagBlankPage(NotesAndComments.TidyDeveloperNotes(MediaBuilder.PlaceNotePictures(BilingualBuilder.LearntTickBox(BilingualBuilder.LangSwapLists(BilingualBuilder.TickPairLists(
+						let tidied = NotesAndComments.FlagBlankPage(NotesAndComments.TidyDeveloperNotes(MediaBuilder.PlaceNotePicturesAndTwins(BilingualBuilder.LearntTickBox(BilingualBuilder.LangSwapLists(BilingualBuilder.TickPairLists(
 							NotesAndComments.OmitTemplateSample(NotesAndComments.OmitPlaceholderResidue(html))))), run)), run, filenames[i]);
 						// Adjacent sibling lists join into one (body_region.merge_adjacent_lists; env ULMERGE_OFF) — after TypedNumberList, before the link-text pass.
 						// A bare list-number paragraph leaves the page (body_region.lone_list_number; env LONENUM_OFF) — after TypedNumberList.
@@ -2144,7 +2150,7 @@ class PageAssembler {
 		const blo = DataService.Data.EmitTemplates.interactive_placeholder?.built_left_out, c = blo?.nowhere;
 		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "NOWHERENOTE_OFF"])) return;
 		const tight = (s) => ContentConverter.TightText(s), media = new Set(blo.sentences?.media_tags ?? []), skip = new RegExp(c.skip, "i");
-		const all = run.outputs.filter((o) => o.kind === "page" || o.kind === "manifest").map((o) => ContentConverter.ShownText(o.content)).join(" ");
+		const all = run.outputs.filter((o) => o.kind === "page" || o.kind === "manifest").map((o) => ContentConverter.ShownText(o.content)).concat((run._passages ?? []).map((h) => ContentConverter.ShownText(h))).join(" ");
 		// an address counts as used by its picture's, film's or file's own number (built_left_out.address_keys)
 		// a picture that only its acknowledgement names is on no page (built_left_out.nowhere.acks; env NOWHEREACKS_OFF)
 		const off = (f, env) => !f || f.enabled === false || (typeof process !== "undefined" && process.env && process.env[f.env ?? env]);
@@ -2211,7 +2217,7 @@ class PageAssembler {
 			// (built_left_out.nowhere.media_list; env MEDIALEFT_OFF)
 			if (i === mediaPage) {
 				const kinds = new RegExp(ml.kinds, "i"), list = [];
-				for (const m of run.mediaItems) if (m?.url && kinds.test(`${m.itemType} ${m.description}`)) for (const u of lostLinks({ text: String(m.rowText ?? ""), links: [...((m.links ?? []).length > 1 ? m.links : []), { target: m.url, text: m.description }] })) list.push(`${m.wtPage ? `page ${m.wtPage}, ` : ""}${u}`);
+				for (const m of run.mediaItems) if (m?.url && (m._ownDrive || kinds.test(`${m.itemType} ${m.description}`))) for (const u of lostLinks({ text: String(m.rowText ?? ""), links: [...((m.links ?? []).length > 1 ? m.links : []), { target: m.url, text: m.description }] })) list.push(`${m.wtPage ? `page ${m.wtPage}, ` : ""}${u}`);
 				if (list.length) groups.set("media", list);
 			}
 			const depth = (l) => /^\t*/.exec(l)[0].length, puts = [];
