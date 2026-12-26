@@ -72,8 +72,24 @@ class TablesAndGrids {
 	 *        canonical name; needed to detect structural tags inside cells
 	 * @returns {string} the rendered <table> (or row>col grid) HTML
 	 */
+	/** A row of «Link for photo» under a row of pasted pictures gives those pictures' addresses: one picture each, over its name (elements.table.link_rows; env PLAINTASK_OFF). */
+	static #linkRows(block, c) {
+		const rows = block.rows ?? [], text = (x) => String(typeof x === "string" ? x : x?.text ?? "").trim();
+		if (!c || c.enabled === false || rows.length < 2 || (typeof process !== "undefined" && process.env && process.env[c.env])) return block;
+		const only = new RegExp(c.link, "iu"), pasted = block.cellPics ?? [], out = [], pics = [], links = [];
+		let n = 0;
+		for (const [i, r] of rows.entries()) {
+			const up = out[out.length - 1], full = r.filter((x) => text(x));
+			if (up && full.length > 1 && full.every((x) => only.test(text(x))) && up.length === r.length && r.every((x, k) => !text(x) || (up[k] && pics.at(-1)?.[k]?.length === 1))) {
+				out[out.length - 1] = up.map((x, k) => (text(r[k]) ? `${text(r[k])}\n${x}` : x)); pics.push(pics.pop().map((x, k) => (text(r[k]) ? [] : x))); links.push([...(links.pop() ?? []), ...(block.rowLinks?.[i] ?? [])]); n++;
+			} else { out.push(r.map(text)); pics.push(pasted[i] ?? []); links.push(block.rowLinks?.[i] ?? []); }
+		}
+		return n ? { ...block, rows: out, cellPics: pics, rowLinks: block.rowLinks && links, cellParas: undefined } : block;
+	}
+
 	static contentTable(block, run, insidePlaceholder = false, norm) {
 		const t = DataService.Data.EmitTemplates.elements.table;
+		block = this.#linkRows(block, t.link_rows);
 		const rows = block.rows ?? [];
 
 		// LAYOUT-TABLE -> GRID. A FREE-BODY content table whose cells each embed a

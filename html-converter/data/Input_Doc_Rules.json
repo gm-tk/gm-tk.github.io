@@ -454,6 +454,12 @@
 			"answer_note": "$1<p class=\"cv2-note\" style=\"color: red; font-weight: bold;\">Designer To Do: the answer to the question above is «$2» — the learner is to choose or type it.</p>",
 			"tag": "\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*hint\\s*(?:button)?\\s*:\\s*([^\\[\\]\\u{1f534}]{6,300}?)\\s*\\]?\\s*\\[\\/RED TEXT\\]\\u{1f534}",
 			"button": "<span class=\"hint\"></span>",
+			"drop_run": {
+				"min_rows": 3,
+				"max_choices": 4,
+				"row": "(<p>(?:(?!</p>)[\\s\\S])*<span class=\"hint\"></span></p>)\\s*(<div class=\"hintDropContent\">\\s*<p>(?:(?!</p>)[\\s\\S])*</p>\\s*</div>)\\s*<p class=\"cv2-note\"[^>]*>Designer To Do: the answer to the question above is «([^»]*)»[^<]*</p>",
+				"close": "</div>"
+			},
 			"content": "<div class=\"hintDropContent\">\n<p>{text}</p>\n</div>"
 		},
 		"word_colours": {

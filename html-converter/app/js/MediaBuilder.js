@@ -1133,6 +1133,9 @@ class MediaBuilder {
 			&& !(typeof process !== "undefined" && process.env && process.env[rc.env ?? "VIDTIMECOMMA_OFF"])) {
 			ranges = [...text.matchAll(new RegExp(rc.pattern, "gi"))];
 		}
+		// «Please cut off the end of the video from 5:51 to the end» is where the film stops, not where it starts (dialects.from.cut_off; env VIDTIMEFROM_OFF)
+		const co = c.dialects?.from;
+		if (!ranges.length && co?.cut_off && !(typeof process !== "undefined" && process.env && process.env[co.env ?? "VIDTIMEFROM_OFF"])) { const m = text.match(new RegExp(co.cut_off, "i")); if (m) return { start: null, end: sec(m[1], m[2]) }; }
 		if (ranges.length > 1) return "multi";
 		if (ranges.length === 1) return { start: sec(ranges[0][1], ranges[0][2]), end: sec(ranges[0][3], ranges[0][4]) };
 		const s = text.match(new RegExp(c.start_pattern, "i")), e = text.match(new RegExp(c.end_pattern, "i"));

@@ -143,6 +143,7 @@ class InteractiveBuilder {
 		if (!templates || typeof templates !== "object") return null;
 		// GUARD: a bundle with no type can't be matched.
 		if (!bundle?.type) return null;
+		if (bundle._noBuild) return null;   // a part of a split box that is handed on (_numbered_panels.box_split)
 		// questions each followed by their choices, under a general tag, are a multiple-choice quiz (unclassified.lettered_choice_quiz; env MCQLETTERED_OFF)
 		const _lcq = templates?.unclassified?.lettered_choice_quiz;
 		if (_lcq && (_lcq.types ?? []).includes(bundle.type) && this.#isLetteredChoiceQuiz(bundle, _lcq)) bundle.type = _lcq.as_type;
@@ -909,6 +910,20 @@ class InteractiveBuilder {
 			if (html) html = this.#quizButtonsAnyPlace(html, templates);   // MCQBUTTONSANY_OFF
 			// a list the writer numbered in Word inside a table cell the widget built from is an <ol> (#cellNumberedLists)
 			if (html) html = this.#cellNumberedLists(bundle, html, templates, type);
+			// «Innovation – Te Reo TBC»: the writer's own reminder goes to a note, never on the card (_picture_grid.kinds.flipCard.owed_words; env FLIPPICGRID_OFF)
+			const ow = templates?._picture_grid?.kinds?.flipCard;
+			if (html && type === "flipCard" && ow?.owed_words && !(typeof process !== "undefined" && process.env && process.env[ow.env ?? "FLIPPICGRID_OFF"])) {
+				const owed = [];
+				html = html.replace(new RegExp(ow.owed_words, "g"), (x, word, say) => { owed.push(`${word.trim()} – ${say}`); return `>${word.trim()}`; });
+				if (owed.length) bundle.pictureAsks = [...(bundle.pictureAsks ?? []), owed.join("; ")];
+			}
+			// a question with several right choices is the tick-several quiz, or a learner can never mark them all (multiChoiceQuiz.around.several_right; env QUIZAROUND_OFF)
+			const sr = templates?.multiChoiceQuiz?.around;
+			if (html && html.includes("multiChoiceQuiz") && sr?.several_right && !/mcqSomeSelected|checkAll/.test(html) && !(typeof process !== "undefined" && process.env && process.env[sr.env ?? "QUIZAROUND_OFF"])
+				&& [...html.matchAll(/<div class="mcqOptions[^"]*">([\s\S]*?)<\/div>/g)].some((m) => (m[1].match(/value="correct"/g) ?? []).length > 1)) html = html.replace(/<div class="multiChoiceQuiz/g, "$&" + sr.several_right);
+			// the lines of one tile, a poem's, stay lines: the cell's line mark is a break (unclassified.match_request.tile_lines; env DDMATCHWORDS_OFF)
+			const mq = templates?.unclassified?.match_request;
+			if (html && type === "dragAndDrop" && mq?.tile_lines && !(typeof process !== "undefined" && process.env && process.env[mq.env ?? "DDMATCHWORDS_OFF"])) html = html.replace(/(<div class="(?:question|drag)"[^>]*><p>)([^<]* \/ [^<]*)(?=<\/p>)/g, (x, o, t) => !new RegExp(mq.tile_lines.not ?? "^$", "i").test(t) && t.split(" / ").every((l) => l.trim().split(/\s+/).length >= (mq.tile_lines.min_words ?? 2)) ? o + t.split(" / ").join("<br />") : x);
 			// the words riding the invocation tag's OWN line that the build did not use become
 			// the red Writers Note after the widget (never lost, never guessed into learner prose).
 			if (html) this.#tagWordsNote({ bundle, html, templates });
@@ -1892,7 +1907,7 @@ class InteractiveBuilder {
 			if (wd && rows.length > 1 && (rows.slice(1).filter((r) => /^[a-h](?:[.)]|\s)/iu.test(plain(r.at(-1) ?? "")) && !/^a\s\p{L}/iu.test(plain(r.at(-1) ?? ""))).length >= Math.max(3, rows.length - 2) || rows.every((r) => r.filter(Boolean).every(many)))) return null;
 			if (rows.length && Math.max(...rows.map((r) => r.filter(Boolean).length)) === 2) {
 				const plainHead = !/\[RED TEXT\]/.test(rows[0].join(" ")), lists = rows.length === 2 && rows[1].filter(Boolean).every(many) && !rows[0].some(many);
-				if (plainHead && !lists && has(wd?.columns_pattern)) by = /\bpair/i.test(said) ? "pairs" : "cols";
+				if (plainHead && !lists && has(wd?.columns_pattern)) by = /\bpair(?!ing\b)/i.test(said) ? "pairs" : "cols";
 				else if (plainHead && !lists) {
 					if (!new RegExp(tc.pair_pattern, "i").test(said) || rows.length < (tc.min_rows ?? 3)) return null;
 					if (rows[0].every((c) => new RegExp(tc.header_pattern, "iu").test(c.replace(/\*+/g, "").trim()))) { if (!has(wd?.match_pattern)) return null; by = true; }
@@ -2173,7 +2188,7 @@ class InteractiveBuilder {
 	 */
 	static #withMembersRead({ bundle, type, html, renderBlock, renderImage, cfg, track, run }) {
 		if (!track) return html;
-		const members = bundle?.memberItems ?? [];
+		const members = (bundle?.memberItems ?? []).filter((m) => !bundle._afterSlides?.includes(m));   // the lesson after the last slide is the page's
 		if (!members.length) return html;
 		const RED = /\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu;
 		const norm = (t) => String(t ?? "").replace(/&[a-z#0-9]+;/gi, " ").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
@@ -5672,7 +5687,8 @@ class InteractiveBuilder {
 		const items = this.#accJoinRuns(bundle?.memberItems ?? []);
 		if (!items.length) return null;
 		for (const form of ["words", "numbers", "bold", "heading", "dropdown", "head_panel", "table_title"]) {
-			const members = /_/.test(form) ? this.#accTypedMembers(items, form, cfg[form]) : this.#accLastMembers(items, form, cfg);
+			const endAcc = (m) => m?.type === "tag" && /^\W*end\s+(?:of\s+)?accordions?\W*$/i.test(this.#cellText(String(m.text ?? ""))), stop = items.findIndex(endAcc), over = form === "head_panel" && stop > 0 && stop < items.length - 1;
+			const members = /_/.test(form) ? this.#accTypedMembers(over ? items.slice(0, stop) : items, form, cfg[form]) : this.#accLastMembers(items, form, cfg);
 			if (!members) continue;
 			const own = { ...bundle, memberItems: members, instructions: [...(bundle.instructions ?? [])] };
 			const html = this.#accordionPanelsOf({ ...ctx, bundle: own });
@@ -5680,6 +5696,8 @@ class InteractiveBuilder {
 			bundle.instructions = own.instructions;
 			if (own._goJournalEmitted) bundle._goJournalEmitted = true;
 			bundle.generalAccordion = true;
+			// what the writer typed after «[End Accordion]» stays on the page under the set (last_forms.head_panel)
+			if (form === "head_panel" && over) { const M = bundle.memberItems, z = M.findIndex(endAcc); bundle._unread = new Set(M.map((x, k) => k).filter((k) => k > z)); }
 			return html;
 		}
 		return null;
@@ -10198,6 +10216,7 @@ class InteractiveBuilder {
 		if (html === null) return null;
 		for (const k of ["instructions", "_afterButtons", "pictureAsks", "nestedBuilt"]) if (fake[k] !== undefined) bundle[k] = fake[k];
 		this.#lastFormsNotes(bundle, notes);
+		if (notes.includes(c.picture_note)) bundle.pictureAsks = [...(bundle.pictureAsks ?? []), c.picture_note];
 		for (const m of src) { void m.text; void m.blackAfter; void m.block; }
 		return html;
 	}
@@ -10763,6 +10782,8 @@ class InteractiveBuilder {
 		if (!isCar(src[0]) || src.some((m) => m.type === "tag" && deny.test(says(m)))) return null;
 		const tag = (text, name, said = "", directive = "MEDIA") => ({ type: "tag", text: " [" + text + "] ", blackAfter: said, parse: { class: "tag", remainders: [], primary: name ? { tag: name, directive } : null } });
 		const html = (h) => ({ type: "html", html: h }), photo = (url) => html(this.#assetImage((/^https?:/.test(url) ? this.#accImageFilename(url, sc, sc) : url) || "photo", templates.clickDrop, run));
+		// «[Insert media item 37]» with no address: the placeholder says which item belongs there
+		const itemNo = (m) => { const n = /\bmedia\s+item\s*(\d+)/i.exec(says(m) + " " + after(m))?.[1]; return n ? "media-item-" + n : ""; };
 		const slides = [], lead = [], notes = [], asks = [];
 		let tail = [];
 		// a picture first, then its words in the slide's caption box
@@ -10857,7 +10878,7 @@ class InteractiveBuilder {
 				} else if (i0 > 1 && rest.slice(0, i0).every((m) => m.type === "black") && mediaTag(rest.at(-1)) && rest.filter(mediaTag).length > 1 && rest.every((m) => m.type === "black" || (mediaTag(m) && !after(m)))) {
 					// each slide's words, then its picture
 					let cur = [];
-					for (const m of rest) { if (!mediaTag(m)) { cur.push(m); continue; } notes.push(says(m).replace(/^\[|\]\W*$/g, "")); slides.push(slide([{ ...photo(""), _pic: true }, ...cur])); cur = []; }
+					for (const m of rest) { if (!mediaTag(m)) { cur.push(m); continue; } notes.push(says(m).replace(/^\[|\]\W*$/g, "")); slides.push(slide([{ ...photo(itemNo(m)), _pic: true }, ...cur])); cur = []; }
 				} else {
 				if (i0 < 0 || i0 > 1 || rest.slice(0, i0).some((m) => m.type !== "black" && tagOf(m) !== "body")) return null;
 				const titled = i0 === 1 && short(rest[0]);
@@ -10885,7 +10906,7 @@ class InteractiveBuilder {
 					if (film) { const said = w.replace(url, "").replace(/\s*\(\s*\)?\s*$/, "").trim(); if (said) out.push({ type: "black", text: said }); if (says(m).length > 24) notes.push(says(m).replace(/^\[|\]$/g, "")); out.push(tag("video", "video", url)); }
 					else {
 						const said = w.replace(url, "").replace(/^[–—\s-]+|\s+$/g, "");
-						out.push({ ...photo(url || (/^\S+\.(?:png|jpe?g|webp|gif)$/i.test(said) ? said : "")), _pic: true });
+						out.push({ ...photo(url || (/^\S+\.(?:png|jpe?g|webp|gif)$/i.test(said) ? said : itemNo(m))), _pic: true });
 						if (!url && !said && !label) notes.push(says(m).replace(/^\[|\]$/g, ""));
 						for (const x of [label, said]) if (/^\W*istock\b|\bstock\s+(?:photo|illustration|vector|image)\b/i.test(x)) notes.push("Image: " + x); else if (x && !(linkOf(m) && x === said) && !/^\S+\.(?:png|jpe?g|webp|gif)$/i.test(x)) { if (/https?:|\]|\[/.test(x)) return null; out.push({ type: "black", text: x }); }
 					}
@@ -10896,6 +10917,13 @@ class InteractiveBuilder {
 			}
 		} else return null;
 		if (slides.length < 2 || slides.some((p) => !p.length)) return null;
+		if (tail.filter((m) => m.type === "table").length > 1) return null;   // several tables after the slides are another task of the box
+		// a table of the writer's own numbered activities after the slides is no page table: the set stays on the hand-off page
+		if (tail.some((m) => m.type === "table" && (m.block?.rows ?? []).some((r) => (r ?? []).some((x) => /^\W*activity\s*\d+\s*[a-z]\b/i.test(this.#cellText(String(x?.text ?? x ?? "")).replace(/[*_]/g, "")))))) return null;
+		// what follows the last slide is the lesson's own: the page draws it
+		// (two buttons over a line with their two addresses, and a picture whose address is on a line of its own under it, are read below, as part of the set)
+		const askedBelow = (m, i) => { if (!/^image/i.test(tagOf(m)) || /https?:|\[LINK/.test(after(m))) return false; let j = i + 1; while (tail[j]?.type === "tag" && !tail[j].parse?.primary) j++; const l = tail[j]?.type === "black" ? tail[j].links ?? tail[j].block?.links ?? [] : [], t = String(tail[j]?.text ?? "").replace(/[*_\s]+/g, " ").trim(); return tail[j]?.type === "black" && (/^https?:\S+$/.test(t) || l.length === 1 && String(l[0]?.text ?? "").replace(/[*_\s]+/g, " ").trim() === t); };
+		if (tail.length && !this.nestedNow && !tail.some(askedBelow) && !tail.some((m, i) => /button/i.test(tagOf(m)) && /button/i.test(tagOf(tail[i + 1]))) && tail.every((m) => (bundle.memberItems ?? []).includes(m)) && tail.length === bundle.memberItems.length - bundle.memberItems.indexOf(tail[0])) { bundle._afterSlides = tail.map((m) => this.#peekMember(m)); tail = []; }
 		// two buttons on one line and their two addresses on the next: each button gets its own
 		for (let i = 0; i < tail.length; i++) {
 			let n = 0; while (/button/i.test(tagOf(tail[i + n])) && after(tail[i + n]) && !/https?:/.test(after(tail[i + n]))) n++;
@@ -10969,6 +10997,8 @@ class InteractiveBuilder {
 				(out ? tail : cur ? cur.items : lead).push(m);
 			}
 		} else return null;
+		// a line after the panels and then another heading like theirs: the set goes on past what was gathered, and half a set is never built
+		if (type === "accordion" && c.set_goes_on && tables.length === 1 && tail.length && tail.every((m) => m.type === "black") && bundle.page?.items && /\[\s*h[1-6]\s*\]/i.test(grid(tables[0]).rows.flat().join(" ")) && /^h[1-6]$/.test(tagOf(bundle.page.items.slice(bundle.endIndex, bundle.endIndex + 3).find((x) => x && !src.includes(x) && (x.type !== "black" || String(x.text ?? "").trim()))))) return null;
 		if (panels.length < (type === "tabs" ? 2 : 1) || panels.some((p) => !p.title || !p.items.length || words(p.title) > c.title_max_words)) return null;
 		const tag = (text, name, said = "") => ({ type: "tag", text, blackAfter: said, parse: { class: "tag", remainders: [], primary: name ? { tag: name, directive: "INTERACTIVE" } : null } });
 		const plain = (m) => {
@@ -11136,7 +11166,8 @@ class InteractiveBuilder {
 				(cur ? cur.items : lead).push(m);
 			}
 			// what follows the last panel's table is the lesson again, where no panel before it holds the like
-			const L = panels.at(-1)?.items ?? [], k = L.findIndex((m, i) => i && m.type === "nested" && L[i - 1].type === "table");
+			const L = panels.at(-1)?.items ?? [], nest = L.findIndex((m) => m.type === "nested"), over = nest < 0 ? -1 : L.slice(0, nest).findLastIndex((m) => m.type === "table");
+			const k = over >= 0 && L.slice(over + 1, nest).every((m) => m.type === "tag" && !m.parse?.primary) ? over + 1 : -1;
 			if (k > 0 && !panels.slice(0, -1).some((p) => p.items.some((m) => m.type === "nested"))) tail = L.splice(k);
 		} else {
 			const rest = list.slice(1); if (has(String(list[0].blackAfter ?? ""))) return null;
@@ -11356,6 +11387,8 @@ class InteractiveBuilder {
 			const h = lastItems.findIndex((m, k) => k > 0 && /^h[1-6]$/.test(tagOf(m)));
 			if (h > 0 && !panels.slice(0, -1).some((p) => p.items.some((m) => tagOf(m) === tagOf(lastItems[h])))) after.unshift(...lastItems.splice(h));
 		}
+		// slides that hold a picture each: the words the writer tags after the last of them are the lesson's
+		if (slides && !(cut > 0) && !ended && panels.length > 2 && panels.slice(0, -1).every((p) => p.items.length === 1 && tagOf(p.items[0]) === "image") && tagOf(lastItems[0]) === "image" && /^(?:body|paragraph)$/.test(tagOf(lastItems[1]))) after.unshift(...lastItems.splice(1));
 		// a line that leads on to something the set does not hold goes with it
 		if (!slides && !(cut > 0) && !ended && lastItems.length > 1 && lastItems.at(-1).type === "black" && /:\W*$/.test(String(lastItems.at(-1).text ?? ""))) after.unshift(lastItems.pop());
 		// a red note and an unbuilt interactive's own reference code are PageForge's words, not a leaked tag
@@ -11398,7 +11431,9 @@ class InteractiveBuilder {
 				if (slides && said && /^\W*text\s+(?:below|under|above|beside)\b/i.test(says(m))) { flush(); buf.push(said); continue; }   // «[text below image on slide]»
 				if (!p) { flush(); const t = says(m).replace(/^\[|\]$/g, ""); if (/\p{L}{3}/u.test(t)) notes.push(t); if (said) buf.push(said); continue; }
 				if (p.directive === "INTERACTIVE") return null;
-				if (g === "body" || g === "paragraph" || g === "text" || /^W*body/i.test(says(m))) { if (said) { if (buf.length) flush(); buf.push(said); } continue; }
+				// «[Caption] This tree is bent over …» under a panel's picture is its caption (env NUMPANELS_OFF)
+				if (/^\W*caption\W*$/i.test(says(m)) && said && !said.includes("\n") && c.caption_line) { flush(); out.push(Utils.FillTemplate(c.caption_line, { text: inline(said) })); continue; }
+				if (g === "body" || g === "paragraph" || g === "text" || /^\W*body\b/i.test(says(m))) { if (said) { if (buf.length) flush(); buf.push(said); } continue; }
 				flush();
 				if (/^h[1-6]$/.test(g)) {
 					const [head, ...rest] = said.split("\n").map((x) => x.trim()).filter(Boolean);
@@ -11460,6 +11495,11 @@ class InteractiveBuilder {
 		const lead = build(intro), tail = build(after);
 		if (lead === null || tail === null || leaks(lead + tail)) return null;
 		this.#lastFormsNotes(bundle, notes);
+		// a picture asked for in the tag of a speech bubble that shows the slide's own picture is still to be put in
+		if (slides) for (const [n, p] of panels.entries()) for (const m of p.items) {
+			const ask = m.nestedBundle && p.items.some((x) => tagOf(x) === "image") ? /\[\s*(image\b[^\]]*\p{Lu}\p{Ll}+[^\]]*)\]/u.exec([m.nestedBundle.tagText, ...(m.nestedBundle.openerItems ?? []).map((x) => x?.text)].join(" "))?.[1].trim() : "";
+			if (ask) bundle.pictureAsks = [...(bundle.pictureAsks ?? []), `Slide ${n + 1}: [${ask}]`];
+		}
 		const F = (t, v) => Utils.FillTemplate(t, v), cd = type === "clickDrop" ? this.#cdWrap(tpl) : null;
 		const set = bundle._plain ? [] : type === "accordion" ? [tpl.open, ...built.map((b) => F(tpl.row, { head: b.title, content: b.html })), tpl.close]
 			: type === "tabs" ? [tpl.open, tpl.nav_open, ...built.map((b) => F(tpl.nav_item, { head: b.title })), tpl.nav_close, tpl.content_open, ...built.map((b) => F(tpl.pane, { content: b.html })), tpl.content_close, tpl.close]
@@ -11500,7 +11540,7 @@ class InteractiveBuilder {
 		const says = (m) => this.#cellText(String(m?.text ?? "")).trim(), words = (s) => String(s).split(/\s+/).filter(Boolean).length;
 		const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
 		const src = [...(bundle?.openerItems ?? []), ...(bundle?.memberItems ?? [])].filter((m, i, a) => m && a.indexOf(m) === i);
-		const isPop = (m) => m?.type === "tag" && m.parse?.primary?.tag === "modal", list = [];
+		const isPop = (m) => m?.type === "tag" && m.parse?.primary?.tag === "modal", list = [], picAsks = [];
 		const open = (n, title, pic = null) => list.push({ type: "tag", text: " [Modal " + n + "] ", blackAfter: title, _pic: pic, parse: { class: "tag", remainders: [], primary: { tag: "modal", directive: "INTERACTIVE" } } });
 		const note = (t) => list.push({ type: "tag", text: t, blackAfter: "", parse: { class: "instruction", remainders: [] } });
 		const image = (u) => list.push({ type: "tag", text: "[image]", blackAfter: u, parse: { class: "tag", remainders: [], primary: { tag: "image", directive: "MEDIA" } } });
@@ -11551,6 +11591,7 @@ class InteractiveBuilder {
 			const twice = /^(\W*)(?:modal|pop\W?(?:up|out))\W+(?=(?:modal|pop\W?(?:up|out))\b)/i, num = src.some((m) => isPop(m) && /\d/.test(says(m)) && words(says(m)) < 5);
 			const near = String(bundle?.prevItemText ?? "").replace(RED, "$1").match(new RegExp(c.heading_before, "i"))?.[1];
 			const pops = src.filter(isPop).length;
+			for (const m of src) if (isPop(m) && /\bmedia\s+item\s+\d/i.test(says(m)) && words(says(m)) > 4) picAsks.push(says(m).replace(/^\[|\]$/g, ""));
 			let n = 0, closed = false;
 			for (let k = 0; k < src.length; k++) {
 				const m = src[k], t = m.type === "tag" ? says(m) : "", said = String(m.blackAfter ?? "").trim();
@@ -11580,6 +11621,7 @@ class InteractiveBuilder {
 		const fake = { ...bundle, memberItems: list, openerItems: [], _afterButtons: [] }, html = this.#numberedPanels({ ...args, bundle: fake });
 		if (html === null) return null;
 		for (const k of ["instructions", "_afterButtons", "pictureAsks", "nestedBuilt"]) if (fake[k] !== undefined) bundle[k] = fake[k];
+		if (picAsks.length) bundle.pictureAsks = [...(bundle.pictureAsks ?? []), ...picAsks.filter((t) => !(bundle.pictureAsks ?? []).includes(t))];   // the picture asked for in the pop-out's own tag
 		for (const m of src) { void m.text; void m.blackAfter; void m.block; }
 		bundle.generalModal = true;
 		return html;
@@ -11687,6 +11729,7 @@ class InteractiveBuilder {
 		}
 		const full = cards.filter((c) => c.front || c.back);
 		if (!full.length || full.some((c) => !c.front || !c.back) || (full.length === 1 && no)) return null;   // one numbered card is a set cut short
+		if (full.length === 1 && !after.length && /:\s*\n\s*[•·][^\n]*$/.test(full[0].back)) return null;   // …and so is one whose back stops at the first line of the list it announces
 		if (full.some((c) => words(c.front.replace(/https?:\S+|\u0001[^\n]*/g, "")) > sl.front_max_words)) return null;
 		const ctx = { tpl, cfg, run, inline: renderInline ?? ((s) => s), notes, links: [] }, built = [], pasted = [];
 		// the picture the writer pasted under a side's own picture request is that side's
@@ -23954,7 +23997,7 @@ class InteractiveBuilder {
 		if (first < 0 || first > 1 || L.slice(0, first).some((l) => l.red === undefined) || re("decline").test(L[first].red)) return null;
 		const auto = (tpl.autocheck_words ?? []).some((w) => L[first].red.toLowerCase().includes(w)), selfCheck = re("self_check").test(L[first].red);
 		const notes = [], short = (a) => a && a.split(" ").length <= c.max_answer_words && !/https?:|[\][]|\?$/.test(a);
-		const alts = (a) => { const all = a.split(/\s+\/\s+|\s+or\s+|(?<=\p{L})\/(?=\p{L})/iu).map((x) => x.replace(/^[\s‘'“"]+|[\s’'”"]+$/g, "").trim()).filter(Boolean); return [...new Set(all.flatMap((x) => (/[^.]\.$/.test(x) ? [x, x.slice(0, -1)] : [x])).flatMap((x) => (/(?:^|[\s,(])[−–](?=[$\d])/.test(x) ? [x, x.replace(/(^|[\s,(])[−–](?=[$\d])/g, "$1-")] : [x])))].join("||"); };
+		const alts = (a) => { const all = a.split(/\s+\/\s+|\s+or\s+|(?<=\p{L})\/(?=\p{L})/iu).map((x) => x.replace(/^[\s‘'“"]+|[\s’'”"]+$/g, "").trim()).filter(Boolean); return [...new Set(all.flatMap((x) => (/[^.]\.$/.test(x) ? [x, x.slice(0, -1)] : [x])).flatMap((x) => (/(?:^|[\s,(])[−–](?=[$\d])/.test(x) ? [x, x.replace(/(^|[\s,(])[−–](?=[$\d])/g, "$1-")] : [x])).flatMap((x) => (/\d\s+[−–-]\s+\d/.test(x) ? [x, x.replace(/(\d)\s+([−–-])\s+(?=\d)/g, "$1$2")] : [x])))].join("||"); };
 		const num = /^(?:\*\*)?(\d{1,2})[.)](?!\d)\s*(.+)$/;
 		// numbers that do not run on from one another are the document's bullets
 		const runs = (qs) => { const ns = qs.map((t) => Number(num.exec(t)?.[1] ?? NaN)); return ns.every((v, y) => !Number.isNaN(v) && (y === 0 || v === ns[y - 1] + 1)); };
@@ -24293,7 +24336,7 @@ class InteractiveBuilder {
 			for (const line of lines) {
 				const reds = [...line.matchAll(RED)].map((x) => x[1].trim()).filter(wordy), t = bare(line), ans = re("answer").exec(plain(t)) ?? reds.map((r) => re("answer").exec(r)).find(Boolean);
 				if (!fed && ans) key = ans[1] ?? ans[2];
-				if (fed || reds.some((r) => re("feedback").test(r))) { fed = true; continue; }   // the words are kept in the note under the quiz
+				if (fed || reds.some((r) => re("feedback").test(r))) { fed = true; (q.fed ??= []).push(this.#cellText(line).replace(/[[\]*]+/g, " ").replace(/\s+/g, " ").trim()); continue; }   // the words are kept in the note under the quiz
 				if (ans) { key = ans[1] ?? ans[2]; if (!re("choice").test(plain(t))) continue; }
 				else if (reds.length && !reds.every((r) => re("own").test(r))) { if (!q.o.length) { q.s.push(line); continue; } return null; }
 				if (!wordy(t)) continue;
@@ -24314,6 +24357,7 @@ class InteractiveBuilder {
 		if (tables.length && a >= 0 && read.filter(Boolean).length > 1) {
 			if (read.slice(a, z + 1).some((x) => !x) || src.slice(1).some((m) => m.type !== "table" && src.indexOf(m) > src.indexOf(tables[0]))) return null;
 			qs = read.slice(a, z + 1); lead = src.slice(ask ? 1 : 0, src.indexOf(tables[0]));
+			bundle._feedback = qs.flatMap((q, i) => { const w = (q.fed ?? []).filter(wordy).join(" ").replace(/^auto\W*feedback\W*/i, ""); return w ? [`question ${i + 1}: ${w}`] : []; });
 			for (const y of cells.slice(0, a)) lead.push(...inner(y.x, y.m.block ?? y.m));
 			if (qs[0].before.length) lead.push(...inner(qs[0].before.join("\n").replace(re("own_opener", "giu"), " ").replace(RED, (w, x) => (/\[/.test(x) || !wordy(x) ? w : (notes.push(x.trim()), " "))), cells[a].m.block ?? cells[a].m));
 			for (const y of cells.slice(z + 1)) tail.push(...inner(y.x, y.m.block ?? y.m));
@@ -24389,9 +24433,10 @@ class InteractiveBuilder {
 			let t = stem.join("\n").trim();
 			const whole = /^\*\*([^*]+)\*\*$/.exec(t); if (whole) t = whole[1].trim();
 			if (numbered || quiz.questions.length === 1) t = t.replace(/^(\*\*)?\s*\d{1,2}[.)]\s*/, "$1");
+			const told = (!(typeof process !== "undefined" && process.env && process.env.ANSPOPOUT_OFF)) && x.options.length > 1 && x.options.some((o) => o.fb) && x.options.every((o) => !!o.fb === !!o.correct);   // on the right choice alone it would show which one it is
 			return [tpl.question_open, Utils.FillTemplate(tpl.question_text, { text: t.split("\n").map((z) => inline(z.trim())).join("<br />") }), tpl.options_open,
-				...x.options.map((o) => Utils.FillTemplate(o.correct ? tpl.option_correct : tpl.option, { text: inline(o.text) + (o.fb ? tpl.read_lines.pop_outs.mark : "") })), tpl.options_close,
-				...x.options.filter((o) => o.fb).map((o) => Utils.FillTemplate(tpl.read_lines.pop_outs.panel, { text: inline(o.fb) })), tpl.question_close].join("\n");
+				...x.options.map((o) => Utils.FillTemplate(o.correct ? tpl.option_correct : tpl.option, { text: inline(o.text) + (o.fb && !told ? tpl.read_lines.pop_outs.mark : "") })), tpl.options_close,
+				...x.options.filter((o) => o.fb && !told).map((o) => Utils.FillTemplate(tpl.read_lines.pop_outs.panel, { text: inline(o.fb) })), tpl.question_close].join("\n");
 		});
 		const many = quiz.some || quiz.questions.some((x) => x.options.filter((o) => o.correct).length > 1);
 		const html = [Utils.FillTemplate(tpl.group_open, { autocheck: (many ? c.some_class : "") + (quiz.auto ? (tpl.autocheck_class ?? " autoCheck") : "") }), ...qs, tpl.group_close].join("\n");
@@ -25013,10 +25058,14 @@ class InteractiveBuilder {
 		}
 		const own = borrow?.emit(got, { inline, para, said, title, label }) ?? null;
 		if (own === null && borrow?.only) return null;
+		// a pop-out on the right choice alone would show which one it is: its words go to the designer (read_lines.pop_outs)
+		const told = (q, i) => (!(typeof process !== "undefined" && process.env && process.env.ANSPOPOUT_OFF)) && q.opts.length > 1 && q.opts.some((o) => o.fb) && q.opts.every((o, j) => !!o.fb === !!got.a[i][j]);
+		const says = own ? [] : got.qs.map((q, i) => (told(q, i) ? `question ${i + 1}: «${q.opts.filter((o) => o.fb).map((o) => String(o.fb).replace(/\*\*/g, "").trim()).join(" ")}»` : "")).filter(Boolean);
+		if (says.length) this.#lastFormsNotes(bundle, ["Show these words once the right answer is chosen: " + says.join("; ")]);
 		const html = own ?? [...(title ? [`<h3>${inline(title)}</h3>`] : []), ...got.lead.filter((l) => !label.test(l.txt)).map(para),
 			Utils.FillTemplate(tpl.group_open, { autocheck: (many ? tpl.loose_question_run?.some_class ?? " mcqSomeSelected" : "") + this.#mcqAutocheck(bundle, tpl) }),
 			...got.qs.map((q, i) => [over2(q.stem[0]) + tpl.question_open, ...(q.stem.length ? [Utils.FillTemplate(tpl.question_text, { text: q.stem.map((s) => (s.kind === "bullet" && q.stem.length > 1 ? "• " : "") + inline(whole(s.rest))).join("<br />") })] : []), tpl.options_open,
-				...q.opts.map((o, j) => Utils.FillTemplate(got.a[i][j] ? tpl.option_correct : tpl.option, { text: opt(o.rest) + (o.fb ? c.pop_outs.mark : "") })), tpl.options_close, ...q.opts.filter((o) => o.fb).map((o) => Utils.FillTemplate(c.pop_outs.panel, { text: inline(o.fb) })), tpl.question_close].join("\n")),
+				...q.opts.map((o, j) => Utils.FillTemplate(got.a[i][j] ? tpl.option_correct : tpl.option, { text: opt(o.rest) + (o.fb && !told(q, i) ? c.pop_outs.mark : "") })), tpl.options_close, ...q.opts.filter((o) => o.fb && !told(q, i)).map((o) => Utils.FillTemplate(c.pop_outs.panel, { text: inline(o.fb) })), tpl.question_close].join("\n")),
 			tpl.group_close, ...got.tail.filter((l) => !label.test(l.txt)).map(para)].join("\n");
 		if (this.#mcqLeakGuard(html)) return no("a writer's bracket would show in it");
 		if (over !== null && !this.#mcqReadsBetter(over, html)) return null;
@@ -25426,7 +25475,8 @@ class InteractiveBuilder {
 		const redWrong = new RegExp(c.red_wrong, "i").test(ask), redRight = !redWrong && new RegExp(c.red_right, "i").test(ask);
 		// a cell: its picture, then its lines, each with its mark
 		const cell = (raw) => {
-			const s = String(raw ?? "");
+			// one address pasted into the middle of another («https://m» + the pasted one + «edia.istockphoto.com/…»): the outer one is the cell's
+			const s = String(raw ?? "").replace(/(https?:\/\/[a-z]{0,8})https?:\/\/\S*?istockphoto\.com\S*?([a-z]*\.istockphoto\.com\/\S+)/g, (x, a, b) => (/^https?:\/\/(?:media|www)\.istockphoto\.com\//.test(a + b) ? a + b : x));
 			if (/\[LINK:|\[IMAGE/.test(s)) return null;
 			const urls = [...s.matchAll(/https?:\/\/[^\s"<>|\]]+/g)].map((x) => x[0]);
 			const lines = [];
@@ -28256,6 +28306,9 @@ class InteractiveBuilder {
 		let items = g.items, html = null;
 		if (type === "dragAndDrop") {
 			// the last words of the row are what moves; the picture, with any words before them, stays
+			// the same table typed first with its rows empty is a board for any choice («Choose an action. Move it into the box. Choose a number.»): no pair is the right one
+			const rowsOf = (m) => (m?.type === "table" ? ((m.block ?? m).rows ?? []).map((r) => (r ?? []).map((v) => unRed(v?.text ?? v))) : []), whole = bare.map(rowsOf).filter((r) => r.length);
+			if (whole.some((r, i) => i + 1 < whole.length && r.length > 1 && r[0].some(Boolean) && r[0].join("|") === whole[i + 1][0].join("|") && r.slice(1).every((v) => !v.some(Boolean)))) return no("a blank board to fill with any choice");
 			items = items.map((x) => (x.cells?.length > 1 ? { ...x, front: join(x.front, ...x.cells.slice(0, -1)), back: x.cells.at(-1) } : x.back || x.pic2 ? x : { ...x, front: "", back: x.front }));
 			if (items.length < part.min || items.length > part.max) return no("too few pictures, or too many");
 			if (items.some((x) => x.front && re(part.two_answers).test(x.label ?? ""))) return no("two answers for a picture");
@@ -28278,7 +28331,9 @@ class InteractiveBuilder {
 			// words beside the picture are the back unless the writer calls them its front or its title; a picture with only a name turns to its name where the request says so
 			items = items.map((x) => (x.back ? x : x.front && !/front|title|\bh\d/i.test(x.label ?? "") ? { ...x, back: x.front, front: "" } : !x.front && re(part.name_back).test(said) && name(x.pic) ? { ...x, back: name(x.pic) } : x));
 			// «picture and title on front»: the first of its lines is the title
-			if (re(part.title_front).test(said)) items = items.map((x) => (!x.front && lines(x.back).length > 1 && nw(lines(x.back)[0]) <= 12 ? { ...x, front: lines(x.back)[0], back: lines(x.back).slice(1).join("\n") } : x));
+			const faced = part.front_text && re(part.front_text).test(this.#boxSays(bundle));
+			if (faced) for (const x of this.#boxSays(bundle).match(/\[[^\]]{30,400}\]/g) ?? []) if (re(part.front_text).test(x)) (bundle.instructions = bundle.instructions ?? []).push(x);
+			if (faced || re(part.title_front).test(said)) items = items.map((x) => (!x.front && lines(x.back).length > 1 && nw(lines(x.back)[0]) <= 12 ? { ...x, front: lines(x.back)[0], back: lines(x.back).slice(1).join("\n") } : x));
 			if (items.length < part.min || items.length > part.max) return no("too few cards, or too many");
 			if (items.some((x) => !x.back || nw(x.back) > part.back_words || nw(x.front) > part.front_words)) return no("a card with an empty side");
 			html = [tpl.container_open, ...items.map((x) => Utils.FillTemplate(tpl.card_image_front, { front: this.#assetImage(file(x.pic), tpl, run) + lines(x.front).map((t, i) => (i ? `<p>${inline(t)}</p>` : `<h4>${inline(t.replace(/\*\*/g, ""))}</h4>`)).join(""), back: text(x.back) })), tpl.container_close].join("\n");

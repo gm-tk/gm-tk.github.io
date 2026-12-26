@@ -481,6 +481,7 @@
 			"in_heading": {
 				"enabled": true,
 				"env": "ACTINHEAD_OFF",
+				"keep_unnumbered": true,
 				"whole_box": true,
 				"pattern": "^[\\s*_]*activity\\s*(\\d{1,2})\\s*([a-h])?(?![\\d\\w])[\\s*_]*[:.–—-]?[\\s*_]*(?=\\S)"
 			},

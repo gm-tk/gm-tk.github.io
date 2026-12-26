@@ -79,6 +79,7 @@
 				"_doc": "ACT-35 r1601: «[Click Drop Activity 1] 4A [Click drop Image] Active Listening … [End Click Drop Activity 1]» (XDLS908 lessons 3 to 8): the black words after the tag are the numbers of the activity boxes the part holds, so it is a part of the lesson, not a click drop. The publisher printed every one of them on the page as an ordinary run of headings, videos and boxes. Read as a click drop, the whole part (its headings, paragraphs and videos) stood only on the hand-off page. The tag, its picture tag and its closing tag go: the picture was only the thing to click, and none of the XDLS908 ones was published (its address stays in the run's notes). A click drop with a title after its tag («[Click Drop Activity 1A with embedded image] Learn by heart») is untouched.",
 				"enabled": true,
 				"env": "CDSECTION_OFF",
+				"keep_note": true,
 				"pattern": "^\\W*click\\s*drop\\s+activity\\b",
 				"ids_pattern": "^(?:\\W*\\d{1,2}[A-Z]\\b)+\\W*$",
 				"image_pattern": "^\\W*click\\s*drop\\s+image\\W*$",
@@ -341,6 +342,7 @@
 					"_doc": "THE SAME LINE WITH ITS TITLE, OR WITH A WIDGET TAG BEFORE IT. «Activity 3A: Body language match up» all in red (TWHA902), «Activity 4A Creating a meaningful message» (CEDR203), «Activity [2C]» with only the number bracketed (WJFUN116), «[Answer Select] Activity 2A» (ENGR202), «[Checkboxes] Activity 5B» (ENGS101), «[Interactive: Drag and drop]Activity 1A: Speaking Match up» (TWHA902), «[interactive: insert Slider] Activity 9A» (TWHK903): the published page has a box of that number, PageForge printed the words as a writer's note or a red flag and built no box. The number carries its letter; a title in the red text is a capital-led line of at most title_max_words words that does not end as a sentence. A widget tag keeps its words after the activity tag. A heading tag before the number is the id-heading rule's. Env BAREACTTITLE_OFF.",
 					"enabled": true,
 					"env": "BAREACTTITLE_OFF",
+					"keep_request": "^\\s*answer\\s+select\\s*$",
 					"titled": "^\\**\\s*activity\\s*\\[?\\s*(\\d{1,2}[a-z])\\s*\\]?\\s*[:–—-]?\\s*(\\p{Lu}[^.?!:\\[\\]()]*)?$",
 					"widget_first": "^\\[([^\\]]+)\\]\\s*activity\\s+(\\d{1,2}[a-z])\\s*:?\\s*(\\p{Lu}[^.?!:\\[\\]()]*)?$",
 					"widget_words": "\\b(?:answer\\s+select|check\\s*box(?:es)?|slider|drag\\s*(?:and|&)\\s*drop|reorder|quiz|multi\\s*-?\\s*choice|drop\\s*-?\\s*down|word\\s+select|flip\\s*cards?|typing|self\\s*-?\\s*check|crossword|memory\\s+game)\\b",
@@ -349,6 +351,7 @@
 				}
 			},
 			"request_before_heading": {
+				"own_box": "\\b(?:matching|sorting|drag\\s+and\\s+drop)\\b[^\\]]*\\bactivity\\b",
 				"_doc": "A REQUEST TYPED ABOVE ITS HEADING. «[drag and drop]» or «[Activity 2B] [drag and drop]», then «[H3] Who is the letter for?», the words and the table (WJFUN109, SCBI202, SSPE107, SSEA203, FRFUN07, …): the heading closed the box before it held anything, so the page said «no content captured» and printed the answers loose. The published pages have the heading over the interactive. The request is read after its heading when a table or marked answers follow before the next heading. Env REQHEAD_OFF.",
 				"enabled": true,
 				"env": "REQHEAD_OFF",

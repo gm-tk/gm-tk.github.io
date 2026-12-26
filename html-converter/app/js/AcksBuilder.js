@@ -314,7 +314,7 @@ class AcksBuilder {
 		// an address only staff can open is no part of the credit (staff_address; env ACKSTAFFADDR_OFF)
 		const sa = fmt.staff_address;
 		if (sa && sa.enabled !== false && entry?.html && !(typeof process !== "undefined" && process.env && process.env[sa.env ?? "ACKSTAFFADDR_OFF"]) && new RegExp(sa.pattern, "i").test(entry.html))
-			entry = { ...entry, html: this.#tidyEmptyFields(entry.html.replace(new RegExp(sa.pattern, "gi"), "")) };
+			{ entry = { ...entry, html: this.#tidyEmptyFields(entry.html.replace(new RegExp(sa.pattern, "gi"), "")) }; item._ownDrive = true; }   // the address is named to the designer when no page has it
 
 		// A ROW WHOSE CELL IS A REQUEST TO THE DESIGNER («Please create (this one was made on Co-Pilot)», «Use the photo side of the
 		// flip cards») names no picture: it is a to-do, its request kept in the red note after it (designer_request; env ACKREQUEST_OFF)

@@ -223,7 +223,7 @@ class PageAssembler {
 			// the cell's own paragraphs (the extractor's side-channel), else the whole cell as one paragraph — never a split on
 			// « / », which can fall inside a red span («[Alert top / image]»); a paragraph whose red markers do not pair is left
 			const own = b.cellParas?.[0]?.[0];
-			const paras = Array.isArray(own) && own.length ? own : [cell];
+			const sc = cfg.side_cells, paras = (Array.isArray(own) && own.length ? own : [cell]).map((t) => (sc && sc.enabled !== false && !env(sc.env || "SIDECELLS_OFF") ? PageAssembler.#pictureWord(t) : t));
 			const paired = (t) => (String(t).match(/\u{1f534}\[RED TEXT\]/gu) ?? []).length === (String(t).match(/\[\/RED TEXT\]\u{1f534}/gu) ?? []).length;
 			if (!paras.every(paired)) continue;
 			// A CELL THAT OPENS WITH A BARE CALLOUT TAG IS THAT CALLOUT’S BOX (one_cell_unfold.bare_callout_cell; env BARECALLOUTCELL_OFF): the
@@ -253,6 +253,12 @@ class PageAssembler {
 			n++;
 		}
 		if (n) run.AddNote("info", "PageAssembler", `${n} one-cell table(s) unfolded into the page body${afterScan ? " after the widget scan (the scanner left them free)" : ""} (the cell's elements, not a raw hand-off table).`);
+	}
+
+	/** «[Image] Phase 4 design process (highlight Iterate and Reflect)»: what to do to the picture is a word to the designer, never the learner's. */
+	static #pictureWord(t) {
+		const m = /^\s*\u{1f534}\[RED TEXT\]\s*\[\s*image\s*\]\s*\[\/RED TEXT\]\u{1f534}\s*([^\u{1f534}]+)$/iu.exec(String(t ?? "")), say = m?.[1].replace(/[*_]/g, "").trim();
+		return say && !/https?:/.test(say) && /\([^()]*\b(?:highlight|crop|label|colou?r|insert|add|show)\b[^()]*\)/i.test(say) ? `\u{1f534}[RED TEXT] [Image] [/RED TEXT]\u{1f534}${(/\s*\[IMAGE:[^\]]*\]/i.exec(say) ?? [""])[0]}\u{1f534}[RED TEXT] CS please note the picture: ${say.replace(/\s*\[IMAGE:[^\]]*\]/gi, "")} [/RED TEXT]\u{1f534}` : t;
 	}
 
 	/** The items of a one-row content table the leak guard would hide, or null (one_cell_unfold.side_cells; env SIDECELLS_OFF). */
@@ -287,6 +293,8 @@ class PageAssembler {
 			const m = /^\s*\u{1f534}\[RED TEXT\]\s*\[\s*image\s*\]\s*\[\/RED TEXT\]\u{1f534}\s*([^\u{1f534}]+)$/iu.exec(String(t ?? "")), say = m?.[1].replace(/[*_]/g, "").trim();
 			const own = say && !/https?:/.test(say) ? (b.links ?? []).filter((l) => /^https?:/.test(String(l?.target ?? "")) && String(l?.text ?? "").replace(/[*_]/g, "").trim() === say) : [];
 			if (own.length === 1) paras[i] = String(t).trimEnd() + " " + own[0].target;
+			// «[Image] Phase 4 design process (highlight Iterate and Reflect)» over a pasted picture: a word to the designer, never the learner's
+			else paras[i] = PageAssembler.#pictureWord(t);
 		}
 		return PageSplitter.BuildItemStream(paras.map((t) => ({ kind: "para", text: String(t), links: (b.links ?? []).filter((l) => (l?.target && String(t).includes(l.target)) || (l?.text && String(t).includes(String(l.text).trim()))), wtPage: b.wtPage, list: "", listLevel: 0 })), normaliser);
 	}
@@ -1297,7 +1305,8 @@ class PageAssembler {
 			const it = items[i]; if (it?.type !== "tag") continue;
 			if (head(it) && !act(it) && !near(i)) {
 				const m = inHead?.re.exec(String(it.blackAfter ?? ""));
-				if (m) { if (!taken(i, m[2] ? m[1] + m[2] : "") && open(it, m[2] ? m[1] + m[2] : "")) { it.blackAfter = String(it.blackAfter).slice(m[0].length).replace(/^\s*\*\*\s*\*\*/, ""); n++;
+				if (m) { if (!taken(i, m[2] ? m[1] + m[2] : "") && open(it, m[2] ? m[1] + m[2] : "")) { // with no lesson to number its boxes, the writer's number stays in the title («Activity 2» on a one-page module)
+					if (m[2] || !inHead.keep_unnumbered || items.slice(0, i).some((x) => x?.parse?.primary?.tag === "lesson")) it.blackAfter = String(it.blackAfter).slice(m[0].length).replace(/^\s*\*\*\s*\*\*/, ""); n++;
 					if (inHead.whole_box) {   // the heading is the box's title, and the box runs to the next activity or the page's end
 						const t = it.blackAfter.split("\n"); t[0] = t[0].replace(/\*\*/g, "").replace(/(?<!\.)\.\s*$/, "").trim(); it.blackAfter = t.join("\n");
 						let e = items.findIndex((x, k) => k > i && (x?.parse?.primary?.tag === "activity" || x?.parse?.primary?.tag === "end activity" || x?.parse?.primary?.directive === "PAGE_BOUNDARY" || (head(x) && (inHead.re.test(String(x.blackAfter ?? "")) || x.parse.primary.tag <= it.parse.cotagHeading?.tag))));
@@ -2170,11 +2179,21 @@ class PageAssembler {
 				const words = String(l.text ?? "").replace(/\s+/g, " ").replace(/\s*-\s*(?:download image now|istock).*$/i, "").trim();
 				// a staff picture is asked for by its name where its placeholder stands
 				const slug = words.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\.\w{3,4}$/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-				if (new RegExp(c.picture_address, "i").test(url) && slug && (rawPlain.includes(`images/${slug}`) || (slug.length > 5 && all.includes(tight(words))))) continue;
+				if (new RegExp(c.picture_address, "i").test(url) && slug && (rawPlain.includes(`images/${slug}`) || (slug.length > 5 && all.includes(tight(words)) && !(block._list && words.split(/\s+/).length < 4 && !/[\d_]|\.\w{3,4}$/.test(words))))) continue;
+				if (blo.gapped && /\.(?:docx?|pdf|pptx?|xlsx?)$/i.test(words) && raw.includes(`href="docs/${words}"`)) continue;
 				seenAt.add(key);
 				out.push(words && !/^https?:/.test(words) && (/[\p{L}\p{N}]/u.test(words) || off(c.acks, "NOWHEREACKS_OFF")) ? `${words}: ${url}` : url);
 			}
 			return out;
+		};
+		// «He [wāhi] ake te [mahi] i te …»: a line whose gap words the page shows between its own is on it (built_left_out.gapped)
+		let spaced = null;
+		const gapped = (say) => {
+			if (!blo.gapped) return false;
+			const w = ContentConverter.CaptureFold(say).split(" ").filter(Boolean);
+			if (w.length < 4 || w.length > 40) return false;
+			spaced = spaced ?? ContentConverter.CaptureFold(raw);
+			return new RegExp(`(?:^| )${w.join("(?: [a-z0-9]+){0,3} ")}(?: |$)`).test(spaced);
 		};
 		const ml = off(c.media_list, "MEDIALEFT_OFF") || !(run.mediaItems ?? []).length ? null : c.media_list;
 		const mediaPage = ml ? (run.pages ?? []).findIndex((x, k) => run.outputs[k]?.kind === "page") : -1;
@@ -2203,7 +2222,7 @@ class PageAssembler {
 				const cells = block.kind === "table" ? (block.rows ?? []).flat() : [block.text];
 				for (const cell of cells) {
 					const clean = String(cell ?? "").replace(/[\uE000-\uE0FF]/g, "");
-					if (!b.quiz && !b.skip) for (const say of ContentConverter.UnshownSentences(clean, all, b.film)) if (!noText.test(say) && !run._pictureNames?.has(ContentConverter.TightText(say)) && !told.has(say) && told.add(say)) groups.set(anchor, [...(groups.get(anchor) ?? []), say]);
+					if (!b.quiz && !b.skip) for (const say of ContentConverter.UnshownSentences(clean, all, b.film)) if (!noText.test(say) && !run._pictureNames?.has(ContentConverter.TightText(say)) && !told.has(say) && !gapped(say) && told.add(say)) groups.set(anchor, [...(groups.get(anchor) ?? []), say]);
 					for (const s of clean.replace(/\u{1f534}\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}/gu, "\n").split("\n").reverse()) {
 						const k = tight(s.replace(/[<>]/g, " "));
 						if (k.length < 12) continue;
@@ -2217,7 +2236,7 @@ class PageAssembler {
 			// (built_left_out.nowhere.media_list; env MEDIALEFT_OFF)
 			if (i === mediaPage) {
 				const kinds = new RegExp(ml.kinds, "i"), list = [];
-				for (const m of run.mediaItems) if (m?.url && (m._ownDrive || kinds.test(`${m.itemType} ${m.description}`))) for (const u of lostLinks({ text: String(m.rowText ?? ""), links: [...((m.links ?? []).length > 1 ? m.links : []), { target: m.url, text: m.description }] })) list.push(`${m.wtPage ? `page ${m.wtPage}, ` : ""}${u}`);
+				for (const m of run.mediaItems) if (m?.url && (m._ownDrive || kinds.test(`${m.itemType} ${m.description}`))) for (const u of lostLinks({ _list: true, text: String(m.rowText ?? ""), links: [...((m.links ?? []).length > 1 ? m.links : []), { target: m.url, text: m.description }] })) list.push(`${m.wtPage ? `page ${m.wtPage}, ` : ""}${u}`);
 				if (list.length) groups.set("media", list);
 			}
 			const depth = (l) => /^\t*/.exec(l)[0].length, puts = [];
@@ -2233,7 +2252,8 @@ class PageAssembler {
 				const note = place === "media" ? NotesAndComments.redFlag(Utils.FillTemplate(ml.note, { list: says.map((s) => `\uE1F2${s}`).join("") }), run, "cs").replace(/\s*\uE1F2/g, "<br />") : NotesAndComments.redFlag(Utils.FillTemplate(c.note, { list: [...new Set(says)].map((s) => (s.url ? s.url : `«${s}»`)).join("; ") }), run, "cs");
 				puts.push([at, "\t".repeat(depth(lines[at]) + 1) + String(note).trim()]);
 			}
-			for (const [at, line] of puts.sort((a, b) => b[0] - a[0])) lines.splice(at, 0, line);
+			// (notes for one place stay in the writer's order)
+			for (const [at, line] of puts.map((x, k) => [...x, k]).sort((a, b) => b[0] - a[0] || b[2] - a[2])) lines.splice(at, 0, line);
 			if (puts.length) out.content = lines.join("\n");
 		});
 	}

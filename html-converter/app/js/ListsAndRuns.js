@@ -616,6 +616,26 @@ class ListsAndRuns {
 				prevList = nd;
 			}
 		}
+		// a table cell gives every list level as plain 1, 2, 3: a list that starts again at 1 under a step and is followed by the next step is that
+		// step's own, and a step after such a list and a line between goes on with its number (list_nesting.restart_nested; env NUMPANELS_OFF)
+		const _rn = cfg.restart_nested;
+		if (_rn && _rn.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_rn.env ?? "NUMPANELS_OFF"])) {
+			const isOl = (x, l) => x && x.kind === "ol" && x.level === l && Number.isInteger(x.num);
+			let before = 0;
+			for (let k = 1; k < nodes.length; k++) {
+				const a = nodes[k - 1], b = nodes[k];
+				if (b.kind === "p" && a.kind === "ol" && a.level === 0) before = a.num;
+				if (a.kind === "p" && b.kind === "ol" && b.num !== 1) before = 0;
+				if (!isOl(b, a.level) || !isOl(a, a.level)) continue;
+				if (b.num === 1) {
+					let e = k; while (isOl(nodes[e + 1], b.level) && nodes[e + 1].num === nodes[e].num + 1) e++;
+					// (the sub-list's last number and the next step's can run on: «4 … 1 2 3 4 | 5 …?»)
+					if (e > k + 1 && !(isOl(nodes[e + 1], b.level) && nodes[e + 1].num === a.num + 1) && nodes[e].num === a.num + 1 && (a.num > 2 || (a.num > 1 && !nodes.slice(k, e).some((x) => /[:?]\W*$/.test(x.content)))) && /[:?]\W*$/.test(nodes[e].content)) e--;
+					const n = nodes[e + 1];
+					if ((e > k || (a.num > 1 && isOl(n, b.level))) && (isOl(n, b.level) ? n.num === a.num + 1 : (a.num > 1 && /[:?]\W*$/.test(a.content)))) { for (let q = k; q <= e; q++) nodes[q].level++; if (n) k = e + 1; }
+				} else if (before && b.num === before + 1 && b.num <= a.num) { b.fresh = true; before = 0; }
+			}
+		}
 		const fullyBold = (s) => /^\*\*[\s\S]+\*\*$/.test(s.trim());
 
 		// render a contiguous run of list items at `baseLevel` into one <ul>/<ol>; deeper
@@ -627,7 +647,7 @@ class ListsAndRuns {
 			let i = start;
 			while (i < nodes.length && nodes[i].kind !== "p" && nodes[i].level >= baseLevel) {
 				if (nodes[i].level > baseLevel) { i++; continue; }     // safety (deeper consumed below)
-				if (nodes[i].kind !== listKind) break;                 // same-level kind change → new list
+				if (nodes[i].kind !== listKind || (nodes[i].fresh && items.length)) break;                 // same-level kind change → new list
 				const cur = nodes[i];
 				i++;
 				let childHtml = "";

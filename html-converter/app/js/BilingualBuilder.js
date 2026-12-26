@@ -283,7 +283,8 @@ class BilingualBuilder {
 			if (picture.filter((m) => /^\s*<img\b/.test(m)).length !== 1) return null;
 			options.push(Utils.FillTemplate(c.option, { value: right ? c.right : "", picture: picture.join("") }));
 		}
-		return options.length >= (c.min_rows ?? 3) && options.some((o) => o.includes(c.right)) ? [c.open, ...options, c.close].join("\n") : null;
+		const rights = options.filter((o) => o.includes(c.right)).length;
+		return options.length >= (c.min_rows ?? 3) && rights ? [rights > 1 ? c.open.replace("autoCheck", c.many ?? "autoCheck") : c.open, ...options, c.close].join("\n") : null;
 	}
 
 	/**
@@ -2050,6 +2051,7 @@ class BilingualBuilder {
 					for (const x of TablesAndGrids.cellImage(pl.url, run)) pushM(x);
 					if (pl.next) pi++;
 					if (pl.rest) buf.push(pl.rest);
+					else if (pl.word) buf.push(pl.word);
 					continue;
 				}
 				const imgF = TablesAndGrids.cellImage(part, run, this.#cellImageLinks(links));
@@ -2361,6 +2363,8 @@ class BilingualBuilder {
 	static #numberedClosing(bes, inner, item) {
 		const c = bes.numbered_closing;
 		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "REOCLOSEBOX_OFF"])) return false;
+		// …unless the lesson's «What have I learned?» stands in the same section: that lesson is published with neither boxed (TRR111 lesson 5)
+		if (c.not_with && inner.slice(4).some((x) => /<h[2-4]\b/i.test(x) && new RegExp(c.not_with, "i").test(String(x).replace(/<[^>]+>/g, " ")))) return false;
 		return !!this.bilingualSectionNum(item?.block) && new RegExp(c.heading_pattern, "i").test(inner.slice(0, 4).join(" ").replace(/<[^>]+>/g, " "));
 	}
 
@@ -2381,7 +2385,7 @@ class BilingualBuilder {
 		if (!hit) return null;
 		const rest = line.slice(plain(hit.text).length).trim();
 		if (/^\([^()]*\)\W*$/.test(rest)) return null;   // «( if needed)» is a word to the designer
-		return under || rest.split(" ").length >= (c.min_words ?? 3) ? { url: hit.target, rest, next: under } : null;
+		return under || rest.split(" ").length >= (c.min_words ?? 3) ? { url: hit.target, rest, next: under, word: under && !rest && line.split(" ").length <= (c.word_max ?? 0) ? line : "" } : null;   // «Ngeru» under its picture is the lesson's word
 	}
 
 	/**

@@ -1708,8 +1708,17 @@ class DocxExtractor {
 				const line = body.replace(/\uE0B2([^\uE0B3]*)\uE0B3/g, (x, t) => { words.push(box(t)); return c.button; });
 				return /^(?:p|h\d)$/.test(tag) ? o + line + z + "\n" + words.join("\n") : o + line + "\n" + words.join("\n") + z;
 			});
-		return out.replace(/\uE0B2([^\uE0B3]*)\uE0B3/g, (x, t) => c.button + "\n" + box(t)).replace(/[\uE0B2\uE0B3]/g, "")
+		const page = out.replace(/\uE0B2([^\uE0B3]*)\uE0B3/g, (x, t) => c.button + "\n" + box(t)).replace(/[\uE0B2\uE0B3]/g, "")
 			.replace(c.answer_after ? new RegExp(c.answer_after, "gi") : /$^/g, c.answer_note ?? "$&");   // an answer typed after its hint is never printed to the learner
+		// three or more such questions in a row, sharing a few answers, are the drop-down quiz the published page has (inline_hint.drop_run)
+		const d = DataService?.Data?.EmitTemplates?.interactive_builders?.dropDown, r = c.drop_run;
+		if (!r || !d?.unit) return page;
+		return page.replace(new RegExp("(?:" + r.row + "\\s*){" + r.min_rows + ",}", "g"), (run) => {
+			const rows = [...run.matchAll(new RegExp(r.row, "g"))].map((m) => ({ q: m[1], hint: m[2], a: m[3].trim() })), set = [...new Set(rows.map((x) => x.a))];
+			if (set.length < 2 || set.length > r.max_choices) return run;
+			return Utils.FillTemplate(d.container_open, { autocheck: "" }) + "\n" + rows.map((x) => '<div class="row">\n<div class="col-md-8 col-12">\n' + x.q + "\n" + x.hint + '\n</div>\n<div class="col-md-4 col-12 dropQuestion">\n'
+				+ Utils.FillTemplate(d.unit, { answer: String(set.indexOf(x.a) + 1), placeholder: d.placeholder_text, options: set.map((o) => Utils.FillTemplate(d.option, { option: o })).join("\n") }) + "\n</div>\n</div>").join("\n") + "\n" + r.close + "\n";
+		});
 	}
 
 	static #colourNames = ["primary", "secondary", "tertiary"].flatMap((x) => [1, 2, 3, 4, 5].map((n) => x + "-" + n));
