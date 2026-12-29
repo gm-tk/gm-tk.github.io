@@ -1003,7 +1003,9 @@ class MediaBuilder {
 			const paras = String(own).split(/\n[ \t]*\n/);
 			const line = unlink(paras[0]).trim();
 			const plain = line.replace(/[*_]/g, "").replace(/^[\s“"'‘]+/, "");
-			if (plain && new RegExp(ik.pattern ?? "^(?:watch|view)\\b", "i").test(plain)) {
+			// (more forms of the learner's line: instruction_keep.more; env VIDWATCHMORE_OFF)
+			const mk = ik.more && ik.more.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ik.more.env ?? "VIDWATCHMORE_OFF"]) ? ik.more : null;
+			if (plain && (new RegExp(ik.pattern ?? "^(?:watch|view)\\b", "i").test(plain) || (mk && new RegExp(mk.pattern, "i").test(plain)))) {
 				out.unshift(...ListsAndRuns.renderBlackText(line, run, it.block?.links));
 			}
 			// a later paragraph that is only the writer's lesson label («**LESSON 2**» before the next lesson) is not page text

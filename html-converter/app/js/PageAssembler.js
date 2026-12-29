@@ -2041,8 +2041,8 @@ class PageAssembler {
 						// The picture the writer pasted under a note goes straight after that note (MediaBuilder.PlaceNotePictures;
 						// pasted_pictures.files_only.include_after_red.place_on_page; env PASTEDAFTERREDPLACE_OFF) — before the note tidy, so the picture
 						// follows its own note and the notes after it stay a separate note.
-						let tidied = NotesAndComments.FlagBlankPage(NotesAndComments.TidyDeveloperNotes(MediaBuilder.PlaceNotePicturesAndTwins(BilingualBuilder.LearntTickBox(BilingualBuilder.LangSwapLists(BilingualBuilder.TickPairLists(
-							NotesAndComments.OmitTemplateSample(NotesAndComments.OmitPlaceholderResidue(html))))), run)), run, filenames[i]);
+						let tidied = NotesAndComments.FlagBlankPage(NotesAndComments.TidyDeveloperNotes(NotesAndComments.StaffLines(MediaBuilder.PlaceNotePicturesAndTwins(BilingualBuilder.LearntTickBox(BilingualBuilder.LangSwapLists(BilingualBuilder.TickPairLists(
+							NotesAndComments.OmitTemplateSample(NotesAndComments.OmitPlaceholderResidue(html))))), run))), run, filenames[i]);
 						// Adjacent sibling lists join into one (body_region.merge_adjacent_lists; env ULMERGE_OFF) — after TypedNumberList, before the link-text pass.
 						// A bare list-number paragraph leaves the page (body_region.lone_list_number; env LONENUM_OFF) — after TypedNumberList.
 						// An orphan punctuation block merges onto the text before it or leaves (ListsAndRuns.OrphanPunctuation;
@@ -2099,6 +2099,7 @@ class PageAssembler {
 						// <title>); data Input_Doc_Rules.formatting_markers.underline; env UNDERLINE_OFF (no sentinels are made).
 						withMath = DocxExtractor.UnderReplace(withMath, false, DataService.Data.InputDocRules?.formatting_markers?.underline);
 						withMath = DocxExtractor.AudioExampleRows(withMath);   // audio_example_rows; env AUDIOROWS_OFF
+						withMath = ListsAndRuns.PhraseTriggerLeft(withMath);   // a title's hover phrase (info_trigger_inline.phrase_before; env TRIGPHRASE_OFF)
 						withMath = DocxExtractor.HintReplace(withMath);   // red_runs.inline_hint; env HINTSENTENCE_OFF
 						withMath = DocxExtractor.ColourReplace(withMath);   // a word the writer gave a colour (red_runs.word_colours; env WORDCOLOUR_OFF)
 						// KB c52: every derivable iStock image alt, LAST (MediaBuilder.FillWidgetAlts;

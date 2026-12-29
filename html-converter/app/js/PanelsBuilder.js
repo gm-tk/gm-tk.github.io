@@ -292,6 +292,12 @@ class PanelsBuilder {
 		// a slideshow placeholder with no name is no picture for a phase tile (_numbered_panels.slide_forms; env SLIDEFORMS_OFF)
 		const sf = DataService.Data.EmitTemplates.interactive_builders?._numbered_panels?.slide_forms;
 		if (s && sf && sf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sf.env ?? "SLIDEFORMS_OFF"])) { const t = String(s).replace(/<div class="front">\s*<img\b[^>]*>(?:\s*<!--[\s\S]*?-->)?/gi, '<div class="front">'); s = (/<img\b/i.test(t) ? t : String(s)).replace(/(<div class="item image">\s*)(?:<!--\s*)?<img\b[^>]*text=photo"[^>]*>(?:\s*<!--[\s\S]*?-->)?/gi, "$1"); }
+		// nor is a card's picture the writer only described (_numbered_panels.late_sets.set_above; its own env)
+		const sa = DataService.Data.EmitTemplates.interactive_builders?._numbered_panels?.late_sets?.set_above;
+		if (s && sa?.enabled && !(typeof process !== "undefined" && process.env && process.env[sa.env])) s = String(s).replace(/(<div class="front[^"]*">\s*)<img\b[^>]*(?:\?text=|images\/)photo"[^>]*>(?:\s*<!--[\s\S]*?-->)?/gi, "$1");
+		// nor a picture that is part of a quiz's question (_numbered_panels.late_sets.quiz; its own env)
+		const qz = DataService.Data.EmitTemplates.interactive_builders?._numbered_panels?.late_sets?.quiz;
+		if (s && qz?.tile_skip && !(typeof process !== "undefined" && process.env && process.env[qz.env])) s = String(s).replace(new RegExp(qz.tile_skip, "gi"), "$1");
 		if (!skip || !s) return s || "";
 		return String(s).replace(/<img\b[^>]*>/gi, (im) => (im.includes(skip) ? "" : im));
 	}

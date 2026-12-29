@@ -24,6 +24,28 @@
 				"_doc": "THE WRITER'S REQUEST SENTENCE (read with folded_match). A bracket whose primary tag word sits mid-sentence — words before it — is the writer's request, not a tag head, so the note keeps it whole: ART1005 «[Please create a mix and match activity 1 entitled “Elements of a Composition”]» read «… mix and match entitled …», BLL147 «[Below is the activity I created for BLL123 activity 1C …]» read «Below is the I created for bll .», ENGC206 «numbered from 1-5» read «numbered from -», ENGS302 «[Numeracy – put this is an alert box on the right - Activity 6D]» read «… an on the right -». The tag word and the actioned modifier words stay in such a note (the modifier classes are still actioned), and the guard admits the primary tag's alias, the modifier words and every word carrying a digit (the tag normaliser de-numbers the remainders) beside the other tags' aliases. A bracket the tag word heads («[Alert: Try …]», «[Activity individual - full width …]») keeps the earlier note. OFF = the folded_match note."
 			}
 		},
+		"staff_lines": {
+			"_doc": "A LINE WRITTEN TO THE STAFF IS NOT LESSON TEXT. Writers type some of their working lines in plain black: a Media List number over a picture («Media item 28»), the old lesson a page is taken from («Merged item 1. 01 Introduction»), an icon's place («LHS read icon»), a stock picture's title («… Stock Photo - Download Image Now»), a script's file name («audio script template»), a word to the designers («CS please put character in a robot costume»). A whole paragraph, bullet, caption or heading that is one of these is shown as a red Writers Note. No published page prints any of them. The acknowledgements are left alone. Env STAFFLINE_OFF.",
+			"enabled": true,
+			"env": "STAFFLINE_OFF",
+			"not": "used with permission",
+			"patterns": [
+				"^\\W*media item\\s*#?\\s*\\d+\\W*$",
+				"^\\W*merged?\\s+(?:items?|content|sources?)\\b",
+				"^[LR]HS\\b.{0,30}\\bicon\\W*$",
+				"^\\W*CS\\b\\s*[-–:,]?\\s*(?:please|to\\b|can\\b|could\\b|designed\\s+versions?)",
+				"\\bstock (?:photo|illustration|vector|video|image)s?\\b.*(?:download image now|\\bistock\\b|envato|shutterstock)",
+				"^(?:mira)?\\s*audio[ -]?script\\b(?:.*(?:template|\\.docx)\\W*.{0,12}$|\\W*$)",
+				"^please\\s+(?:insert|add|use|include|recreate|make)\\b.{0,60}\\b(?:illustrations?|images?\\s+of|font|buttons?\\s+for|audio\\s+that)\\b",
+				"^rename\\s+this\\b",
+				"\\bDEV:",
+				"^\\W*(?:most|all|some)\\s+of\\s+this\\s+content\\s+is\\s+already\\b",
+				"^combine\\s+into\\s+one\\s+lesson\\W*$",
+				"^(?:https?://|from\\b|merge\\b|here\\s+is\\s+the\\s+url\\b|[A-Z]{3}\\d{3}\\b).{0,60}tekura\\.desire2learn\\.com/d2l/le/content",
+				"^correct\\s+answers?\\s+in\\s+(?:red|green|bold)\\W*$",
+				"^new\\s+image\\s+inserted\\s+by\\b"
+			]
+		},
 		"note_words_case": {
 			"_doc": "THE WRITER'S LETTERS IN A TAG'S NOTE. A tag's note («<tag> note: <words>») is built from the tag normaliser's remainder words, which are lower-cased and macron-folded, so «[Matching: Te Kahu Farms]» read «matching : te kahu farms» and «Māori» read «maori». Each word is matched, in order, to the writer's own token in the item's text (the same letters once folded) and that token is used; a word with no such token stays as it is.",
 			"enabled": true,
@@ -875,6 +897,13 @@
 				"_doc": "THE WIDGET TAG'S OWN WORDS ARE NOT PROSE. A bilingual cell part typed as one red instruction — '[Interactive] Carousel', '[Interactive] Carousel pic with word/audio' — lost its bracket tag and kept the tag's words, so the learner read 'Carousel' in both languages. The human build shows nothing there (it builds the widget). A part whose words after a leading tag of lead_tag_pattern are only a widget name (label_pattern) is the tag's label: dropped.",
 				"enabled": true,
 				"env": "REOWIDGETLABEL_OFF",
+				"more": {
+					"_doc": "THE OTHER NAMES WRITERS GIVE A WIDGET. «[Interactive] Dropdown», «[Interactive] [Flipcard] please use ‘?’ for front» (TRR109), «[Audio Hover Trigger]» (TRR103), «[Interactive Carousel]», «[Word Select]» (PMT101) reached the page as lesson text in both languages. A cell line that is only such a name after its tag is the writer's request.",
+					"enabled": true,
+					"env": "REOWIDGETWORD_OFF",
+					"lead": "^\\[(?!\\s*(?:h\\d|body)\\b)",
+					"label": "^(?:(?:interactive\\s+)?(?:drop\\s?down|carousel|word\\s+select|audio\\s*hover(?:\\s+trigger)?|drag\\s+and\\s+drop(?:\\s+with\\s+audio\\s*hover)?)|please\\s+use\\s.{1,12}\\sfor\\s+(?:the\\s+)?(?:front|back))\\W*$"
+				},
 				"lead_tag_pattern": "^\\[\\s*interactive\\s*\\]",
 				"label_pattern": "^(?:interactive\\s+)?(?:carousel|flip\\s?cards?|word\\s?(?:find|select)|drag\\s+and\\s+drop|radio\\s+quiz|memory\\s+game|accordion|tabs)\\b(?:\\s+(?:pic|picture|image)s?\\s+with\\s+[\\w/ ]{1,30})?\\s*\\.?$"
 			},
@@ -1141,6 +1170,14 @@
 					"inner_box": "<div class=\"activity dropbox\">\\s*<div class=\"row\">\\s*<div class=\"col-12\">",
 					"pattern": "drop\\s*-?\\s*box",
 					"refuse_pattern": "drop\\s*-?\\s*down|drop\\s*quiz|\\[\\s*correct"
+				},
+				"long_lesson": {
+					"_doc": "A WHOLE LESSON IN TWO LANGUAGES. A two-column English and Māori table with a widget asked for somewhere in its cells («[Flip Cards/ 6 Modals]» among the brain breaks of TRR114; a row of workers in TRR304's first lesson) went to the hand-off page whole, both languages with it. A table with this many words of the learner's in each language is the lesson: it unfolds on the page, the widget's request beside it.",
+					"enabled": true,
+					"env": "REOLONGTABLE_OFF",
+					"section": "^\\[\\s*h1\\s*\\]\\s*\\d+\\.\\d+$",
+					"min_words": 100,
+					"picture_name": "\\u{1f534}\\[RED TEXT\\]\\s*\\[Item\\]\\s*(?:\\[\\/RED TEXT\\]\\u{1f534}\\s*\\u{1f534}\\[RED TEXT\\]\\s*)?\\[\\s*\\[\\/RED TEXT\\]\\u{1f534}([^\\[\\]\\u{1f534}]{2,40})\\u{1f534}\\[RED TEXT\\]\\s*\\]\\s*\\[\\/RED TEXT\\]\\u{1f534}"
 				},
 				"headerless_sections": {
 					"enabled": true,
@@ -1762,6 +1799,23 @@
 		},
 		"info_trigger_inline": {
 			"enabled": true,
+			"phrase_before": {
+ "not_after_tags": ["image", "video", "audio", "embed"],
+				"_doc": "A PHRASE IN ANOTHER LANGUAGE, A BARE TRIGGER, THEN ITS MEANING. «¡Hola, amigos! [HInfo trigger] Hello, friends! Click on each image …» (SPNO901), «わたしはジョンです。 [HInfo trigger] Watashi wa Jon desu.», «〜さん [HInfo trigger] [san], …» (JPFUN01): the marker is closed and bare and the meaning is typed in black after it. The published pages hover the whole phrase and show the meaning on it; read as a bare marker, the meaning stood on the page as a paragraph of its own and cut the sentence, or the table became a hand-off box. script_phrase: a run of Japanese or Chinese letters at the end of the line; asked_phrase: one or more «¿…?» / «¡…!»; an underlined run; or the whole short line after its number. script_meaning: the reading of it, up to its full stop. A meaning much longer than its phrase is an instruction and stays on the page. table_left: a table with a task's own words keeps its box. Env TRIGPHRASE_OFF.",
+				"enabled": true,
+				"env": "TRIGPHRASE_OFF",
+				"marker": "^\\[\\s*(?:h\\s*-?\\s*info|info|hover)\\s+trigger\\s*\\]$",
+				"script_phrase": "(?<lead>[「、,\\s]*)(?<word>[〜\\u3040-\\u30ff\\u4e00-\\u9fff（][〜\\u3040-\\u30ff\\u4e00-\\u9fff（）、。！？ー\\u3000]*)[」]?$",
+				"script_meaning": "^(?:[^\\n.!?()–\\[\\]]|\\([^()]*\\))+?(?:[.!?]|(?=\\s+(?:meaning|[–-])\\b)|(?=\\s*[–)\\n\\[])|(?=\\s+-\\s)|\\s*$)",
+				"asked_phrase": "(?:[¿¡][^.!?¿¡]*[!?]\\s*)+$",
+				"whole_line": "^\\s*(?:Lesson \\d+\\s+|\\d+[A-Z]?\\.?\\s*)?(?!Lesson \\d)(?<word>[\\p{Lu}¿¡][^\\n:,\\[\\]*_\\u2705]{1,60})$",
+				"max_words": 8,
+				"_said_by": "A conversation's line («Person A: …», «B2: …») shows its reading beside it.",
+				"said_by": "^\\s*(?:Person\\b[^:]*|\\p{Lu}\\d|\\p{Lu}[\\p{L}]+):",
+				"max_script_meaning": 10,
+				"not_meaning": "^\\W*(?:[Aa]udio|[Vv]ideo|[Ii]mage|[Tt]rack)\\b|[*_\\u2705\\[\\]]",
+				"table_left": "type here|\\binsert\\b|\\[\\s*(?:audio|image)"
+			},
 			"own_word": {
 				"_doc": "THE HOVERED WORD TYPED IN RED WITH ITS TRIGGER (r1585): «giving prompts about the ‹kaupapa [Hover trigger: topics]› you want to hear» (TRM1FUN116). The red word was dropped from the sentence and the definition hung on the word before it («the»). The published page hovers the red word. Env TRIGOWNWORD_OFF.",
 				"enabled": true,
@@ -2197,6 +2251,7 @@
 					{ "marker": "^\\[\\s*(?:translate|translation|definition|hover\\s+translat(?:e|ion))\\s*\\]$", "tail": "^\\s*\\((?<def>[^()]{2,160}?)\\)(?<rest>\\s*[\\s\\S]*\\p{L}[\\s\\S]*)$" },
 					{ "marker": "^\\[\\s*hover\\s+trigger\\s+on\\s+(?:the\\s+word\\s+)?[‘'“\"](?<word>[^\\[\\]‘’“”\"]{2,60}?)[’'”\"]\\s*\\]$", "tail": "^\\s*(?<def>[^\\[\\]]{8,}?)\\s*$", "own_line": true }
 				],
+				"split_trigger": { "_doc": "A trigger request typed in two halves round its meaning, inside a box: the lines after each one were lost (ENGJ302 3.0's poem in an accordion). Env TRIGSPLITIN_OFF.", "enabled": true, "env": "TRIGSPLITIN_OFF", "marker": "^\\[\\s*(?:info\\s+hover|hover\\s+info|h?info|hover)\\s*trigger\\s*:?$" },
 				"own_line_lookback": 6,
 				"skip": { "speechBubble": "translat" },
 				"plain_after": "[–—-]\\s*$",
@@ -2492,6 +2547,12 @@
 				"enabled": true,
 				"env": "VIDINSTRKEEP_OFF",
 				"pattern": "^(?:watch|view|listen\\s+to|look\\s+at|have\\s+a\\s+look|check\\s+out)\\b",
+				"more": {
+					"_doc": "MORE FORMS OF THE LEARNER'S LINE ABOVE A VIDEO: «Take a look at the video below for an example of some simple instructions.» (ENWJ107), «Click on the link … to learn more about fractional distillation.» (CBI1008). A whole sentence only. Env VIDWATCHMORE_OFF.",
+					"enabled": true,
+					"env": "VIDWATCHMORE_OFF",
+					"pattern": "^(?:take\\s+a\\s+(?:look|closer)|click\\s+on|here\\s+(?:is|are)|(?:in\\s+)?this\\s+(?:video|clip|short)|the\\s+(?:video|clip)\\s+(?:below|above|shows)|learn\\s+(?:more|about|how)|let[’']?s|now|use\\s+(?:the|this)|as\\s+you\\s+watch|while\\s+(?:you|watching))\\b.*[.:!?]$"
+				},
 				"later_paragraphs": true,
 				"later_skip_pattern": "^lesson\\s+\\d+\\s*:?$",
 				"_doc": "THE LEARNER'S «WATCH …» LINE IS NOT THE VIDEO'S TITLE — and only the tag line's first paragraph is. later_paragraphs: the element's own text can carry the paragraphs after the tag line (joined after a blank line — SSFUN03 «… other kinds of maps. <address>» then «**Activity 2A:** / **Aotearoa New Zealand regional mapping** / **Instructions**: Drag the correct name …»); the title drop discarded them with the title, so the activity's heading and instructions reached no page. They are kept AFTER the embed, where the writer typed them. THE LEARNER'S «WATCH …» LINE IS NOT THE VIDEO'S TITLE. A writer may type the learner's instruction on the video's own tag line — «[insert video] Watch this story about maps. <address>» (SSFUN03), «Watch this video to help you understand this concept:» (BLL124), «Watch “Glaciers don’t lie” a discussion of New Zealand’s glaciers:» (GEO1006). The title drop removed it with the title; the human keeps every such line whose video it builds, as a <p> right BEFORE the embed. A built video's own tag-line words that open with an instruction verb (pattern) are kept there, the address stripped; any other words stay dropped as the title. Env VIDINSTRKEEP_OFF."
@@ -5349,8 +5410,19 @@
 			"label_max_words": 4,
 			"exclude_released": true
 		},
+		"disposition_words": {
+			"_doc": "THE WORDS OF A [disposition button]. «with [disposition button] Text: Hint! It is important to always be aware …» (OSSC301), «include on … slide [disposition button] Sextortion is a scam …» (OSSC401): the engine made a green button named after the request and the learner's words were on no page. The words are printed, with the writer's request as a red note above them. Env DISPWORDS_OFF.",
+			"enabled": true,
+			"env": "DISPWORDS_OFF",
+			"pattern": "\\[\\s*disposition\\s+button\\s*\\]"
+		},
 		"absorb_following_url": {
 			"enabled": true,
+			"no_table": {
+				"_doc": "A TABLE IS NEVER THE BUTTON'S ADDRESS. A table item carries no words after a tag, so a table with a link in one of its cells read as one bare address: the button took the link and the whole table was on no page (CEDO501's Step 1 to 4 table, SSCI104's picture and writing-task table). Env BTNURLTABLE_OFF.",
+				"enabled": true,
+				"env": "BTNURLTABLE_OFF"
+			},
 			"black_first_line": {
 				"enabled": true,
 				"env": "BTNURLRUN_OFF",
@@ -5572,6 +5644,18 @@
 			"_doc": "AN [embed] OF AN EXTERNAL WEB PAGE IS THE KB'S externalButton, NEVER A BARE IFRAME. The [embed link] / [link to PDF of: …] / [Embed audio] / [Please embed these slides …] route would wrap any non-video URL in `div.ratio.ratio-16x9 > iframe`, a form the human never uses for these: it either drops the URL (kindergartenworksheets / twinkl / tahurangi worksheet and PDF pages the developer re-sourced or dropped) or keeps it as a LINK (a button / externalButton or a plain <a>). KB 05D: an external destination is `<a href target=_blank><div class=externalButton>Go to website</div></a>` (constraint 75's default label) — the buttons.external_destination form, label and internal-host list, reused here; a URL on an internal host (Google Docs / Drive / SharePoint, whose embed genuinely frames) keeps the iframe; a video host never reaches this branch (it takes the videoSection above). OFF (env EMBEDBTN_OFF) = the bare iframe.",
 			"enabled": true,
 			"env": "EMBEDBTN_OFF"
+		},
+		"release_after": {
+			"_doc": "THE LINES AFTER AN [embed]'S ADDRESS STAY ON THE PAGE. An [embed] with no address of its own reads on through the black lines for one, and every line it read was marked used: TEFUN08's two other projects and its two paragraphs after them, and the whole of ENGJ302's task 4B, were on no page. Only the line that gave the address is used. Env EMBEDREST_OFF.",
+			"enabled": true,
+			"env": "EMBEDREST_OFF"
+		},
+		"own_words": {
+			"_doc": "THE WRITER'S SENTENCE ON AN [embed]'S OWN LINE. «[embed] Lunar Phase Simulator: This simulation is useful to understand why …» (PES1005), «[embed if possible] 8A Explore this carbon cycle interactive and answer the questions below:» (PES1001): the button was built and the sentence lost. A whole sentence stands above it; a title or a request to the designer does not. Env EMBEDWORDS_OFF.",
+			"enabled": true,
+			"env": "EMBEDWORDS_OFF",
+			"pattern": "^\\p{Lu}(?:\\S+\\s+){5,}\\S+[.:!?)]$",
+			"not": "\\b(?:please|embedded|pdf|page numbers?|twinkl)\\b"
 		},
 		"release_unaddressed": {
 			"_doc": "THE WRITER'S LINES AFTER AN ADDRESS-LESS [embed] STAY ON THE PAGE. An [embed] with no address of its own looks for one in the black lines that follow it, and that search marked every line it read as used — so when it found none, only the red missing-source flag shipped and the writer's lines were on no page, in no hand-off file and in no run record: «[Embed activity] A What do you already know about Alluvial Plains?» lost its five questions and «Your kaiako will be interested in your response» (GEO1005; GEO1006, CEDT301 the same form). When no address is found, the lines the search read are released and render in place after the flag; the flag, the search and every [embed] that finds its address are unchanged. Env EMBEDRELEASE_OFF.",
@@ -5920,6 +6004,15 @@
 				"env": "BOXMIDORDER_OFF",
 				"intro_pattern": ":[\\s*_]*$"
 			}
+		},
+		"paired_lead": {
+			"_doc": "THE TASK'S INSTRUCTIONS IN TWO LANGUAGES. «[Activity: Embedded] [Drag and Drop]», then a row «[H3] Instructions: ║ [H3] Ngā tohutohu hei mahi» and a row «[Body] … ║ [Body] …», then the task's own pictures and answers (TRR102, TRR103, TRR106, TRR109): the whole table waited on the hand-off page, the learner's instructions with it. The paired rows stand over the box in both languages, each cell as far as its first answer mark, picture or request. Env REOPAIRLEAD_OFF.",
+			"enabled": true,
+			"env": "REOPAIRLEAD_OFF",
+			"data_line": "^(?:\\S+\\s+){0,2}\\S*[^\\s.?!:]$",
+			"tag": "^\\[\\s*(h[2-5]|body)\\s*\\]$",
+			"stop": "🔴|\\[|[✅✔✓✘]|_{2,}|https?:",
+			"reference": "^\\[[^\\]]*\\]$"
 		},
 		"bilingual_table_release": {
 			"_doc": "A BILINGUAL CONTENT TABLE IS NEVER A WIDGET MEMBER. In the Bilingual template the writer types the activity's own text — its instruction heading and sentence, a learning-journal note, the next lesson's heading — as an «English ║ Māori» content table whose cells open with [H#] / [Body] tags. When such a table sits next to an un-built widget's data table, the capture took it in as a member and the learner lost it inside the hand-off box. The finished pages show it free: before the widget when it leads (the instruction pair), after the widget when it trails (the next section). The box renderer releases the LEADING run of such tables before the box and the TRAILING run after it, each unfolded as reo / English pairs by the bilingual content-table builder, when the box keeps a table of its own; a table between two data tables stays. A table qualifies when its header row names English and Māori, it has at least one content row, every content row's every non-empty cell carries a tag the cell_tag_pattern matches, and the bilingual builder renders it (a widget named inside a cell gets that builder's own un-built marker after the pairs, as in free text; a table it declines stays in the box). The hand-off file keeps the whole capture. Env BOXREOTABLE_OFF (or enabled:false) keeps every table in the box.",
@@ -6556,6 +6649,181 @@
 			"numbered": "\\s*\\uE000\\s*\\d+\\s+([^\\uE001]{2,40})\\uE001\\s*([^\\uE000\\uE001\\n]+)"
 		},
 		"_numbered_panels": {
+			"cell_lesson": {
+				"_doc": "THE LESSON TEXT TYPED IN A TABLE'S CELL AHEAD OF THE WIDGET ASKED FOR THERE. ENGS301 lesson 2 types «[Activity 2B] / [Activity Heading] Simile tree poem / [Body] Let's use this inspiration of trees to write a poem. … / Click here to see an example. / [modal] …» in one cell: the whole cell waited on the hand-off page. The heading, the paragraphs and the pictures as far as the request stand on the page above the box; a cell with no request after them, or whose first red words are no part of a page, keeps the box as it was.",
+				"enabled": true,
+				"env": "CELLLESSON_OFF",
+				"min_words": 12,
+				"furniture": "^\\[?\\s*(?:h[1-6]|body(?:\\s+text)?|activity(?:\\s*(?:heading|title))?(?:\\s*h[1-6])?|activity\\s*\\d+\\s*[a-z]?|(?:smaller|important)\\s+text|(?:image|picture)s?\\b[^\\]]*)\\s*:?\\s*\\]?\\s*$",
+				"page_cell": "^\\u{1f534}\\[RED TEXT\\]\\s*\\[\\s*(?:h[1-6]|body|activity)\\b",
+				"request": "\\b(?:modal|tabs?|quiz|multi|drag|drop|slider|typing|type|check\\s*box|word|select|click|flip|carousel|accordion|hint|trigger|highlight\\w*|speech|table|journal|button|answer|alert)"
+			},
+			"late_sets": {
+				"_doc": "SHAPES, DATES, BUTTONS AND CARDS TYPED IN A LAYOUT NO OTHER READER TAKES, each read as parts (a name, its words, perhaps a picture). SHAPESETS_OFF: a shape hover typed a row a part («Shape text ║ Centre text», SSCI104; «Front ║ Pop up centre text», OSAH401), a column a part (OSAI101, TEDC401), or in numbered tags with bullets, a heading or a picture among them (OSOH501, OSAI401); published as a shape hover, each name in its shape. TIMESETS_OFF: a timeline whose dates stand bold before their words (OSAH501) or head the columns of a table (OSSM401); published as flags to click over their words. BUTTONSETS_OFF: «buttons with click-drop function» named one by one (ANZH304); published as an accordion. CARDSETS_OFF: flip cards numbered or picture by picture (ANZH304, SCFUN08). A set not wholly read stays on the hand-off page.",
+				"enabled": true,
+				"name_words": 14,
+				"min_parts": 2,
+				"max_shapes": 8,
+				"side": "^\\W*(?:fixed|hover|front|back|drop|shape|pop\\s*-?\\s*up|reverse|centre|center)\\b",
+				"back": "^\\W*(?:hover|back|reverse|drop|pop\\s*-?\\s*up)\\b",
+				"label": "^\\W*(?:shape|front|back|hover|reverse|drop|circle|pop\\s*-?\\s*up|image|background\\s+image|picture|body|text)\\b[\\s\\w]{0,20}\\W*$",
+				"tail_task": "\\[\\s*\\]|\\bquiz\\b|\\btick\\b|\\bdrag\\b|\\bfill\\s+in\\b",
+				"count_row": "^\\d{1,2}(?:st|nd|rd|th)\\s+(?:circle|shape|box)$",
+				"picture_shape": "<div class=\"shape image\">{image}</div>",
+				"timeline": {
+					"open": "<div class=\"timeline\" direction=\"horizontal\" layout=\"basic\">",
+					"flag": "<div class=\"flag clickDrop\"><p>{name}</p></div>",
+					"between": "</div>",
+					"content": "<div class=\"clickDropContent\">\n{body}\n</div>",
+					"close": ""
+				},
+				"_doc_more_sets": "SETS WHOSE PARTS ARE CELLS, ONE-CELL TABLES OR PROFILES. CELLPARTSETS_OFF: each cell of one table is a click-and-drop with its picture, title and words (SCBI202), a numbered click-and-drop's words stand in a one-cell table (CEDT501, CEDK501), (their pictures are the buttons). NAMESETS_OFF: a slideshow row a site named in quotation marks (TEDC401), tabs in columns whose heads are whole sentences (PES1004), «[Modal]» over each leader's profile (HIS1002), click-and-drops that make a timeline (ANZH404). MARKQUIZ_OFF: a quiz whose every answer is marked, in ten more forms: an answer list of terms and meanings (CBI1004, CBI1005), rows in matching order (WJFUN116), a paragraph and its picture (ANZH304), sentences under their group's name (WJFUN110), choices marked true or false (HPFUN102), a numbered line of yes and no (HPFUN402), a gap over its sentences (ENWJ108), two words with the right one in black (WJFUN109), recorded passages and their word (ENGI401), people and what suits them (TWHA906). HINTTABLES_OFF: a table of hints a person with the pop-up that names them (ENGJ201), scenarios in pairs of columns with a choice to open (OSOH401). MARKTABLES_OFF: numbered lines with the right ones marked and what the answer button shows (SCFUN10), story stages and what belongs under each, names over what each matches (ENGI302), tiles to drag under two headings beside their scenes (TEFUN07), cells and what each does (AGH1007), sentences between an opening and a closing one (ENWJ108), words in red to drag to their gaps (PHE1007), a checklist a slide (BLLR202). QUIZPARTS_OFF: a question with its answers and the reasons for the right one side by side (ENWJ304), scenes with yes or no beside them (HPFUN103), pictures to tick (XDLS908), lettered pictures and their meanings (TWHK902). WORDMARKS_OFF: gaps with the word and «[correct]» after it, and answers each marked correct or incorrect (SCBI401). SLIDETASKS_OFF: a scene and its question in each cell (HPFUN901), slides that end in a line to finish (WJFUN207), a sentence to finish under a speech bubble (SSEA203). CARDQUIZ_OFF: cards with a described picture, then pictures to judge (SCFUN08). ORDERPAIRS_OFF: two lists typed in the right order (ENWJ112). TICKLISTS_OFF: a list to tick under each column's heading (ENGC403), a list with no right answer (TWHR905), boxes beside the lines they belong to (CEDK501). ORDERPASSAGE_OFF: lines and the passage they make (ENWJ108), lines with no right order (HPFUN303). PANELQUIZ_OFF: a panel a row, each with a quiz and its answers (TWHK907). AVATARTAB_OFF: a tab for a recording still to be made, and a tab of questions (ENGJ403). WORDSORDER_OFF: gaps with their words in a table below, in order (PES1004). TYPETABLESET_OFF: a table to fill in (GEFUN02). STORYACTS_OFF: what happens in each act of a story (ENGJ403). REASONSET_OFF: true or false, the reason, then who is right and why (SCBI401). ANSWERSBELOW_OFF: a gap passage typed again below with its answers (CEDO402), tiles numbered in the right order (SCBI401). CARDPAIRS_OFF: a row of card fronts over the row of their backs (OSSC401). COLROWS_OFF: a row or a column a part, by what each cell holds: a picture, a name, words (XTAS103, MXEX105, OSAI101, OSAH401, ENGS301), and slides with a hint (SCBI101). RATEGRID_OFF: a level a row and a statement to tick under each heading (OSAI201, OSAI301), the words under a hint (OSGM201), a banner's words (CEDW501). SETABOVE_OFF: a set that reads whole is built above the box when a task after it has to wait (SCFUN08). ROWPARTS_OFF: a row a card, a slide or a tab under the writer's own label (HPFUN302, XMES202, TEDC401), a poem in a box (ENGC402). PARTNAMES_OFF: tabs with a button for each further column (TEDC401), cards named by the line before their picture (ANZH203), a picture tab and a text tab (ANZH404). LESSONBOX_OFF: lesson text held only for the words of the request above it (XWHA01, GEO1005). LASTPART_OFF: the box ends at its last part's tag, and that part's words, just after it, are fetched (OSOH501, SCBI202, ENGI202, MXEX401). PARTROWS_OFF: slides that each close with a film (WJFUN211) or a row a part under its bold name (AGH1005). BUBBLESETS_OFF: speech bubbles among the lesson's own lines (XDLS908, TEDC401, HPCH401) or one in each cell of a table (SSCI104, TEFUN03). TRANSCRIPTSETS_OFF: a story with a recording and a «[Transcript button]» over its words (PWY1001).",
+				"words_min_box": 40,
+				"set_above": { "enabled": true, "env": "SETABOVE_OFF", "forms": ["CARDSETS_OFF", "ROWPARTS_OFF", "COLROWS_OFF", "LABELROWS_OFF"] },
+				"quiz": {
+					"env": "MARKQUIZ_OFF",
+					"several": " mcqSomeSelected",
+					"picture_cards": {
+						"open": "<div class=\"dropQuiz autoCheck hiddenHints\">\n<div class=\"row\">",
+						"item": "<div class=\"col-sm-6 col-6 dropQuestion\">\n{image}\n<div class=\"dropDown\" answer=\"{n}\">\n<p class=\"placeholder\">Select one</p>\n<div class=\"options\">\n{options}\n</div>\n<div class=\"hint\"></div>\n</div>\n<div class=\"hintDropContent\">\n<p>{say}</p>\n</div>\n</div>",
+						"close": "</div>\n<div class=\"row\">\n<div class=\"activityButton reset\">Reset</div>\n</div>\n</div>"
+					},
+					"hint_line": "<p class=\"hintLink\">Need a hint? <span class=\"hint\"></span></p>\n<div class=\"hintDropContent\">\n<p>{text}</p>\n</div>",
+					"avatar_note": "Audiovisual item {n} goes in this tab. The picture is the writer's reference for its speaker.",
+					"panel_check": "<div class=\"row\">\n<div class=\"activityButton reset\">Reset</div>\n<div class=\"activityButton checkAnswer hidden\">Check answers</div>\n</div>",
+					"table_open": "<div class=\"table-responsive\">\n<table class=\"table table-bordered\">",
+					"table_close": "</table>\n</div>",
+					"letters_note": "The pictures for the lettered places are in the Writers Template's table: put each under its letter.",
+					"ticks": {
+						"open": "<div class=\"row selectionBox\">",
+						"item": "<div class=\"col-md-4 col-6 paddingLR\">\n{image}\n<ol>\n<li select=\"tick\">{text}</li>\n</ol>\n</div>"
+					},
+					"order": {
+						"open": "<div class=\"reorder row\" layout=\"re-standard\">\n<div class=\"reorderList col-12\">",
+						"item": "<div class=\"reorderItem\">\n<p>{text}</p>\n</div>",
+						"close": "</div>\n<div class=\"col-12\">\n<div class=\"reorderReset button activityButton\">Reset</div>\n<div class=\"reorderAnswer button activityButton\">Check answer</div>\n</div>\n</div>",
+						"close_auto": "</div>\n<div class=\"col-12\">\n<div class=\"reorderReset button activityButton\">Reset</div>\n</div>\n</div>",
+						"twice": "The writer typed this tile twice; it stands here once: {text}"
+					},
+					"answer_reason": {
+						"item": "<li>\n<div class=\"row\">\n<div class=\"col-md-12 offset-md-0 col-12\">\n{question}\n</div>\n<div class=\"col-md-6 offset-md-0 col-12 paddingR dropQuestion\">\n<p>Answer:</p>\n{answers}\n</div>\n<div class=\"col-md-6 offset-md-0 col-12 paddingR dropQuestion\">\n<p>Reason:</p>\n{reasons}\n</div>\n</div>\n</li>",
+						"reset": "<div class=\"row\">\n<div class=\"activityButton reset\">Reset</div>\n</div>",
+						"check": "<div class=\"row\">\n<div class=\"activityButton reset\">Reset</div>\n<div class=\"activityButton checkAnswer hidden\">Check answers</div>\n</div>"
+					},
+					"scatter": {
+						"note": "Put each drop place where it belongs on the picture. They stand in a row across it for now.",
+						"open": "<div class=\"dragAndDrop\" layout=\"scatter\">\n<div class=\"row dropContainer\">",
+						"drop": "<div class=\"drop col-2\" top=\"{top}%\" left=\"{left}%\" option=\"{n}\"><span>{text}</span></div>",
+						"mid": "</div>\n<div class=\"row\">",
+						"drag": "<div class=\"drag col-2\" option=\"{n}\"><p>{answer}</p></div>"
+					},
+					"check_shows": "<div class=\"row\">\n<div class=\"activityButton mcqReset hideShowAnswer\">Reset</div>\n<div class=\"activityButton hidden mcqAswers revealShowAnswer\">Check answers</div>\n<div class=\"activityButton hidden showAnswer\"><span>Show</span><span>Hide</span> answers</div>\n</div>\n<div class=\"showAnswerContent\">\n<p>{text}</p>\n</div>",
+					"audio_question": "<div class=\"question\">\n<div class=\"row\">\n<div class=\"col-md-1 col-12\">\n<div class=\"audioButton\" audioName=\"\"></div>\n</div>\n<div class=\"col\">\n<p>{text}</p>\n</div>\n</div>\n</div>",
+					"half": "<div class=\"row\">\n<div class=\"col-md-8 col-12\">\n{body}\n</div>\n</div>",
+					"pop_up": "<div class=\"button TKmodalButton\">{name}</div>\n<div class=\"TKmodal\">\n<h6>{title}</h6>\n{image}\n</div>",
+					"tile_skip": "(<div class=\"(?:col-6 mcqQuestion paddingLR|col-sm-6 col-6 dropQuestion|col-sm-9 offset-sm-1 col-8|question\">\\s*<p>[^<]*</p>\\s*(?=<img)[^\"]{0,0})(?:\">\\s*)?)<img\\b[^>]*>(?:\\s*<!--[\\s\\S]*?-->)?",
+					"reset": "<div class=\"row\">\n<div class=\"activityButton mcqReset\">Reset</div>\n</div>",
+					"check": "<div class=\"row\">\n<div class=\"activityButton mcqReset\">Reset</div>\n<div class=\"activityButton hidden mcqAswers\">Check answers</div>\n</div>"
+				},
+				"rate_grid": {
+					"open": "<div class=\"table-responsive\">\n<table class=\"table table-bordered\">",
+					"cell": "<td>\n<div class=\"row selectionBox\">\n<div class=\"col-md-12 col-12\">\n<ol>\n<li select=\"tick\">{body}</li>\n</ol>\n</div>\n</div>\n</td>",
+					"close": "</table>\n</div>"
+				},
+				"forms": [
+					{ "env": "CELLPARTSETS_OFF", "types": ["clickDrop"], "opener": "\\bactivities\\s+to\\s+choose\\s+from\\b", "count_line": "^\\[\\s*\\d+\\s*x\\s*click\\s*-?\\s*drops?\\s*\\]$", "read": "lines", "flatten": "cells", "open": "^\\W*activity\\s+\\d+[a-z]\\W*$", "skip": "^\\W*(?:title|h[1-6]|body(?:\\s+text)?)\\s*\\d*\\W*$", "first_name": "^(?!)", "draw": "clickDrop", "named": true, "picture_front": true },
+					{ "env": "CELLPARTSETS_OFF", "types": ["clickDrop"], "read": "lines", "flatten": true, "min": 1, "open": "^\\W*click\\s*-?\\s*drop\\s*\\d{1,2}\\s*(?:image\\b|\\]?\\s*$)", "skip": "^\\W*click\\s*-?\\s*drop\\s*\\d{1,2}\\s*text\\b", "skip_line": "^audio\\s*-?\\s*script\\s+template\\b", "first_name": "^(?!)", "typed_box": "^\\W*type?able\\s+box\\W*$", "hover": true, "refuse": "(?:\\n|\\/)\\W*(?:yes|no)\\W*(?:\\n|\\/)", "draw": "clickDrop", "picture_front": true },
+					{ "env": "NAMESETS_OFF", "types": ["carousel"], "opener": "\\bseries\\s+of\\s+accordions\\b", "read": "table", "quoted_rows": true, "draw": "accordion", "named": true },
+					{ "env": "NAMESETS_OFF", "types": ["tabs"], "read": "table", "number_names": "Tab", "draw": "tabs", "named": true, "words": 20 },
+					{ "env": "NAMESETS_OFF", "types": ["modal"], "read": "lines", "min": 1, "open": "^\\W*modal\\W*$", "first_name": "^\\*\\*[^*:]{2,20}:\\*\\*\\s*(?<name>\\S.{1,60})$", "end": "^\\W*alert\\s+box\\b", "end_note": true, "draw": "modal", "named": true },
+					{ "env": "NAMESETS_OFF", "types": ["clickDrop"], "read": "lines", "open": "^\\W*click\\s*-?\\s*drop\\s+(?:one|two|three|four|five|six|seven|eight|\\d{1,2})\\s+for\\s+timeline\\s*(?<name>\\d{4}(?:\\s*[–-]\\s*(?:\\d{4}|present))?)?", "first_name": "^\\*\\*(?<name>[^*]{2,40}?):?\\*\\*", "draw": "timeline", "named": true },
+					{ "env": "LABELROWS_OFF", "types": ["flipCard"], "opener": "^\\W*flip\\s*-?\\s*cards?\\W*$", "read": "table", "first_table": true, "pair_rows": true, "side_labels": true, "draw": "flipCard", "named": true, "min": 4 },
+					{ "env": "LABELROWS_OFF", "types": ["tabs"], "opener": "^\\W*tabs\\W*$", "read": "table", "first_table": true, "columns": true, "cols": ["name", "body"], "two_rows": true, "draw": "tabs", "named": true },
+					{ "env": "CARDPAIRS_OFF", "types": ["speechBubble", "flipCard"], "read": "table", "pair_rows": true, "draw": "flipCard", "named": true, "min": 4 },
+					{ "env": "MARKQUIZ_OFF", "types": ["interactive", "dragAndDrop"], "read": "quiz", "kind": "terms" },
+					{ "env": "MARKQUIZ_OFF", "types": ["selfCheck", "dragAndDrop", "unclassified", "interactive"], "opener": "\\b(?:matching\\s+pairs|drag\\s+and\\s+drop)\\b", "read": "quiz", "kind": "matched_rows", "needs": "\\bin\\s+the\\s+correct\\s+order\\s+so\\s+they\\s+match\\b" },
+					{ "env": "MARKQUIZ_OFF", "types": ["dragAndDrop"], "opener": "\\bcorrectly\\s+matched\\b", "read": "quiz", "kind": "matched_pictures" },
+					{ "env": "MARKQUIZ_OFF", "types": ["dragAndDrop"], "read": "quiz", "kind": "sorted_lines", "needs": "\\b(?:category|categories|sort)\\b" },
+					{ "env": "MARKQUIZ_OFF", "types": ["unclassified", "interactive", "multiChoiceQuiz"], "opener": "\\btick\\b[^\\]]*\\bbox\\b", "read": "quiz", "kind": "true_false_cells", "pictures": true },
+					{ "env": "MARKQUIZ_OFF", "types": ["unclassified", "interactive", "radioQuiz"], "opener": "\\byes\\s*/\\s*no\\b", "read": "quiz", "kind": "yes_no_list" },
+					{ "env": "MARKQUIZ_OFF", "types": ["dragAndDrop"], "read": "quiz", "kind": "gap_tables" },
+					{ "env": "MARKQUIZ_OFF", "types": ["dragAndDrop"], "read": "quiz", "kind": "audio_rows" },
+					{ "env": "MARKQUIZ_OFF", "types": ["dragAndDrop"], "opener": "\\beach\\s+person\\b", "read": "quiz", "kind": "named_people" },
+					{ "env": "MARKTABLES_OFF", "types": ["interactive", "unclassified", "multiChoiceQuiz"], "read": "quiz", "kind": "ticked_lines" },
+					{ "env": "MARKTABLES_OFF", "types": ["dragAndDrop"], "opener": "\\bheadings\\b", "read": "quiz", "kind": "named_cells" },
+					{ "env": "MARKTABLES_OFF", "types": ["dragAndDrop"], "opener": "\\bmatch\\b", "read": "quiz", "kind": "row_pairs" },
+					{ "env": "MARKTABLES_OFF", "types": ["unclassified", "interactive", "dragAndDrop"], "opener": "\\b(?:mix\\s+and\\s+match|match)\\b", "read": "quiz", "kind": "described_names" },
+					{ "env": "MARKTABLES_OFF", "types": ["dragAndDrop"], "read": "quiz", "kind": "opening_and_closing" },
+					{ "env": "MARKTABLES_OFF", "types": ["dragAndDrop"], "opener": "\\bwords\\s+in\\s+red\\b", "read": "quiz", "kind": "red_words" },
+					{ "env": "MARKTABLES_OFF", "types": ["radioQuiz", "multiChoiceQuiz", "carousel"], "read": "quiz", "kind": "slide_checklists" },
+					{ "env": "MARKTABLES_OFF", "types": ["dragAndDrop"], "opener": "\\bdraggable\\b", "read": "quiz", "kind": "tile_columns" },
+					{ "env": "ANSWERSBELOW_OFF", "types": ["dragAndDrop"], "read": "quiz", "kind": "answers_below", "needs": "\\banswers?\\s+below\\s+in\\s+red\\b" },
+					{ "env": "ANSWERSBELOW_OFF", "types": ["dragAndDrop"], "read": "quiz", "kind": "ordered_tiles", "needs": "\\bcurrent\\s+order\\s+is\\s+correct\\b" },
+					{ "env": "QUIZPARTS_OFF", "types": ["dropDown", "dragAndDrop"], "opener": "\\bquestion\\s+and\\s+reason\\s+side\\s+by\\s+side\\b", "read": "quiz", "kind": "answer_and_reason" },
+					{ "env": "QUIZPARTS_OFF", "types": ["selectionBox", "unclassified", "interactive"], "opener": "\\byes\\s+or\\s+no\\b", "read": "quiz", "kind": "yes_no_column" },
+					{ "env": "QUIZPARTS_OFF", "types": ["selectionBox"], "opener": "\\btick\\s*-?\\s*box\\b", "read": "quiz", "kind": "picture_ticks" },
+					{ "env": "QUIZPARTS_OFF", "types": ["dragAndDrop"], "opener": "\\bmatch\\b", "read": "quiz", "kind": "lettered_pictures" },
+					{ "env": "PANELQUIZ_OFF", "types": ["accordion"], "read": "quiz", "kind": "quiz_panels", "needs": "\\banswers\\b[^\\]]*\\b1\\.\\s" },
+					{ "env": "WORDSORDER_OFF", "types": ["unclassified", "interactive", "dragAndDrop", "typing"], "read": "quiz", "kind": "gaps_in_order", "needs": "\\bwords\\s+in\\s+(?:the\\s+)?correct\\s+order\\b" },
+					{ "env": "TYPETABLESET_OFF", "types": ["typing"], "opener": "\\btype\\s+the\\s+answer\\b", "read": "quiz", "kind": "typed_table" },
+					{ "env": "STORYACTS_OFF", "types": ["dragAndDrop"], "opener": "\\bscatter\\s+drag\\s+and\\s+drop\\b", "read": "quiz", "kind": "acts", "needs": "\\bq1\\s+correct\\b" },
+					{ "env": "REASONSET_OFF", "types": ["radioQuiz", "multiChoiceQuiz"], "opener": "\\btrue\\s+or\\s+false\\b", "read": "quiz", "kind": "justified", "needs": "\\bcorrect\\s+answers?\\s+in\\s+table\\b" },
+					{ "env": "AVATARTAB_OFF", "types": ["tabs"], "read": "quiz", "kind": "avatar_tab", "needs": "\\bavatar\\s+reference\\s+image\\b" },
+					{ "env": "TICKLISTS_OFF", "types": ["selectionBox"], "opener": "\\btable\\s+with\\s+check\\s*-?\\s*boxes\\b", "read": "quiz", "kind": "tick_columns" },
+					{ "env": "TICKLISTS_OFF", "types": ["multiChoiceQuiz", "selectionBox"], "opener": "\\bno\\s+correct\\s+answers?\\b", "read": "quiz", "kind": "tick_bullets", "needs": "\\bbox\\s+to\\s+tick\\b" },
+					{ "env": "TICKLISTS_OFF", "types": ["typing", "selfCheck", "selectionBox"], "opener": "\\bself\\s*-?\\s*check\\b", "read": "quiz", "kind": "checkbox_rows", "needs": "\\[\\s*checkbox\\s*\\]" },
+					{ "env": "ORDERPASSAGE_OFF", "types": ["hint", "reorder", "dragAndDrop"], "opener": "\\bre\\s*-?\\s*order\\b", "read": "quiz", "kind": "ordered_passage" },
+					{ "env": "ORDERPASSAGE_OFF", "types": ["unclassified", "interactive", "reorder"], "opener": "\\border\\s+from\\b[^\\]]*\\bno\\s+correct\\s+order\\b", "read": "quiz", "kind": "free_order" },
+					{ "env": "WORDMARKS_OFF", "types": ["selfCheck", "typing", "dragAndDrop"], "opener": "\\bfill\\s+in\\s+the\\s+blanks\\b", "read": "quiz", "kind": "marked_blanks" },
+					{ "env": "WORDMARKS_OFF", "types": ["selfCheck", "multiChoiceQuiz"], "opener": "\\bmulti\\s*-?\\s*select\\b", "read": "quiz", "kind": "right_wrong_lines" },
+					{ "env": "SLIDETASKS_OFF", "types": ["clickDrop", "carousel"], "read": "quiz", "kind": "question_cells", "needs": "\\banswers?\\s*:\\s*[a-d]\\b" },
+					{ "env": "SLIDETASKS_OFF", "types": ["carousel"], "opener": "\\btype\\s+the\\s+answer\\b", "read": "quiz", "kind": "typed_slides" },
+					{ "env": "SLIDETASKS_OFF", "types": ["speechBubble"], "read": "bubbles", "needs": "\\bshort\\s+answer\\s+question\\b", "gaps": "^\\W*interactive\\W+short\\s+answer\\s+question\\b", "buttons": "<div class=\"row\">\n<div class=\"activityButton reset\">Reset</div>\n<div class=\"activityButton showAnswer hidden\">Show</div>\n</div>", "bubble": "\\bspeech\\s*-?\\s*bubble\\b", "stop": "\\b(?:quiz|question|drag|drop|accordion|tabs?|carousel|slide\\s*show|hover|flip|front|back|answers?|modal|comic|definition)\\b" },
+					{ "env": "CARDQUIZ_OFF", "types": ["flipCard"], "opener": "\\bimage\\s+on\\s+one\\s+side\\b", "read": "quiz", "kind": "cards_and_picture_quiz" },
+					{ "env": "ORDERPAIRS_OFF", "types": ["dragAndDrop"], "read": "quiz", "kind": "two_orders", "needs": "\\bcurrently\\s+(?:in\\s+the\\s+)?correct\\s+order\\b" },
+					{ "env": "HINTTABLES_OFF", "types": ["unclassified", "hintSlider"], "read": "quiz", "kind": "hint_tables" },
+					{ "env": "HINTTABLES_OFF", "types": ["clickDrop"], "read": "table", "paired_columns": true, "draw": "tabs", "named": true },
+					{ "env": "MARKQUIZ_OFF", "types": ["multiChoiceQuiz"], "opener": "\\ball\\s+answers\\s+\\p{L}+\\s+or\\s+\\p{L}+", "read": "quiz", "kind": "two_words" },
+					{ "env": "COLROWS_OFF", "types": ["accordion"], "opener": "\\bdrop\\s*-?\\s*click\\b[^\\]]*\\bimages\\s+with\\s+captions\\b", "read": "table", "cols": ["pic", "body"], "draw": "clickDrop", "picture_front": true },
+					{ "env": "COLROWS_OFF", "types": ["clickDrop"], "opener": "\\bimage\\s+click\\s*-?\\s*drops?\\b.*\\bspeech\\s+bubbles?\\b", "read": "table", "cols": ["pic", "body"], "draw": "clickDrop", "picture_front": true, "bubble": "<div class=\"row speechBubble\" layout=\"speech\">\n<div class=\"col-md-12 col-12\">\n<div class=\"bubble-basic no-hover bubble-bottom\">\n{body}\n</div>\n</div>\n</div>" },
+					{ "env": "COLROWS_OFF", "types": ["clickDrop"], "read": "table", "cols": ["name", "body"], "first_cell": "^\\W*front\\W*$", "draw": "clickDrop", "named": true },
+					{ "env": "COLROWS_OFF", "types": ["clickDrop"], "opener": "\\bclick\\s*-?\\s*drops\\b.*\\bcentral\\s+image\\b", "read": "table", "columns": true, "draw": "clickDrop", "named": true, "picture_front": true },
+					{ "env": "COLROWS_OFF", "types": ["clickDrop"], "opener": "\\bclick\\s*-?\\s*drop\\s+buttons\\b", "read": "table", "first_table": true, "cols": ["name", "pic", "body"], "draw": "clickDrop", "named": true },
+					{ "env": "COLROWS_OFF", "types": ["carousel"], "opener": "\\bslide\\s*-?\\s*show\\b", "read": "table", "hint_slides": true, "draw": "carousel" },
+					{ "env": "RATEGRID_OFF", "types": ["slider"], "opener": "\\bslider\\s+chart\\b", "read": "rate_grid" },
+					{ "env": "RATEGRID_OFF", "types": ["hint"], "read": "hint", "open": "\\btext\\s+when\\s+[‘'\"](?<name>[^’'\"]{3,40})[’'\"]\\s*\\[\\s*hint\\s*\\]\\s+is\\s+clicked\\b" },
+					{ "env": "RATEGRID_OFF", "types": ["carousel"], "opener": "^\\W*banner\\W*$", "read": "lesson", "flatten": true },
+					{ "env": "ROWPARTS_OFF", "types": ["unclassified", "flipCard"], "opener": "\\bflip\\s*-?\\s*cards?\\b[^\\]]*\\bfacing\\s+side\\b", "read": "table", "card_cells": true, "draw": "flipCard" },
+					{ "env": "ROWPARTS_OFF", "types": ["unclassified", "accordion"], "read": "table", "row_label": "^\\W*insert\\s+(?:click\\s*-?\\s*drop\\s+)?accordion\\s*\\d+", "draw": "accordion", "named": true },
+					{ "env": "ROWPARTS_OFF", "types": ["tabs"], "read": "table", "row_label": "^\\W*tab\\s+title\\s*:\\s*(?<name>[^\\]]{2,40})", "goes_rows": true, "draw": "tabs", "named": true },
+					{ "env": "ROWPARTS_OFF", "types": ["carousel"], "opener": "\\bcarousel\\s*\\+\\s*captions\\b", "read": "table", "slide_rows": true, "draw": "carousel" },
+					{ "env": "ROWPARTS_OFF", "types": ["unclassified"], "opener": "\\bpoem\\s+in\\s+a\\s+box\\b", "read": "first_cell" },
+					{ "env": "PARTNAMES_OFF", "types": ["tabs"], "opener": "\\blanding\\s+tab\\b", "read": "table", "sub_columns": true, "draw": "tabs", "named": true },
+					{ "env": "PARTNAMES_OFF", "types": ["flipCard"], "read": "lines", "open": "^\\W*image\\s+on\\s+flip\\s*-?\\s*card\\W*$", "skip": "^\\W*body\\s+on\\s+flip\\s*-?\\s*card\\W*$", "name_before": true, "draw": "flipCard" },
+					{ "env": "PARTNAMES_OFF", "types": ["tabs"], "opener": "\\b2\\s+tabs\\s*-?\\s*one\\s+for\\s+image\\s+and\\s+one\\s+for\\s+text\\b", "read": "lines", "open": "^\\W*(?<name>image|text)\\W*$", "end": "^\\W*2\\s+tabs\\b", "name_before": true, "tail_drop": true, "tail_any": true, "draw": "tabs", "named": true },
+					{ "env": "LESSONBOX_OFF", "types": ["modal"], "opener": "^\\W*cursor\\s+hovers\\b", "read": "lesson" },
+					{ "env": "LESSONBOX_OFF", "types": ["tabs"], "opener": "^\\W*add\\s+video\\s+below\\s+tabs\\b", "read": "lesson" },
+					{ "env": "LASTPART_OFF", "types": ["shapeHover"], "read": "lines", "goes_on": true, "open": "^\\W*shape\\s*(?<no>\\d{1,2})\\b", "draw": "shapeHover" },
+					{ "env": "LASTPART_OFF", "types": ["clickDrop"], "read": "lines", "goes_on": true, "open": "^\\W*image\\s*(?<no>\\d{1,2})\\W*$", "name_tag": "^\\W*caption\\s*\\d{1,2}\\W*$", "skip": "^\\W*drop\\s+text\\s*\\d{1,2}\\W*$", "draw": "clickDrop", "named": true, "picture_front": true },
+					{ "env": "LASTPART_OFF", "types": ["clickDrop"], "read": "lines", "goes_on": true, "open": "^\\W*click\\s*(?:and|&)?\\s*drop\\s+tab\\s*(?<no>\\d{1,2})\\b", "skip": "^\\W*body\\s+text\\b", "lead_note": "\\bone\\s+with\\W*$", "draw": "clickDrop", "named": true },
+					{ "env": "LASTPART_OFF", "types": ["flipCard"], "read": "lines", "goes_on": true, "on": "black", "open": "^\\W*flip\\s*-?\\s*card\\s*(?<no>\\d{1,2})\\W*$", "opener": "\\bdrop\\s*-?\\s*downs\\b", "draw": "clickDrop", "named": true },
+					{ "env": "PARTROWS_OFF", "types": ["carousel"], "read": "lines", "open": "^\\W*slide\\s*(?<no>\\d{1,2})\\W*$", "tail_build": "^\\W*click\\s*-?\\s*drop\\W*$", "tail_any": true, "draw": "carousel" },
+					{ "env": "PARTROWS_OFF", "types": ["dropDown"], "opener": "\\bdrop\\s*-?\\s*down\\s+box\\s+with\\s+descriptions\\b", "read": "table", "bold_rows": true, "tail_any": true, "draw": "accordion", "named": true },
+					{ "env": "BUBBLEBOX_OFF", "types": ["speechBubble"], "read": "bubbles", "needs": "\\btext\\s+box\\s+to\\s+(?:the\\s+)?right\\b", "text_beside": "^\\W*text\\s+box\\s+to\\s+(?:the\\s+)?right\\W*$", "bubble": "\\bspeech\\s*-?\\s*bubble\\b", "stop": "\\b(?:quiz|question|drag|drop|accordion|tabs?|carousel|slide\\s*show|hover|flip|front|back|answers?|modal|comic|include|create|definition|please\\s+put)\\b" },
+					{ "env": "BUBBLESETS_OFF", "types": ["speechBubble"], "read": "bubbles", "table": true, "bubble": "\\b(?:speech|thought)\\s*-?\\s*(?:bubble|balloon)s?\\b", "stop": "\\b(?:quiz|question|drag|drop|accordion|tabs?|carousel|slide\\s*show|hover|flip|front|back|answers?|modal|comic|include|create|definition|please\\s+put)\\b" },
+					{ "env": "TRANSCRIPTSETS_OFF", "types": ["unclassified", "accordion"], "read": "transcript", "flatten": "cells", "open": "^\\W*audiovisual\\s+item\\s*\\d+", "button": "^\\W*transcript(?:\\s+button)?\\W*$", "label": "Transcript", "sound": "<audio preload=\"none\" class=\"audioPlayer icon\"></audio>" },
+					{ "env": "SHAPESETS_OFF", "types": ["shapeHover"], "read": "table", "draw": "shapeHover", "refuse": "\\bpersona\\b" },
+					{ "env": "SHAPESETS_OFF", "types": ["shapeHover"], "read": "lines", "open": "^\\W*(?:shape(?:\\s*hover)?(?:\\s*circle)?|(?<any>tab))\\s*#?(?<no>\\d{1,2})\\b", "draw": "shapeHover" },
+					{ "env": "TIMESETS_OFF", "types": ["timeline"], "read": "table", "draw": "timeline", "named": true, "heads_line": true, "refuse": "\\b(?:re\\s*-?\\s*order|correct\\s+order|answers?)\\b" },
+					{ "env": "TIMESETS_OFF", "types": ["timeline"], "read": "lines", "on": "black", "open": "^\\*\\*(?<name>[^*\\n]{2,40})\\*\\*\\s*[–—:-]\\s*(?<rest>\\S[\\s\\S]{20,})$", "draw": "timeline", "named": true, "refuse": "\\b(?:re\\s*-?\\s*order|correct\\s+order|answers?)\\b" },
+					{ "env": "BUTTONSETS_OFF", "types": ["interactive", "unclassified", "clickDrop"], "opener": "\\bbuttons?\\b[^\\]]*\\bclick\\s*-?\\s*drops?\\b", "read": "lines", "open": "^\\W*button\\s*:\\s*(?<name>[^\\]]{3,60})\\W*$", "draw": "accordion", "named": true },
+					{ "env": "BUTTONSETS_OFF", "types": ["speechBubble", "interactive", "unclassified", "clickDrop"], "opener": "\\btext\\s+for\\s+each\\b[^\\]]*\\bclick\\s*-?\\s*drops?\\b", "read": "lines", "on": "black", "open": "^\\*\\*(?<name>[^*\\n]{3,60})\\*\\*$", "end": "^\\W*(?:source\\b|go\\s+to\\s+your\\s+journal)", "draw": "accordion", "named": true },
+					{ "env": "CARDSETS_OFF", "types": ["interactive", "flipCard"], "opener": "\\bflip\\s*-?\\s*cards?\\b", "read": "lines", "open": "^\\W*flip\\s*-?\\s*card\\s*(?<no>\\d{1,2})\\b", "draw": "flipCard" },
+					{ "env": "CARDSETS_OFF", "types": ["flipCard", "speechBubble"], "read": "table", "sides": true, "draw": "flipCard" },
+					{ "env": "CARDSETS_OFF", "types": ["flipCard"], "opener": "\\bimage\\s+on\\s+one\\s+side\\b", "read": "lines", "on": "black", "open": "^\\*\\*(?<name>[^*\\n]{2,60}?):?\\*\\*\\s*:?\\s*(?<rest>\\S[\\s\\S]{20,})$", "draw": "flipCard", "name_on_back": true, "picture_after": true },
+					{ "env": "CARDSETS_OFF", "types": ["interactive", "flipCard"], "opener": "\\bflip\\s*-?\\s*cards?\\b", "read": "lines", "open": "^\\W*image\\s+on\\s+flip\\s*-?\\s*card\\W*$", "draw": "flipCard" }
+				]
+			},
 			"drop_parts": {
 				"_doc": "CLICK-AND-DROPS WHOSE PARTS RUN THROUGH ROWS AND LINES. SSOG105 types six in one table, a row for the picture, a row for the name and a row for the words; CEDR501 a cell for the front, then a table and a line for what it opens; WJFUN306 a request for the set over its four; PHE1003 the fronts in one table and their drops in the next, cell for cell. Each is put into the numbered form and built by _numbered_panels. A button or another task typed after the last one stays on the page. Env CDPARTS_OFF.",
 				"enabled": true,
@@ -6563,6 +6831,35 @@
 				"title_max_words": 12,
 				"numbered": "^\\W*click\\s*-?\\s*drop\\s*(\\d{1,2})\\b",
 				"in_cell": "^\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[?\\s*click\\s*-?\\s*drop\\s*(\\d{1,2})\\s*\\]([^\\[]*)(?=\\[)"
+			},
+			"box_plain": {
+				"_doc": "A BOX THAT ASKS FOR NOTHING. «[activity 4a dropdown body text] Whai is a traditional Māori game …» (SCES201), «[Text for the dropdown]» over a list (HES1002), «[Drop down]» over questions to talk about (CEDT102), «[Dropdown or reveal]» over a paragraph (CEDR401): the lesson's own words, with no choice, gap or answer among them, stood on the hand-off page alone. They are drawn on the page as typed. Env NOASKBOX_OFF.",
+				"enabled": true,
+				"env": "NOASKBOX_OFF",
+				"openers": {
+					"dropDown": "^\\W*(?:(?:activity\\s*)?\\d*[a-z]?\\s*drop\\s*-?\\s*down\\s+(?:body\\s+)?text|text\\s+for\\s+(?:the\\s+)?drop\\s*-?\\s*down|drop\\s*-?\\s*down(?:\\s+or\\s+reveal)?|(?:alert:?\\s*)?inside\\s+this\\s+drop\\s*-?\\s*down\\s+box)\\W*$"
+				},
+				"table_to_read": {
+					"_doc": "A BOX THAT IS ONLY A TABLE TO READ. A table of words, pictures and speech bubbles laid out side by side (ENGS301, ENGS401, SSCI104), or a list to read (OSAH401's glossary), was held on the hand-off page although no word of the writer's asks for a task: it is drawn on the page like any other table. A table of short cells under a line that asks the learner to match, sort or choose stays a task. Env TABLEASPAGE_OFF.",
+					"enabled": true,
+					"env": "TABLEASPAGE_OFF",
+					"types": ["unclassified", "modal", "infoTrigger", "glossary", "speechBubble", "interactive"],
+					"shown_as_table": [
+						{ "type": "slider", "request": "^\\W*insert\\s+slider\\b", "needs": "\\bfirst\\b[\\s\\S]*\\bthen\\b" },
+						{ "type": "wordSelect", "request": "\\bword\\s+select\\]\\s*can\\s+this\\s+highlight\\s+the\\s+whole\\b", "needs": "\\blyrics\\b" },
+						{ "type": "unclassified", "request": "\\bshow\\s+this\\s+poem\\s+in\\s+a\\s+box\\b", "needs": "\\S" },
+						{ "type": "unclassified", "request": "^\\W*word\\s+highlighter\\W*$", "needs": "\\S" }
+					],
+					"task": "\\b(?:drag\\w*|drop\\w*|match(?:es|ing)?|sort|tick|cross\\s+out|quiz|answers?|correct|incorrect|true|false|check\\w*|select|choose|choice|order|reorder|rank|fill|gaps?|complete|type|click\\w*|slide\\s*\\d|hint\\s*slider|front|back|reverse|flip\\w*|cards?|accordion|tabs?|modal|pop\\s*-?(?:up|out)|carousel|slideshow|slider|rollover|toggle|highlight\\w*|radio|multi\\w*|embed\\w*|interactive|mix|crossword|word\\s*(?:find|search|select)|puzzle|sketch|draw|scale|text\\s*box|animat\\w*|drop\\s*box|upload|typing|memory|label|hotspot|comic|jumble\\w*|randomi[sz]\\w*|self\\W*mark\\w*|whole\\s+tile)\\b|\\u2714|\\u2705",
+					"refuse": "_{3,}|[\\u2705\\u2610\\u25a1\\u2714]|\\[\\s*tick\\b|\\bdrag\\b|\\bcorrect\\s*:|\\btype\\s+here\\b|\\bcheck\\s+answers?\\b|(?:^|\\n)\\W*answers?\\b|\\bremaining\\s+punctuation\\b|\\bQ1\\b",
+					"asked": "\\b(?:drag|match|sort|tick|choose|select|click|order|put|place|fill|complete|find|which|identify|decide|pair|link|join|type)\\b",
+					"steps": { "first": "^\\W*first\\b", "then": "^\\W*then\\b", "row_open": "<div class=\"row margB2\">", "cell_open": "<div class=\"col-6\">" },
+					"min_words": 12,
+					"long_cell": 14
+				},
+				"tags": ["body", "image", "h1", "h2", "h3", "h4", "h5", "h6", "heading", "video", "embed", "button", "external link"],
+				"refuse": "_{2,}|\\u2705|\\bcorrect\\b|\\banswers?\\s*:|\\boptions?\\s*:|\\bdrop\\s*-?\\s*down\\b|\\S\\s*/\\s*\\S+\\s*/",
+				"min_words": 8
 			},
 			"box_split": {
 				"two_tasks": {
@@ -8641,6 +8938,12 @@
 					"video_pattern": "^https?://(?:www\\.)?(?:youtube\\.com|youtu\\.be)/"
 				},
 				"enabled": true,
+				"sentence_lead": {
+						"_doc": "A TITLE THAT IS THE FIRST WORDS OF ITS PANEL'S SENTENCE. «[Clickdrop 1] **Adverbial phrases** help readers picture action more clearly …» (WJFUN205), «[Accordion 1] **Recycle** means when we send …» (CEDW101): the bold words are the title, and the panel began in the middle of the sentence. The panel keeps the whole sentence, its bold words with it. Env CDSENTENCE_OFF.",
+						"enabled": true,
+						"env": "CDSENTENCE_OFF",
+						"pattern": "^\\s*\\*\\*[^*]+\\*\\*\\s+\\p{Ll}"
+					},
 				"bold_lead_dash": {
 					"_doc": "THE SEPARATOR AFTER A BOLD HEAD NEVER OPENS THE PANEL. The shared bold-lead reading («**Head:** rest», used by the accordion, tabs and click-drop builders) dropped a colon after the head but kept a separator dash, so «**Ships Captain** – Story of two New Zealand boys …» put «Ships Captain» on the bar and opened the panel with «– Story of …» (the gold: «Story of …»). A dash followed by a space directly after the head is dropped the same way the colon is — the bulleted form (bullet_bold_lead) already does.",
 					"enabled": true,
@@ -10852,7 +11155,7 @@
 				"row_close": "</div>",
 				"row_max": 4
 			},
-			"panel_tables": { "_doc": "CLK-MISS: a table typed after a panel's [Body] is part of that panel (PWY1013 3.0, WJFUN306 1A, FRFUN06 9.0); such a set was handed off whole. Env CDPANELTABLE_OFF.", "enabled": true, "env": "CDPANELTABLE_OFF", "pictures_stay": true, "refuse_symbols": "^(?:\\s|\\*|\\u{FE0F}|\\p{Extended_Pictographic})*\\p{Extended_Pictographic}(?:\\s|\\*|\\u{FE0F}|\\p{Extended_Pictographic})*$", "refuse_next": true },
+			"panel_tables": { "_doc": "CLK-MISS: a table typed after a panel's [Body] is part of that panel (PWY1013 3.0, WJFUN306 1A, FRFUN06 9.0); such a set was handed off whole. Env CDPANELTABLE_OFF.", "symbol_beside_words": { "_doc": "THE EMOJI COLUMN OF A PANEL'S TABLE. «Monday | 😟 | Had a busy day and several deadlines.» (PWY1013 2.2): one emoji a row, words in every other cell. The table is the panel's own, so its four buttons are built. Env CDEMOJITABLE_OFF.", "enabled": true, "env": "CDEMOJITABLE_OFF" }, "enabled": true, "env": "CDPANELTABLE_OFF", "pictures_stay": true, "refuse_symbols": "^(?:\\s|\\*|\\u{FE0F}|\\p{Extended_Pictographic})*\\p{Extended_Pictographic}(?:\\s|\\*|\\u{FE0F}|\\p{Extended_Pictographic})*$", "refuse_next": true },
 			"typed_forms": {
 				"asked": "\\b(?:icons?|images?|pictures?)\\b",
 				"_doc": "CLK-MISS: FOUR MORE WAYS WRITERS TYPE A CLICK-TO-REVEAL, read only when every other reader has refused. named_sides: a table whose rows or columns are named front and drop (OSAH401, OSOH201). headed_lines / title_lines: a line per button, its name before a colon or dash (ENWJ204), or the names alone over their lists (OSSM301, DTC1004, WJFUN209). title_line: the button's name on the tag's own line (ENWJ206 6C). red_title: the name in red (CEDO501 5.2). Each its own env.",
@@ -10890,6 +11193,13 @@
 					"enabled": true,
 					"env": "CDTAGTITLES_OFF",
 					"label_max_words": 8
+				},
+				"set_opener": {
+					"_doc": "THE SET'S OWN TAG OVER ITS NUMBERED ONES. «[Clickdrop]» on a line of its own, then «[Clickdrop 1] Gratitude Journaling» (PWY1013), «[insert clickdrop] [H4] Want to know more?», then «[Clickdrop 1] …» (WJFUN205): the first tag names the set, not a button, and an unnamed button made the whole set undoable. It opens nothing; its words, if it has any, are the heading over the set. Env CDSETOPEN_OFF.",
+					"enabled": true,
+					"env": "CDSETOPEN_OFF",
+					"level": "h4",
+					"max_words": 8
 				},
 				"own_trailing_media": {
 					"_doc": "r1570 (MED-13): a click-to-reveal whose writer types each panel as button, title, text, picture (HPFUN901: «[click drop 1] / [h4] title / [body text] text / [insert media item #38] address»): when no picture stands before the first button and one closes the last panel, the picture just before the next button closes the panel above it. It was handed on to the next panel and the last was lost. Env CDPICOWN_OFF.",
@@ -12901,6 +13211,7 @@
 				"_doc": "A TYPING QUIZ WHOSE ANSWERS THE WRITER GAVE, in the forms no other typing reader takes: a question column beside its answers, with a side picture, with several right answers («½ or 3/6», «NE / North East», a list where «all apply») or turned on its side; sentences with the missing word in red, a picture beside each perhaps; «[blank] **gene** [correct]»; «… towards the ______. [correct answer bay]»; «125.675 (to 2dp) ANSWER: 125.68»; «… [typing] ni shi laoshi ma?»; «3 [correct answer]» under its question; and a «Typing Quiz Paragraph», whose numbered questions with their model answers are a self check. Anything short of an answer for every question keeps the hand-off box.",
 				"enabled": true,
 				"env": "TYPKEYED_OFF",
+					"show_after": "only\\s+show\\s+(?:the\\s+)?(?:correct\\s+)?answers?\\b[^\\[\\]]{0,20}\\bcorrect",
 				"min_rows": 3,
 				"min_gaps": 3,
 				"answer_words": 6,

@@ -140,6 +140,12 @@
 			"ff0000",
 			"ee0000"
 		],
+		"heading_after_heading": {
+			"_doc": "A HEADING TAG ON A NEW LINE OF THE SAME RED WORDS. The Chinese modules type «[H1] Overview |Tirohanga Whānui» and, after a line break in the same paragraph, «[H2] Understand:»: read as one heading, the second and its words were on no page (CHI1003, CHI1004, CHI1005). The paragraph is read as two. Env HEADAFTERHEAD_OFF.",
+			"enabled": true,
+			"env": "HEADAFTERHEAD_OFF",
+			"pattern": "^(\\s*\\u{1f534}\\[RED TEXT\\]\\s*\\[H1\\][^\\[\\]]*)\\n\\s*(?=\\[H[2-5]\\])"
+		},
 		"side_word_into_tag": {
 			"_doc": "A red span that is one callout tag followed only by a side word — «[Alert] RHS» — is read as «[Alert RHS]», the form the right-hand box rules already build. Env SIDEWORDTAG_OFF.",
 			"enabled": true,

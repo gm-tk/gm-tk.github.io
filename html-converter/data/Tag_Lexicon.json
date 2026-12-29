@@ -191,6 +191,13 @@
 				"env": "ACTSPELL_OFF"
 			}
 		],
+		"upload_beside_request": {
+			"_doc": "THE UPLOAD BOX NAMED BESIDE A REAL REQUEST. «[Dropbox][Engagement Trigger][activity choice clickdrop]» (CHNO901 9.0): the lexicon reads «dropbox» as a drop-down, and it won over the click-drop the line asks for. Env UPLOADBESIDE_OFF.",
+			"enabled": true,
+			"env": "UPLOADBESIDE_OFF",
+			"pattern": "^\\W*drop\\s*-?\\s*box\\s*\\].*\\bclick\\s*-?\\s*drops?\\b",
+			"not": "\\bdrop\\s*-?\\s*downs?\\b"
+		},
 		"dropbox_task_opener": {
 			"_doc": "THE DROPBOX TASK TRIGGER OPENS THE TASK'S ACTIVITY BOX. A writer types «[Dropbox Engagement Trigger] Module Task 8B: Speaking» (GENO901, SPNO901) at the start of each kaiako-marked task; the published page opens a dropbox activity box numbered 8B. The tag read as the dropdown interactive, so the line printed as a paragraph inside the box before it. A bracket that is exactly this trigger now opens an activity box, never read as a widget to build from a table after it. Env DBXTASKOPEN_OFF.",
 			"enabled": true,

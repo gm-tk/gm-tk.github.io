@@ -1529,6 +1529,7 @@ class ContentConverter {
 			&& !(typeof process !== "undefined" && process.env && process.env.REOTRANSLATE_OFF)
 			&& (/reoTranslate/i.test(run.resolvedRules?.body_class || "") || (_mtkArm && !!run.mtkFlag)
 				|| (dlCfg.code_prefixes || []).some((p) => String(run.moduleCode || "").toUpperCase().startsWith(String(p).toUpperCase())));
+		run._twoLanguages = reoMode;
 		const FUND_SENTINEL = (fundCfg && fundCfg.sentinel) || "<!--CV2_FUNDPANEL-->";
 		// The SSFUN fundamentals subject group marks its phase boundaries differently from
 		// HPFUN above — instead of "[New tab]", it uses a "[LESSON] FUNdamental Phase N"
@@ -4790,6 +4791,7 @@ class ContentConverter {
 					// of their own (Input_Doc_Rules.nested_tables; env NESTEDTBL_OFF)
 					const bil = BilingualBuilder.bilingualTable(it.block, run, this.#norm,
 						it._reoModuleContent === true || (it.block?.continuesTable === true && BilingualBuilder.nestedTablesOn()));
+					if (bil && it._askedPictures?.length) parts.push(`<p class="cv2-note" style="color: red; font-weight: bold;">Designer To Do: The writer asks for a picture beside each of these words: ${it._askedPictures.join(", ")}.</p>`);
 					if (bil) { breakRow(); parts.push(bil); markContent(); this.#closeSpanWrap(stack, emit, breakRow); continue; }
 					// A bilingual CALLOUT container (whakataukī / alert / supervisor-note box).
 					const cont = BilingualBuilder.bilingualContainer(it.block, run, this.#norm);
@@ -16412,6 +16414,9 @@ class ContentConverter {
 		const auOn = auRule && auRule.enabled !== false
 			&& !(typeof process !== "undefined" && process.env && process.env.BTNURL_OFF);
 		if (!auOn || !nxt || nxt._consumed || nxt.consumedBy !== undefined) return "";
+		// a table is never a bare address, whatever link one of its cells holds (absorb_following_url.no_table; env BTNURLTABLE_OFF)
+		const _nt = auRule.no_table;
+		if (nxt.type === "table" && _nt && _nt.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_nt.env ?? "BTNURLTABLE_OFF"])) return "";
 		// a merged black run of two or more lines qualifies by its bare-address line alone (its own words are its text, not
 		// blackAfter); the caller keeps every other line (#followingRunLines; absorb_following_url.black_first_line;
 		// env BTNURLRUN_OFF)
@@ -18770,6 +18775,13 @@ class ContentConverter {
 			// SHORT trailing phrase as the label when one looks plausible, falling back to a
 			// sensible default label otherwise; any leftover running prose is re-emitted as
 			// ordinary body text rather than being swallowed into the button.
+			// the words the writer gave a [disposition button] are the learner's (buttons.disposition_words; env DISPWORDS_OFF)
+			const _dw = tpl.buttons.disposition_words;
+			if (key === "button" && !url && _dw && _dw.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_dw.env ?? "DISPWORDS_OFF"])
+				&& new RegExp(_dw.pattern, "i").test(String(it.text ?? "")) && String(it.blackAfter ?? "").trim()) {
+				out.push(NotesAndComments.redFlag(String(it.text).replace(/\*/g, "").replace(/\s+/g, " ").trim(), run, "cs"), ...ListsAndRuns.renderBlackText(it.blackAfter, run, it.block?.links));
+				return out;
+			}
 			let label = it._leadLabel || (this.#norm.RenderText(it.text) || "").replace(/\*/g, "").trim();
 			let trailing = "";
 			if (tag === "external link button" && url) {
@@ -19176,6 +19188,32 @@ class ContentConverter {
 				for (const nx of _held) delete nx._consumed;
 				return out;
 			}
+			// only the line that gave the address is used: the writer's other lines stay on the page (embeds.release_after; env EMBEDREST_OFF)
+			const _ra = tpl.embeds?.release_after;
+			if (!probe && _ra && _ra.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_ra.env ?? "EMBEDREST_OFF"])) {
+				let given = false; const more = [];
+				for (let j = i + 1; j < bodyItems.length; j++) {
+					const nx = bodyItems[j];
+					if (nx.type !== "black" || nx.consumedBy !== undefined) break;
+					// each further address on a line of its own is another button; the writer's words stay
+					const rest = String(nx.text ?? "").split("\n").filter((l) => {
+						const u = /^[*\s]*(https?:\/\/[^\s\]*]+)[*\s]*$/.exec(l)?.[1];
+						if (!u) return true;
+						if (!given && u === url) { given = true; return false; }
+						if (given && !MediaBuilder.LinkVideoHost(tpl).test(u)) { more.push(u); return false; }
+						return true;
+					});
+					if (!rest.some((l) => l.trim())) continue;
+					bodyItems[j] = { ...nx, text: rest.join("\n") };
+					delete bodyItems[j]._consumed;
+				}
+				it._moreAddresses = more;
+			}
+			const _ow = tpl.embeds?.own_words;
+			if (_ow && _ow.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_ow.env ?? "EMBEDWORDS_OFF"])) {
+				const said = String(it.blackAfter ?? "").split("\n").map((l) => l.replace(/https?:\/\/\S+/g, "").trim()).filter(Boolean);
+				if (said.length && said.every((l) => new RegExp(_ow.pattern, "u").test(l.replace(/\*/g, "").trim()) && !new RegExp(_ow.not, "i").test(l))) out.push(...ListsAndRuns.renderBlackText(said.join("\n"), run, it.block?.links));
+			}
 			// AN [embed] WHOSE WORDS TELL THE DESIGNER WHERE TO GET THE CONTENT («… can be downloaded from: <address>») is the
 			// designer's note: ONE Writers Note with the address written in just after the writer's last sourcing cue — no button,
 			// frame or second note. Data elements.embeds.source_link_note; env EMBEDSOURCENOTE_OFF.
@@ -19209,7 +19247,7 @@ class ContentConverter {
 					.some((h) => _host === String(h).toLowerCase() || _host.endsWith("." + String(h).toLowerCase()));
 				if (_host && !_internal) {
 					const _label = _ebCfg.label ?? _ext.default_label ?? "Go to website";
-					out.push(Utils.FillTemplate(_ebCfg.form ?? _ext.form, { url: Utils.EscapeHtml(url), label: Utils.EscapeHtml(_label) }));
+					for (const u of [url, ...(it._moreAddresses ?? [])]) out.push(Utils.FillTemplate(_ebCfg.form ?? _ext.form, { url: Utils.EscapeHtml(u), label: Utils.EscapeHtml(_label) }));
 					return out;
 				}
 			}
@@ -21384,10 +21422,18 @@ ${nx.blackAfter ?? ""}`;
 			InteractiveBuilder.lastForms = true;
 			try { built = InteractiveBuilder.Build(buildArgs); } finally { InteractiveBuilder.lastForms = false; }
 		}
+		// a set typed in a layout no other reader takes (_numbered_panels.late_sets)
+		if (built === null && buildArgs && !opts?.reo) built = InteractiveBuilder.LateSets(buildArgs);
+		if (bundle) bundle._cellLesson = built === null && buildArgs && !opts?.reo && !opts?.nested ? (bundle._setAbove ? [bundle._setAbove, ...(bundle._setNotes ?? []).map((n) => NotesAndComments.redFlag(n, run, "cs"))].join("\n") : InteractiveBuilder.CellLessonLead(buildArgs)) : null;
 		// the lesson's own lines after a slideshow's last slide (_numbered_panels.slide_forms)
 		if (bundle._afterSlides) {
 			if (built !== null && !opts?.nested) { const t = bundle._afterSlides; InteractiveScanner.ReleasePageSection(bundle, t, run); bundle.tables = (bundle.tables ?? []).filter((x) => !t.some((m) => m.block === x)); }
 			bundle._afterSlides = null;
+		}
+		// a box that asks for nothing holds the lesson's own words: they are drawn as the page draws them (_numbered_panels.box_plain; env NOASKBOX_OFF)
+		if (built === null && buildArgs && !opts?.nested && !opts?.handoffOnly && !opts?.reo) {
+			const list = InteractiveScanner.PlainBox(bundle, DataService.Data.EmitTemplates.interactive_builders?._numbered_panels?.box_plain);
+			if (list) { built = InteractiveBuilder.SplitPage(list, buildArgs); if (built !== null) bundle._parted = true; }
 		}
 		// a box that holds page text beside its tasks gives the text back to the page (_numbered_panels.box_split; env BOXSPLIT_OFF)
 		const _bs = DataService.Data.EmitTemplates.interactive_builders?._numbered_panels?.box_split;
@@ -21736,7 +21782,9 @@ ${nx.blackAfter ?? ""}`;
 		const relHtml = (m) => m._leadHeadingLevel
 			? `<h${m._leadHeadingLevel}>${ListsAndRuns.inlineMarkup(String(m._leadText ?? m.blackAfter ?? "").replace(/\*+/g, "").trim(), m.block?.links ?? [], false)}</h${m._leadHeadingLevel}>`
 			: ListsAndRuns.renderBlackText(String(m._leadText ?? (m.type === "black" ? (m.text ?? "") : (m.blackAfter ?? ""))).trim(), run, m.block?.links ?? []).join("\n");
-		const releasedHtml = [cellLead?.html ?? "", reoHtml(reoTables.before), [...released].map(relHtml).join("\n")]
+		// a line the set built above already holds is not shown again
+		if (bundle._setAbove) for (const m of [...released, ...tailRel]) { const w = String(m._leadText ?? (m.type === "black" ? m.text : m.blackAfter) ?? "").replace(/\*+|_{2}/g, "").trim().slice(0, 60); if (w && bundle._setAbove.replace(/<[^>]*>/g, "").includes(w)) { released.delete(m); tailRel.delete(m); } }
+		const releasedHtml = [cellLead?.html || bundle._cellLesson || "", this.#pairedLead(bundle, tpl, run), reoHtml(reoTables.before), [...released].map(relHtml).join("\n")]
 			.filter(Boolean).join("\n");
 		// an activity-owned box hands the released tail to its caller, which ships it after the activity box closes
 		// (tail_body_release.owned_after_box; env BOXTAILAFTER_OFF)
@@ -21768,6 +21816,25 @@ ${nx.blackAfter ?? ""}`;
 		}
 		return (releasedHtml ? releasedHtml + "\n" : "") + inlineHtml + (trailingHtml ? "\n" + trailingHtml : "");
 	};
+
+	/** THE TASK'S INSTRUCTIONS IN TWO LANGUAGES: the rows of a held task's table that pair a heading or a paragraph in English and in Māori
+	 *  stand over the box, each cell as far as its first answer mark, request or picture (interactive_placeholder.paired_lead; env REOPAIRLEAD_OFF). */
+	static #pairedLead(bundle, tpl, run) {
+		const c = tpl?.paired_lead;
+		if (!c?.enabled || !run._twoLanguages || (typeof process !== "undefined" && process.env && process.env[c.env])) return "";
+		const m = (bundle.memberItems ?? []).find((x) => x?.type === "table"), RED = "\u{1f534}\\[RED TEXT\\]([\\s\\S]*?)\\[\\/RED TEXT\\]\u{1f534}", str = (x) => String(x?.text ?? x ?? "");
+		if (!m || BilingualBuilder.bilingualHeader(m.block)) return "";
+		const open = new RegExp("^[\\s*]*" + RED, "u"), tag = new RegExp(c.tag, "i"), stop = new RegExp(c.stop, "u"), code = new RegExp(c.reference, "i"), data = new RegExp(c.data_line, "u"), num = /^[\s*]*\d+[.)]\s/, out = [], sep = DataService.Data.InputDocRules?.table_markers?.in_cell_line_break ?? " / ";
+		for (const row of m.block?.rows ?? []) {
+			const cells = (row ?? []).map(str);
+			const two = cells.slice(0, 2).map((t) => { const o = t.match(open), g = o?.[1].trim().match(tag); return g ? { g: g[1], rest: t.slice(o[0].length) } : null; });
+			if (two.length < 2 || !two[0] || !two[1] || two[0].g.toLowerCase() !== two[1].g.toLowerCase() || cells.slice(2).some((t) => t.trim())) { if (out.length) break; continue; }
+			const cut = two.map((x) => { const keep = []; for (const l0 of x.rest.split(sep).flatMap((y) => y.split(/\n|\s·\s/))) { const w = l0.replace(new RegExp(RED, "gu"), (r, y) => (y.trim().length <= 2 ? y : r)), l = /[.?!][\s*]*$/.test(w) ? w : l0; if (code.test(l.trim())) continue; if (stop.test(l) || (x.g.toLowerCase() === "body" && data.test(l.replace(/[*_]/g, "").trim()))) { while (keep.length && num.test(keep.at(-1))) keep.pop(); break; } keep.push(l); } return keep.join(sep).trim(); });
+			if (!cut[0] || !cut[1]) break;
+			out.push(two.map((x, k) => "\u{1f534}[RED TEXT] [" + x.g + "] [/RED TEXT]\u{1f534}" + cut[k]));
+		}
+		return out.length ? BilingualBuilder.bilingualRows({ ...m.block, rows: out }, run, 0, this.#norm).join("\n") : "";
+	}
 
 	/**
 	 * The bilingual content tables an un-built bundle captured as members: the LEADING run (before any other content member)

@@ -73,6 +73,15 @@ class PageSplitter {
 			blocks = blocks.flatMap((b) => (typeof b.text === "string" && (b.links?.length || /https?:/.test(b.text)) && b.text.search(isRe) >= 0
 				? b.text.split("\n").filter((l) => l.trim()).map((l) => ({ ...b, text: l.replace(isRe, _is.tag), links: (b.links ?? []).filter((k) => String(k?.text ?? "").trim() && l.includes(k.text)) })) : [b]));
 		}
+		// a heading tag typed on a new line inside another heading's red words opens its own line (red_runs.heading_after_heading; env HEADAFTERHEAD_OFF)
+		const _hh = DataService.Data.InputDocRules?.red_runs?.heading_after_heading;
+		if (_hh && _hh.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[_hh.env ?? "HEADAFTERHEAD_OFF"])) {
+			const hhRe = new RegExp(_hh.pattern, "iu");
+			blocks = blocks.flatMap((b) => {
+				const m = b.kind !== "table" && typeof b.text === "string" && !(b.links ?? []).length ? hhRe.exec(b.text) : null;
+				return m ? [{ ...b, text: `${m[1].trimEnd()} [/RED TEXT]\u{1f534}` }, { ...b, text: `\u{1f534}[RED TEXT] ${b.text.slice(m[0].length).trimStart()}` }] : [b];
+			});
+		}
 		const tidied = this.#highlighterSpelling([...this.#numberedTitleBlocks(this.#blackPageTagBlocks(this.#blackInstructionBlocks(this.#layoutInstructionBlocks(blocks))))]);
 		// a line that only names the box's colour prints nothing (red_runs.box_colour_words; env BOXCOLOUR_OFF)
 		const _bc = DataService.Data.InputDocRules?.red_runs?.box_colour_words;

@@ -2405,6 +2405,8 @@ class BilingualBuilder {
 				while ((mm = t.match(/^\s*\[[^\]]+\]\s*/))) t = t.slice(mm[0].length);
 				// the widget tag's own words («[Interactive] Carousel») are its label, not prose (dual_language.widget_label_drop)
 				if (wlLead && wlLead.test(part.trim()) && wlLabel.test(t.replace(/\*/g, "").trim())) continue;
+				const wm = wl?.more;   // the other names writers give a widget, and how its card is to look (widget_label_drop.more; env REOWIDGETWORD_OFF)
+				if (wm?.enabled && !(typeof process !== "undefined" && process.env && process.env[wm.env]) && new RegExp(wm.lead, "i").test(part.trim()) && new RegExp(wm.label, "iu").test(t.replace(/\*/g, "").trim())) continue;
 				// the writer's request for a sound file («audio - ha») is the developer's, never a line of the learner's page (dual_language.audio_label_drop)
 				if (alRe && alRe.test(t.replace(/\*/g, "").trim())) continue;
 				buf.push(t);

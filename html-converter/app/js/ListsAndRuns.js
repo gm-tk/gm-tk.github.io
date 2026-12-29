@@ -2110,6 +2110,19 @@ class ListsAndRuns {
 	 * @returns {string} the page with every info value cased and stopped
 	 */
 	static InfoTextCase(html, run) {
+		return ListsAndRuns.#infoTextCase(html, run);
+	}
+
+	/** A hover phrase and its meaning still joined in a title that is printed as typed: the phrase becomes the hover word, and inside a tag, a comment or the page's own title only the phrase stays (info_trigger_inline.phrase_before; env TRIGPHRASE_OFF). */
+	static PhraseTriggerLeft(html) {
+		const c = DataService.Data.EmitTemplates.elements?.info_trigger_inline?.phrase_before;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "TRIGPHRASE_OFF"]) || !String(html).includes("\uE005")) return html;
+		const pair = /\uE005([^\uE000-\uE006]*)\uE006\uE000([^\uE000-\uE006]*)\uE001/gu;
+		return String(html).replace(/<title>[\s\S]*?<\/title>|<!--[\s\S]*?-->|<[^>]*>/gu, (t) => t.replace(pair, "$1"))
+			.replace(pair, (m, w, d) => '<span class="infoTrigger" info="' + d.replace(/<[^>]+>/g, "").replace(/"/g, "&quot;") + '">' + w + "</span>");
+	}
+
+	static #infoTextCase(html, run) {
 		const c = DataService.Data.EmitTemplates.elements?.info_trigger_text_case;
 		if (!c || c.enabled === false || !String(html).includes("infoTrigger")) return html;
 		if (typeof process !== "undefined" && process.env && process.env[c.env ?? "INFOCASE_OFF"]) return html;

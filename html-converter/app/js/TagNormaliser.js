@@ -589,6 +589,12 @@ class TagNormaliser {
 		if (fold && tags.length > 1 && !(typeof process !== "undefined" && process.env && process.env[fold.env]) && new RegExp(fold.box_pattern, "i").test(s)) {
 			for (let k = tags.length - 1; k >= 0; k--) if (tags[k].tag === "dropdown") tags.splice(k, 1);
 		}
+		// «[Dropbox][Engagement Trigger][activity choice clickdrop]»: the upload box named beside a real request (_meta.upload_beside_request; env UPLOADBESIDE_OFF)
+		const ubr = this.#lexicon?._meta?.upload_beside_request;
+		if (ubr?.enabled && tags.length > 1 && !(typeof process !== "undefined" && process.env && process.env[ubr.env]) && new RegExp(ubr.pattern, "i").test(s) && !new RegExp(ubr.not, "i").test(s)
+			&& tags.some((t) => t.tag !== "dropdown" && t.directive === "INTERACTIVE")) {
+			for (let k = tags.length - 1; k >= 0; k--) if (tags[k].tag === "dropdown") tags.splice(k, 1);
+		}
 
 		// A TOGGLED spelling (_meta.toggled_aliases) only FILLS a span that resolved to no widget
 		// and no closer — it never competes with one: `[click drops end here]` stays a closer, `[Clickdrops or Tabs]`

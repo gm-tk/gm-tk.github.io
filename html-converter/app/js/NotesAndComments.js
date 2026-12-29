@@ -67,6 +67,20 @@
  */
 
 class NotesAndComments {
+	/** A whole paragraph, bullet, caption or heading written to the staff becomes a red Writers Note (red_flag.staff_lines; env STAFFLINE_OFF). */
+	static StaffLines(html) {
+		const rf = DataService.Data.EmitTemplates?.red_flag, c = rf?.staff_lines;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env])) return html;
+		const res = c.patterns.map((p) => new RegExp(p, "iu")), not = new RegExp(c.not, "i"), style = /style="[^"]*"/.exec(rf.cs_form)?.[0] ?? "";
+		const cut = html.indexOf('<div class="acks'), body = cut < 0 ? html : html.slice(0, cut);
+		return body.replace(/<!--[\s\S]*?-->|<(p|li|h[1-6])\b([^>]*)>((?:(?!<\/?(?:p|li|h[1-6]|t[dh]|div|ul|ol|table|img)\b)[\s\S])*)<\/\1>/g, (all, tag, attrs, inner, at) => {
+			if (!tag || (tag[0] === "h" && /class="accHead">\s*$/.test(body.slice(Math.max(0, at - 60), at))) || /\bcv2-|\back/.test(attrs) || /\bcv2-/.test(inner)) return all;
+			const t = inner.replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+			if (not.test(t) || !res.some((r) => r.test(t))) return all;
+			const lang = (/\s(?:eng|reo)(?=\s|$)/.exec(attrs)?.[0] ?? ""), el = tag === "li" ? "li" : "p";
+			return "<" + el + lang + ' class="cv2-note" ' + style + ">Writers Note: " + inner.replace(/<\/?(?:b|i|strong|em)\b[^>]*>/g, "").trim() + "</" + el + ">";
+		}) + (cut < 0 ? "" : html.slice(cut));
+	}
 
 	/**
 	 * THE instruction-note emitter — the ONE place in the whole converter
