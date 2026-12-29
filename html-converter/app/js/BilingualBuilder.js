@@ -354,7 +354,7 @@ class BilingualBuilder {
 					...pieces.map((x, k) => Utils.FillTemplate(d.tile, { n: k + 1, text: Utils.EscapeHtml(x) })), d.drag_close, d.row_close].join("\n"));
 				continue;
 			}
-			if (!lead.length || choices.length < 2 || choices.filter((x) => x.right).length !== 1) return null;
+			if ((!lead.length && !(toDrag && block?._gapAlone)) || choices.length < 2 || choices.filter((x) => x.right).length !== 1) return null;
 			if (choices.some((x) => !x.text || /[\[\]]|https?:|^_+$/.test(x.text) || x.text.split(" ").length > c.max_words)) return null;
 			if (new Set(choices.map((x) => x.text)).size !== choices.length) return null;
 			if (toDrag) {
@@ -368,6 +368,265 @@ class BilingualBuilder {
 				...choices.map((x) => Utils.FillTemplate(c.option, { value: x.right ? c.right : "", text: Utils.EscapeHtml(x.text) })), "</div>", "</div>"].join("\n"));
 		}
 		return [toDrag ? d.open : c.open, ...out, toDrag ? d.close : c.close].join("\n") + (names.length ? "\n" + NotesAndComments.redFlag(Utils.FillTemplate(c.note, { names: names.join(" ¦ ") }), run, "designer") : "");
+	}
+
+	/**
+	 * The bilingual activity typed as a table under its own request (elements.dual_language.embedded_tables; env BILEMBED_OFF).
+	 * `build(type, block)` tries the kind of activity the writer named. Null when the table is none of the forms.
+	 */
+	static EmbeddedTable(bundle, run, norm, build) {
+		const c = DataService.Data.EmitTemplates?.elements?.dual_language?.embedded_tables;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "BILEMBED_OFF"])) return null;
+		const re = (p) => new RegExp(p, "iu"), fill = Utils.FillTemplate, esc = Utils.EscapeHtml;
+		const flat = (x) => String(x ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").replace(/\*/g, "").replace(/\s+/g, " ").trim();
+		const members = bundle?.memberItems ?? [];
+		if (members.some((m) => m?.type === "black" && flat(m.text) && !/^\p{Lu}{2,4}$/u.test(flat(m.text))) || members.some((m) => !["tag", "table", "black"].includes(m?.type))) return null;
+		const tables = [...new Set([...(bundle?.tables ?? []), ...members.filter((m) => m.type === "table").map((m) => m.block)])].filter(Boolean);
+		let ask = [...new Set([bundle?.activityOwner, ...(bundle?.openerItems ?? []), ...members])].filter((m) => m?.type === "tag").map((m) => flat(m.text) + " " + flat(m.blackAfter)).join(" / ");
+		// the marker line, the two-language header and the instructions stand on the page already: the task's own rows are what is left
+		const left = [], said1 = [];
+		let inOne = false;
+		for (const t of tables) {
+			const rows = (t.rows ?? []).filter((r) => Array.isArray(r) && r.some((x) => flat(x)));
+			let from = 0;
+			const told = [];
+			for (; from < rows.length; from++) {
+				const said = rows[from].map(flat).filter(Boolean);
+				if (re(c.marker).test(said[0]) && said.length === 1) { ask += " " + said[0]; continue; }
+				if (this.bilingualHeader({ rows: [rows[from]] }) || said.every((x) => /^\[\s*(?:h[1-6]|body)\s*\]/i.test(x) && x.length > 8) && !(said.length === 1 && said[0].split(/\s\/\s/).length > 5)) { told.push(rows[from].map((x) => String(x ?? "").replace(/\u{1f534}\[RED TEXT\]\s*\[\s*interactive\s*\][^\[]*\[\/RED TEXT\]\u{1f534}/giu, ""))); continue; }
+				break;
+			}
+			// (an instruction table with no «English | Māori» row of its own is on the page already)
+			if (told.length && from < rows.length) inOne = true;
+			if (told.length && (from < rows.length || this.bilingualHeader({ rows: [told[0]] }))) said1.push({ ...t, rows: told });
+			if (from < rows.length) left.push({ ...t, rows: rows.slice(from) });
+		}
+		if (left.length !== 1 || !re("^\\W*(?:activity|interactive|please|drag|memory|carousel|the\\s+table)").test(ask) || re(c.decline_ask).test(ask)) return null;
+		const block = left[0], tick = re(c.tick), names = [];
+		if (bundle._said && block.rows.some((r) => r.some((x) => /^(?:tick|cross)\s+column\b/i.test(flat(x).replace(/^\W+/, ""))))) return null;
+		const words = (x) => flat(x).replace(/\[[^\]]*\]/g, " ").replace(/https?:\S+/g, " ").replace(/_/g, "").replace(/\s+/g, " ").trim();
+		const bare = (x) => words(x).replace(tick, "").trim();
+		const isSound = (x) => /\[\s*audio(?!\s*hover)|^audio\s+of\s/i.test(flat(x)), isPic = (x) => /\[\s*image/i.test(flat(x));
+		// one cell as the page shows it: its picture, its recording, or its words
+		const show = (x) => {
+			if (isPic(x)) { const m = this.bilingualSplit(x, run, norm, block.wtPage, block.links).media; return m.length ? m.join("\n") : null; }
+			if (isSound(x)) { const n = bare(x).replace(/^audio\s+of\s+/i, ""); if (!n) return null; names.push(n); return fill(c.sound, { name: esc(n) }); }
+			const t = bare(x); return t && !/[\[\]]|^(?:image|picture)\s+of\s/i.test(t) ? "<p>" + esc(t) + "</p>" : null;
+		};
+		const done = (html) => {
+			// a mark of the writer's own left in the words is an answer shown to the learner: not read right, so left as it is
+			if (html === null || (bundle._said && /[✔✓√]|\bü|ü\b/.test(html))) return null;
+			bundle.realisedTables = true;
+			bundle._embedded = new RegExp(c.plain_request, "iu");
+			// the task's instructions, in both languages, stand over it
+			const lead = (bundle._said ? [] : said1).flatMap((t) => (t.rows.length === 1 && this.bilingualHeader(t) ? [] : this.bilingualRows(t, run, undefined, norm)));
+			const out = (lead.length ? lead.join("\n") + "\n" : "") + html.replace(/\{reset\}/g, c.reset) + (names.length ? "\n" + NotesAndComments.redFlag(fill(c.note, { names: names.join(" ¦ ") }), run, "designer") : "");
+			return inOne && !bundle._said ? "<!--cv2-emb-->" + out + "<!--/cv2-emb-->" : out;
+		};
+		let rows = block.rows;
+		// «Line 1 ║ …»: the writer's own row numbers are not part of the task
+		if (rows.length > 2 && rows[0].length > 2 && /^line\s*(?:number|no\.?)?$/i.test(flat(rows[0][0])) && rows.slice(1).every((r) => /^line\s*\d+$/i.test(flat(r[0])))) rows = rows.map((r) => r.slice(1));
+		const width = Math.max(...rows.map((r) => r.length));
+		const cell = (r, k) => r?.[k] ?? "";
+
+		// one cell of words
+		if (rows.length === 1 && width === 1) {
+			const lines = String(rows[0][0] ?? "").split(/\s+\/\s+/).filter((x) => flat(x));
+			if (lines.length < 4) return null;
+			const red = /\u{1f534}\[RED TEXT\]\s*([\s\S]*?)\s*\[\/RED TEXT\]\u{1f534}/gu;
+			const parts = [...new Set([...lines.join(" / ").matchAll(red)].map((m) => flat(m[1])))];
+			if (parts.length === 1 && !tick.test(parts[0]) && parts[0].length > 1 && lines.every((x) => new RegExp(red.source, "u").test(x)) && lines.some((x) => flat(x) !== parts[0])) {
+				const v = esc(parts[0]), span = fill(c.select.span, { v });
+				return done([fill(c.select.open, { v }), ...lines.map((x) => fill(c.select.word, { text: x.split(new RegExp(red.source.replace("(", "(?:"), "u")).map((y) => esc(y.replace(/\*/g, "").trim())).join(span) })), c.select.close].join("\n"));
+			}
+			// the right ones ticked, the others not: the right ones go into the box
+			const items = lines.filter((x) => !/^\[/.test(flat(x))).map((x) => ({ right: tick.test(flat(x)), text: flat(x).replace(tick, "").replace(/\s+x$/i, "").trim() }));
+			if (items.length < 4 || items.some((x) => !x.text || /[\[\]]/.test(x.text) || x.text.length > 30)) return null;
+			return done(this.#embeddedBox(items.map((x) => ({ right: x.right, html: "<p>" + esc(x.text) + "</p>" })), c));
+		}
+		// «kai x2 / pai x 2»: each word is a pair of cards
+		if (width === 1 && /\bmemory/i.test(ask) && rows.length >= 3 && rows.every((r) => /\bx\s*2\s*$/i.test(words(r[0])))) {
+			const w = rows.map((r) => words(r[0]).replace(/\s*x\s*2\s*$/i, "").trim());
+			const html = typeof build === "function" && w.every(Boolean) ? build("memoryGame", { ...block, links: [], rows: [["Card", "Match"], ...w.map((x) => [x, x])] }) : null;
+			if (html && rows.every((r) => isSound(r[0]))) names.push(...w);
+			return html ? done(html) : null;
+		}
+		if (width < 2 || rows.length < 2) return null;
+		let head = [...Array(width).keys()].map((k) => flat(cell(rows[0], k))), body = rows.slice(1);
+		const headless = isSound(head[0]) && /\bitem\b/i.test(head[0]) || rows[0].some((x) => tick.test(flat(x)));
+		// a grid of words or recordings, the right ones ticked wherever they stand
+		if (headless && rows.some((r) => tick.test(flat(r[0])))) {
+			const on = [...new Set(rows.flat().filter((x) => tick.test(flat(x))).map(bare))];
+			if (on.length === 1 && re(c.pick_ask).test(ask) && !re("\\bdrag").test(ask)) {
+				if (rows.flat().some((x) => /[\[\]]/.test(words(x)) || isSound(x) || isPic(x))) return null;
+				const v = esc(on[0]);
+				return done([fill(c.select.open, { v }).replace("oneSelect\"", "oneSelect\" layout=\"table\""), c.select.grid_open,
+					...rows.map((r) => fill(c.select.grid_row, { cells: r.filter((x) => flat(x)).map((x) => fill(c.select.grid_cell, { text: fill(c.select.span, { v: esc(bare(x)) }) })).join("\n") })), c.select.grid_close, c.select.close].join("\n"));
+			}
+			const items = rows.flat().filter((x) => flat(x)).map((x) => ({ right: tick.test(flat(x)), html: show(x) }));
+			return items.some((x) => !x.html) ? null : done(this.#embeddedBox(items, c));
+		}
+		if (headless) { head = rows[0].map((x, k) => (k ? "Choice " + k : isSound(x) ? "Audio" : isPic(x) ? "Picture" : "Text")); body = rows; }
+		head = head.map((x) => x.replace(/^\[H\d\]\s*/i, "").trim());
+		const state = (x) => { const t = bare(x); return tick.test(flat(x)) && t.split(" ").length <= 2 ? 1 : !flat(x) ? 0 : re(c.yes).test(t) || re(c.no).test(t) ? 2 : 3; };
+
+		// «Audio ║ To go into the box» with yes / no
+		if (width === 2 && body.every((r) => re(c.yes).test(bare(cell(r, 1))) || re(c.no).test(bare(cell(r, 1)))) && /\bbox\b/i.test(head[1])) {
+			const items = body.map((r) => ({ right: re(c.yes).test(bare(cell(r, 1))), html: show(cell(r, 0)) }));
+			return items.some((x) => !x.html) ? null : done(this.#embeddedBox(items, c));
+		}
+		// columns that only hold ticks or yes / no words: which column is right for each row
+		let from = width;
+		while (from > 1 && body.every((r) => state(cell(r, from - 1)) < 3)) from--;
+		const cols = width - from;
+		if (cols >= 2) {
+			const at = body.map((r) => {
+				const st = [...Array(cols).keys()].map((k) => state(cell(r, k + from)));
+				const t = st.filter((x) => x === 1).length, f = st.filter((x) => x === 2).length;
+				return t === 1 ? st.indexOf(1) : t === 0 && f === 1 ? st.indexOf(2) : -1;
+			});
+			if (at.some((x) => x < 0)) return null;
+			const label = [...Array(cols).keys()].map((k) => (headless ? bare(cell(body[0], k + from)) : head[k + from].replace(/\s*\((?:true|false)\)\s*$/i, "")).trim());
+			// a column with no name of its own is named by the one word it holds («āe ║ kāo» under «Auto Check»)
+			label.forEach((x, k) => { const own = [...new Set(body.map((r) => bare(cell(r, k + from))).filter(Boolean))]; if ((!x || /^auto\s*check$/i.test(x)) && own.length === 1) label[k] = own[0]; });
+			if (label.some((x) => !x || /[\[\]]|^auto\s*check$/i.test(x)) || new Set(label).size < cols) return null;
+			const lead = body.map((r) => { const l = [...Array(from).keys()].filter((k) => flat(cell(r, k))).map((k) => show(cell(r, k))); return l.length && l.every(Boolean) ? l.join("\n") : null; });
+			if (lead.some((x) => !x)) return null;
+			if (cols === 2) return done([fill(c.radio.open, { a: esc(label[0]), b: esc(label[1]) }), ...lead.map((x, i) => fill(c.radio.row, { lead: x, answer: String(at[i] === 0) })), c.radio.close].join("\n"));
+			const q = DataService.Data.EmitTemplates.elements.dual_language.row_quiz;
+			return done([q.open, ...lead.map((x, i) => [q.question_open, x, '<div class="mcqOptions">', ...label.map((t, k) => fill(q.option, { value: at[i] === k ? q.right : "", text: esc(t) })), "</div>", "</div>"].join("\n")), q.close].join("\n"));
+		}
+		// a question a row: the row quiz reads it, its recorded choices by the words they say
+		if (!(width === 2 && head.every((h) => /\bchunk$/i.test(h)))) {
+			const say = (x) => (isSound(x) && !isPic(x) ? words(x) : x);
+			const drag = /\bdrag|\bdrop/i.test(ask);
+			const h2 = head.map((x) => { for (const [p, to] of c.heads) if (re(p).test(x)) return to; return x; }).map((x, k) => (k && (isSound(cell(body[0], k)) && /^audio\s*\d$/i.test(x) || drag && /^word\s*\d$/i.test(x)) ? "Chunk " + k : x.replace(/\s*\[\s*audio\s*hover\s*\]\s*$/i, "").trim() || x));
+			const isPick = (h) => /\bchoice|\boption|chunk/i.test(h) || !h;
+			const r2 = body.map((r) => [...Array(width).keys()].map((k) => (/^letters$/i.test(h2[k] ?? "") ? flat(cell(r, k)).replace(/\s+ü(?=\s|$)/g, "ü").split(" ").join(" / ") : isPick(h2[k] ?? "") ? say(cell(r, k)) : String(cell(r, k)).replace(/\[\s*missing\s+(?:word|syllable|letter)\s*\]/gi, "_____"))));
+			// the word printed beside its own recording gives the answer away: only the recording is asked
+			const wk = h2.findIndex((h) => /^(?:text|word)$/i.test(h)), sk = [...Array(width).keys()].filter((k) => !isPick(h2[k] ?? "") && isSound(cell(body[0], k)));
+			if (wk >= 0 && sk.length === 1 && body.every((r) => bare(cell(r, wk)) === bare(cell(r, sk[0])))) { h2.splice(wk, 1); for (const r of r2) r.splice(wk, 1); }
+			const spoken = body.flatMap((r) => [...Array(width).keys()].filter((k) => isPick(h2[k] ?? "") && isSound(cell(r, k))).map((k) => bare(cell(r, k))));
+			// «Correct choice ║ Incorrect choice 1»: the column says which is right, so its place in the row is not kept
+			const good = head.findIndex((h) => /^correct\s+(?:choice|answer|option)$/i.test(h)), bad = head.map((h, k) => (/^incorrect\s+(?:choice|answer|option)\b/i.test(h) ? k : -1)).filter((k) => k >= 0);
+			if (good > 0 && bad.length) { const ks = [good, ...bad].sort((a, b) => a - b); ks.forEach((k, i) => { h2[k] = "Choice " + (i + 1); }); r2.forEach((r, n) => { const v = ks.map((k) => (k === good ? r[k] + " ✔" : r[k])); ks.forEach((k, i) => { r[k] = v[(i + n + 1) % ks.length]; }); }); }
+			const quiz = this.#rowQuiz({ ...block, _gapAlone: true, rows: [r2[0].map((_, k) => (h2[k] ?? "").replace(/^letters$/i, "Choice")), ...r2] }, run, norm, ask.replace(/\[?\s*carousel\s*\]?|\bslides?\b/gi, " "));
+			const html = quiz && /\bcarousel\b/i.test(ask) ? this.#embeddedSlides(quiz, c) : quiz;
+			if (html) { names.push(...spoken); return done(html); }
+		}
+		// a sentence with numbered gaps, their words in columns of their own or numbered in one cell
+		{
+			const at = head.findIndex((h) => /^(?:sentence|text)$/i.test(h)), gap = /(?:\[\s*(?:word\s*)?(\d)\s*\])\s*_*/gi;
+			const w = head.map((h, k) => (/^(?:correct|missing)\s+words?\b/i.test(h) ? k : -1)).filter((k) => k >= 0);
+			if (at >= 0 && w.length && w[0] > at && re("\\bdrag|\\bdrop").test(ask)) {
+				const q = DataService.Data.EmitTemplates.elements.dual_language.row_quiz.drag, out = [];
+				for (const r of body) {
+					const t = flat(cell(r, at)), n = [...t.matchAll(gap)].map((m) => +m[1]);
+					const said = w.length > 1 ? w.map((k) => bare(cell(r, k))) : flat(cell(r, w[0])).split(/\s+\/\s+/).map((x) => x.replace(/^\[\s*\d\s*\]\s*/, "").trim());
+					if (n.length < 2 || n.length !== said.length || n.some((x, i) => x !== i + 1) || said.some((x) => !x || /[\[\]]/.test(x))) return null;
+					const lead = [...Array(width).keys()].filter((k) => k !== at && !w.includes(k) && flat(cell(r, k))).map((k) => show(cell(r, k)));
+					if (lead.some((x) => !x)) return null;
+					out.push([q.row_open, ...lead, this.#embeddedGaps(esc(t).replace(gap, (m, k) => fill(q.drop, { n: k })).replace(/\s+([.?!,])/g, "$1").replace(/\.\s*\.$/, "."), said, q), q.row_close].join("\n"));
+				}
+				const html = [q.open, ...out, q.close].join("\n");
+				return done(/\bcarousel\b/i.test(ask) ? this.#embeddedSlides(html, c) : html);
+			}
+		}
+		// «1st ae ║ 2nd ae» over «o a ü i u eü»: the letters that make the sound, once a cell
+		if (body.length === 1 && head.every((h) => /^\d(?:st|nd|rd|th)\s+\p{L}{2}\b/u.test(h)) && re("\\bdrag|\\bdrop").test(ask)) {
+			const q = DataService.Data.EmitTemplates.elements.dual_language.row_quiz.drag, out = [];
+			for (let k = 0; k < width; k++) {
+				const goal = [.../\s(\p{L}{2})\b/u.exec(head[k])[1]], seen = new Set();
+				const tiles = flat(cell(body[0], k)).replace(/\s+ü(?=\s|$)/g, "ü").split(" ").map((x) => ({ right: /.ü$/.test(x), text: x.replace(/(.)ü$/, "$1") }));
+				const opt = tiles.map((x) => { const i = x.right && !seen.has(x.text) ? goal.indexOf(x.text) + 1 : 0; if (i) seen.add(x.text); return i; });
+				if (seen.size !== 2) return null;
+				let spare = 2;
+				out.push([q.row_open, q.drag_open, fill(q.line, { text: k + 1 + ". " + fill(q.drop, { n: 1 }) + " " + fill(q.drop, { n: 2 }) }), q.tiles_open, ...tiles.map((x, i) => fill(q.tile, { n: opt[i] || ++spare, text: esc(x.text) })), q.drag_close, q.row_close].join("\n"));
+			}
+			return done([q.open, ...out, q.close].join("\n"));
+		}
+		// a heading and its own items a row
+		if (width >= 3 && /\b(?:group|column)\s+heading\b/i.test(head[0]) && head.slice(1).every((x) => /^correct\b/i.test(x))) {
+			const heads = body.map((r) => { const t = bare(cell(r, 0)).split(" ")[0]; return t ? "<p><b>" + esc(t) + "</b></p>" : null; });
+			const items = body.map((r) => r.slice(1).filter((x) => flat(x)).map(show));
+			if (heads.some((x) => !x) || items.some((x) => !x.length || x.some((y) => !y))) return null;
+			return done(this.#embeddedColumns(heads.map((h, i) => ({ head: h, items: items[i] })), [], c));
+		}
+		// pairs: the last column is what is dragged to the rest of its row
+		if (!(bundle._said && /\bmemory|\bflip/i.test(ask)) && (re("\\bdrag|\\bdrop|\\bmatch|\\bmuddle").test(ask) || (width === 2 && head.every((h) => /\bchunk$/i.test(h)))) && (width === 2 || (width === 3 && /picture|image/i.test(head[0]))) && body.length >= 3 && body.length <= 10) {
+			const last = body.map((r) => flat(cell(r, width - 1)));
+			if (body.every((r) => [...Array(width).keys()].every((k) => flat(cell(r, k)))) && new Set(last).size === last.length && !last.some((x) => tick.test(x) || /\s\/\s/.test(x) || (bundle._said && /^(?:\p{L}\s+){2,}\p{L}$|\bletter\b/iu.test(x)))) {
+				const lead = body.map((r) => r.slice(0, width - 1).map(show)), drag = body.map((r) => show(cell(r, width - 1)));
+				if (!lead.flat().some((x) => !x) && !drag.some((x) => !x)) return done([c.match.open, ...lead.map((x) => fill(c.match.question, { x: x.join("\n") })), c.match.mid,
+					...drag.map((_, i) => fill(c.column.drop, { n: i + 1 })), c.match.drag_open, ...drag.map((x, i) => fill(c.column.drag, { n: i + 1, x })), c.match.close].join("\n"));
+			}
+		}
+		names.length = 0;
+		if (re("\\bword\\s*-?\\s*select|\\bcarousel|\\bslide").test(ask)) return null;
+		for (const [p, type] of c.named) if (re(p).test(ask) && typeof build === "function") { const html = build(type, block); return html ? done(html) : null; }
+		return null;
+	}
+
+	/**
+	 * The same table shapes where a bilingual section holds the table itself, outside any captured interactive: its
+	 * instructions stand on the page already, and its request is on its own marker row or in the table before it
+	 * (embedded_tables.loose; env EMBLOOSE_OFF). Null leaves the table to its hand-off box.
+	 */
+	static EmbeddedLoose(block, ask, run, norm) {
+		const c = DataService.Data.EmitTemplates?.elements?.dual_language?.embedded_tables?.loose;
+		if (!block || !c?.enabled || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		const bundle = { type: "interactive", openerItems: [{ type: "tag", text: "interactive " + String(ask || block._embAsk || "") }], tables: [block], memberItems: [], _said: true };
+		return this.EmbeddedTable(bundle, run, norm, null);
+
+	}
+
+	/** Whether the next table of the section is the task the marker table at item j asks for, and builds. */
+	static #embeddedNext(items, j, run, norm, block) {
+		for (let k = j + 1; k < (items?.length ?? 0); k++) {
+			const x = items[k];
+			if (x?.type === "black" && !String(x.text ?? "").trim()) continue;
+			if (x?.type !== "table" || x.consumedBy !== undefined) return false;
+			const ask = (block.rows ?? []).slice(0, 1).flat().join(" ") + " " + this.#askText(block);
+			if (this.EmbeddedLoose(x.block, ask, run, norm) === null) return false;
+			x.block._embAsk = ask;
+			return true;
+		}
+		return false;
+	}
+
+	/** An activity whose one table holds its instructions and its task goes on inside the activity box straight over it (embedded_tables). */
+	static EmbeddedJoin(html) {
+		if (typeof html !== "string" || !html.includes("<!--cv2-emb-->")) return html;
+		const over = /(<div class="activity)("[^>]*>(?:(?!<div class="activity["\s])[\s\S])*?)<\/div>\s*<\/div>\s*<\/div>\s*<\/div>\s*<\/div>\s*<div class="row">\s*<div class="col-md-(?:8|12) col-12">\s*<!--cv2-emb-->([\s\S]*?)<!--\/cv2-emb-->/g;
+		return html.replace(over, (m, a, b, x) => (/^"[^>]*>\s*<div class="row">\s*<div class="col-12">/.test(b) && (b.match(/<div\b/g) ?? []).length - (b.match(/<\/div>/g) ?? []).length === 2 ? a + " interactive" + b + "\n" + x + "\n</div>\n</div>\n</div>" : m)).replace(/<!--\/?cv2-emb-->/g, "");
+	}
+
+	/** Each small activity of a set on its own slide. */
+	static #embeddedSlides(html, c) {
+		const q = DataService.Data.EmitTemplates.elements.dual_language.row_quiz.drag;
+		if (!html.startsWith(q.open + "\n" + q.row_open)) return html;
+		const inner = html.slice(q.open.length + 1, html.lastIndexOf(q.close)).split("\n" + q.row_open + "\n").map((x, i) => (i ? x : x.slice(q.row_open.length + 1)));
+		const tail = html.slice(html.lastIndexOf(q.close) + q.close.length);
+		if (inner.length < 2 || inner.some((x) => (x.match(/<div\b/g) ?? []).length + 1 !== (x.match(/<\/div>/g) ?? []).length)) return html;
+		return [c.slides.open, ...inner.map((x) => c.slides.item + "\n" + x.trimEnd()), c.slides.close].join("\n") + tail;
+	}
+
+	static #embeddedGaps(line, words, q) {
+		const n = words.length, at = words.map((_, i) => (i + Math.ceil(n / 2)) % n);   // the tiles never stand in the sentence's own order
+		return [q.drag_open, Utils.FillTemplate(q.line, { text: line }), q.tiles_open, ...at.map((i) => Utils.FillTemplate(q.tile, { n: i + 1, text: Utils.EscapeHtml(words[i]) })), q.drag_close].join("\n");
+	}
+
+	/** One box for the right items, the others left out of it. */
+	static #embeddedBox(items, c) {
+		const right = items.filter((x) => x.right);
+		if (!right.length || right.length === items.length) return null;
+		return this.#embeddedColumns([{ head: "", items: right.map((x) => x.html), same: true }], items.filter((x) => !x.right).map((x) => x.html), c, items);
+	}
+
+	static #embeddedColumns(cols, spare, c, order) {
+		const fill = Utils.FillTemplate, k = c.column;
+		return [k.open, ...cols.map((x, i) => fill(k.col, { head: x.head, drops: x.items.map(() => fill(k.drop, { n: i + 1 })).join("\n") })), k.mid,
+			...(order ? order.map((x) => fill(k.drag, { n: x.right ? 1 : 2, x: x.html })) : [...cols.flatMap((x, i) => x.items.map((y) => fill(k.drag, { n: i + 1, x: y }))), ...spare.map((y) => fill(k.drag, { n: cols.length + 1, x: y }))]), k.close].join("\n");
 	}
 
 	/** Whether the next table of the section builds as a row quiz: the box repeating the request over it is then not needed. */
@@ -901,6 +1160,9 @@ class BilingualBuilder {
 				const rowQuiz = this.#rowQuiz(nx.block, run, norm, nx.block._rowQuizAsk ?? "");
 				if (rowQuiz) { inner.push(rowQuiz); hasWidget = true; continue; }
 				if (mFrom && this.#rowQuizNext(bodyItems, j, run, norm, this.#askText(nx.block))) continue;
+				const own = this.EmbeddedLoose(nx.block, nx.block._rowQuizAsk, run, norm);
+				if (own) { inner.push(own); hasWidget = true; continue; }
+				if (mFrom && this.#embeddedNext(bodyItems, j, run, norm, nx.block)) continue;
 				inner.push(this.UnbuiltBox(TablesAndGrids.contentTable(nx.block, run, true, norm), nx.block, run,
 					"a data table in a bilingual section (an audio-item list, a word bank) — kept raw"));
 				if (this.#isWidgetDataTable(nx.block)) hasWidget = true;
@@ -1618,6 +1880,8 @@ class BilingualBuilder {
 						const dataBlock = { ...block, rows: rows.slice(dataFrom) };
 						const rowQuiz = this.#rowQuiz(dataBlock, run, norm, this.#askText({ rows: rows.slice(0, dataFrom) }));
 						if (rowQuiz) { out.push(rowQuiz); break; }
+						const own = this.EmbeddedLoose(dataBlock, rows.slice(0, dataFrom).flat().join(" "), run, norm);
+						if (own) { out.push(own); break; }
 						out.push(this.UnbuiltBox(TablesAndGrids.contentTable(dataBlock, run, true, norm), dataBlock, run,
 							"the data rows of a bilingual activity marker table — kept raw"));
 						break;
@@ -1639,6 +1903,8 @@ class BilingualBuilder {
 			} else {
 				const rowQuiz = this.#rowQuiz(block, run, norm, this.#askText(blocks[blocks.indexOf(block) - 1]));
 				if (rowQuiz) { out.push(rowQuiz); continue; }
+				const own = this.EmbeddedLoose(block, (blocks[blocks.indexOf(block) - 1]?.rows ?? []).flat().join(" "), run, norm);
+				if (own) { out.push(own); continue; }
 				out.push(this.UnbuiltBox(TablesAndGrids.contentTable(block, run, true, norm), block, run,
 					"a widget-spec or data table inside a bilingual activity box — kept raw"));
 			}

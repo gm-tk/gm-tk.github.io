@@ -320,6 +320,8 @@ class MediaBuilder {
 		const c = DataService.Data.EmitTemplates.image?.empty_twin;
 		if (!html) return html;
 		if (c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env ?? "EMPTYTWIN_OFF"])) html = String(html).replace(new RegExp(c.panel_twin, "g"), "$1$2");   // a panel whose picture has its box twice, the writer's words about it between them
+		// a character's name typed as the picture's label is the designer's, never a line of the lesson
+		if (c && c.name_line && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env ?? "EMPTYTWIN_OFF"])) html = String(html).replace(new RegExp(c.name_line, "gu"), (w, pic, name, ...a) => { const none = /text=image"/.test(pic); return (none && /^\s*<img\b(?![^>]*text=image")/.test(a.at(-1).slice(a.at(-2) + w.length)) ? "" : pic) + (none ? NotesAndComments.redFlag("[Image] " + name, run, "cs") : ""); });
 		if (!String(html).includes("data-cv2-na=")) return html;
 		const box = '<img\\b[^>]*data-cv2-na="([^"]*)"[^>]*>(?:\\s*<!--\\s*<img\\b[^>]*[^>]*>\\s*-->)?', real = '(?=<img\\b(?![^>]*data-cv2-na=)[^>]*(?:text=(?!image")|src="images/))';
 		const plain = (s) => String(s).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
@@ -503,7 +505,53 @@ class MediaBuilder {
 		return String(img).replace(/\s*\/?>$/, ` data-cv2-na="${Utils.EscapeHtml(q)}" />`);
 	}
 
-	static PlaceNotePicturesAndTwins(html, run) { return this.PlaceNotePictures(this.DropEmptyTwins(html, run), run); }
+	static PlaceNotePicturesAndTwins(html, run) { return this.PlaceWordPictures(this.PlaceNotePictures(this.DropEmptyTwins(html, run), run), run); }
+
+	/**
+	 * THE PICTURE THE WRITER PASTED UNDER THEIR WORDS SITS UNDER THOSE WORDS (Input_Doc_Rules.pasted_pictures.files_only
+	 * .place_after_words; env PASTEDWORDPIC_OFF). A picture on a line of its own after a learner's line is placed straight after
+	 * that line, when the line stands once on the page and nothing is shown there already. A still of a video, a button's icon, a
+	 * row of faces and a picture beside an address or a request stay on the interactives file's list.
+	 */
+	static PlaceWordPictures(html, run) {
+		const cfg = DataService.Data.InputDocRules?.pasted_pictures, c = cfg?.files_only?.place_after_words;
+		if (!c || c.enabled === false || !run?.pastedPictures || !html || (typeof process !== "undefined" && process.env && process.env[c.env ?? "PASTEDWORDPIC_OFF"])) return html;
+		const RED = /\u{1f534}?\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}?/gu, re = (k) => new RegExp(c[k], "iu");
+		const fold = (s) => Utils.Fold(String(s ?? "").replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").replace(/&quot;/g, "\"").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/[*_]/g, "")).replace(/^\s*(?:[•▪●]|\d{1,2}[.)])\s*/u, "").replace(/[^\p{L}\p{N}]+/gu, "");
+		const words = (s) => fold(String(s ?? "").split("\n").filter((l) => l.trim()).at(-1)?.replace(RED, " ").replace(/\[LINK:[^\]]*\]/g, " "));
+		// a video's own still (a JPEG of the size the video site gives it) shows where a video goes, not a picture
+		const still = (r) => { const b = r.bytes; if (!b || b[0] !== 0xff || b[1] !== 0xd8) return false; for (let i = 2; i + 8 < b.length;) { if (b[i] !== 0xff) { i++; continue; } const k = b[i + 1]; if (k >= 0xc0 && k <= 0xc3) return c.video_still.includes(((b[i + 7] << 8) | b[i + 8]) + "x" + ((b[i + 5] << 8) | b[i + 6])); i += 2 + ((b[i + 2] << 8) | b[i + 3]); } return false; };
+		const recs = [...run.pastedPictures.values()].filter((r) => r.admitted && !r.afterRed && !r.placed && !r.inCell && r.uses === 1 && !still(r) && r.where?.raw && !/\u{1f534}|\[/u.test(String(r.where.own ?? ""))
+			&& !re("not_after").test(r.where.raw) && !re("not_before").test(String(r.where.next ?? "")) && words(r.where.raw).length >= c.min_chars).sort((x, y) => (x.order ?? 0) - (y.order ?? 0));
+		const bi = recs.length ? html.indexOf("<div id=\"body\"") : -1;
+		if (bi < 0) return html;
+		const fi = html.indexOf("<div id=\"footer\"", bi), end = fi < 0 ? html.length : fi, spans = [];
+		for (const h of html.matchAll(new RegExp("<div class=\"[^\"]*\\b(?:" + c.not_inside + ")\\b[^\"]*\"", "g"))) {
+			const dv = /<(\/?)div\b[^>]*>/g; dv.lastIndex = h.index; let d = 0, x;
+			while ((x = dv.exec(html)) !== null) { d += x[1] ? -1 : 1; if (d === 0) { spans.push([h.index, x.index + x[0].length]); break; } }
+		}
+		const lines = [], tag = /<(p|li|h[1-6])\b([^>]*)>([\s\S]*?)<\/\1>/g; tag.lastIndex = bi; let m;
+		while ((m = tag.exec(html)) !== null && m.index < end) if (!/cv2-note/.test(m[2])) lines.push({ name: m[1], close: m.index + m[0].length - m[1].length - 3, at: m.index + m[0].length, start: m.index, text: fold(m[3]) });
+		const byAt = new Map();
+		for (const r of recs) {
+			const w = words(r.where.raw), nx = fold(String(r.where.next ?? "").replace(RED, " ")).slice(0, 30);
+			let hit = lines.map((x, i) => i).filter((i) => lines[i].text === w || (w.length > 40 && lines[i].text.endsWith(w)));
+			if (hit.length > 1) hit = hit.filter((i) => nx.length > 5 && lines[i + 1]?.text.startsWith(nx));
+			if (hit.length !== 1) continue;
+			const x = lines[hit[0]], y = lines[hit[0] + 1];
+			if (spans.some(([a, z]) => x.start >= a && x.start < z) || /<div crumb="[^"]*">\s*$/.test(html.slice(0, x.start).slice(-60))) continue;
+			// something is shown there already
+			if (/<img\b|<iframe\b|cv2-interactive/.test(html.slice(x.close, y && y.start - x.at < 4000 ? y.start : Math.min(end, x.at + 400)))) continue;
+			const last = x.name === "li" ? /^\s*<\/(?:ul|ol)>/.exec(html.slice(x.at)) : null, panel = /<div class="accHead">\s*$/.test(html.slice(0, x.start).slice(-60)) ? /^\s*<\/div>\s*<div class="accContent">/.exec(html.slice(x.at)) : null, at = last || panel ? x.at + (last ?? panel)[0].length : x.name === "li" ? x.close : x.at;
+			r.placed = true;
+			if (!byAt.has(at)) byAt.set(at, []);
+			// Word's own guess at what a picture shows is not its description
+			byAt.get(at).push(this.PastedImg(re("no_alt").test(String(r.alt ?? "")) ? { ...r, alt: "" } : r, run));
+		}
+		for (const at of [...byAt.keys()].sort((a, b) => b - a)) html = html.slice(0, at) + "\n" + byAt.get(at).join("\n") + html.slice(at);
+		if (byAt.size) run.AddNote?.("info", "MediaBuilder", `${[...byAt.values()].flat().length} pasted picture(s) placed after the writer's words they follow (place_after_words).`);
+		return html;
+	}
 
 	static PlaceNotePictures(html, run) {
 		const cfg = DataService.Data.InputDocRules?.pasted_pictures;

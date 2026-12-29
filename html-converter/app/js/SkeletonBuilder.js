@@ -571,6 +571,10 @@ class SkeletonBuilder {
 				while ((tm = tagRe.exec(out))) { depth += tm[1] ? -1 : 1; if (depth === 0) { end = tm.index; break; } }
 				if (end < 0) continue;
 				let inner = out.slice(h.at + h.len, end);
+				// open boxes hold no answer to check (typing.open_table; env TYPOPENTABLE_OFF)
+				if (cls === "typing" && !/ answer="/.test(inner) && !(typeof process !== "undefined" && process.env && process.env.TYPOPENTABLE_OFF)) continue;
+				// nor does a sort with no right answer (dragAndDrop.more_sorts.open; env DRAGNOANSWER_OFF)
+				if (cls === "dragAndDrop" && / option="any"/.test(inner) && !(typeof process !== "undefined" && process.env && process.env.DRAGNOANSWER_OFF)) continue;
 				for (const b of (w.drop_buttons ?? [])) {
 					inner = inner.replace(new RegExp(`\\n?[ \\t]*<div class="activityButton ${b}(?:\\s[^"]*)?">[^<]*</div>`, "g"), "");
 				}
@@ -732,6 +736,10 @@ class SkeletonBuilder {
 			const esc = String(run.moduleCode).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 			t = t.replace(new RegExp("^\\s*" + esc + "\\s*[\\-\u2013\u2014:]?\\s*", "i"), "");
 		}
+		// a title that goes on as a question after its colon is one title, no pair (lesson_bilingual_pair.one_title; env LOWORDSTITLE_OFF)
+		const one = cfg.one_title;
+		if (one && one.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[one.env])
+			&& new RegExp(one.pattern, "u").test(t)) return null;
 		let sep = seps.find((s) => t.includes(s));
 		if (!sep) {
 			// The SOFT separators

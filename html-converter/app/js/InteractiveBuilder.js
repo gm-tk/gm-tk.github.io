@@ -138,12 +138,381 @@ class InteractiveBuilder {
 		return Utils.FillTemplate(q.template, { index, id, ref, label, typeName, file: encodeURI(file) });
 	}
 
-	static Build({ bundle, run, templates, renderInline, renderProse, renderBlock, renderNested, renderTable, renderImage, renderButton } = {}) {
+	static Build(args = {}) {
+		return this.#dragPictureGaps(args) ?? this.#slidedQuiz(args) ?? this.#build(args) ?? this.#colourKeyed(args) ?? this.#dragColoured(args) ?? this.#typedColoured(args) ?? this.#reorderAsDrag(args) ?? this.#readsAs(args) ?? this.#quizAtLast(args);
+	}
+
+	/**
+	 * THE RIGHT ANSWERS TOLD BY THEIR COLOUR ALONE. A quiz no reader built, whose writer coloured or highlighted one choice of each
+	 * question and typed no other mark, is read once more with a tick beside each coloured choice. The words are put back when no
+	 * reader builds it. Data interactive_builders._colour_key; env COLOURKEY_OFF.
+	 */
+	static #colourKeyed(args) {
+		const { bundle, templates } = args, c = templates?._colour_key;
+		if (!c?.enabled || !bundle?.type || !(c.types ?? []).includes(bundle.type) || bundle._noBuild || bundle._tinted || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		const ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)), re = (k, f = "iu") => new RegExp(c[k], f), hold = (s) => String(s ?? "");
+		if (!ms.some((m) => m?.block?.tints || m?.block?.cellTints)) return null;
+		const all = ms.map((m) => hold(m?.text) + " " + hold(m?.blackAfter) + " " + (m?.block?.rows ?? []).flat().join(" ")).join("\n");
+		if (re("marked").test(all) || re("no_answers").test(all)) return null;
+		const letters = (s) => hold(s).replace(this.#redMarkerRe(), " ").replace(/[^\p{L}\p{N}]+/gu, ""), label = re("label", "u");
+		const edits = [], colours = new Map(); let marked = 0, plain = 0;
+		// one typed line: the choice is coloured whole, or one of the choices listed inside it is
+		const read = (line0, tints0) => {
+			// «Correct answer» in the colour of the answers is the writer's key, never a choice
+			const tints = tints0.filter((t) => !re("key_word").test(t.text)); let line = line0; for (const t of tints0) if (!tints.includes(t)) line = line.replace(t.text.trim(), "").trimEnd();
+			if (letters(line) && tints.some((t) => t.text.trim().length > line.trim().length && t.text.includes(line.trim()))) { marked++; colours.set(tints[0].color, 1); return line.trimEnd() + " ✅"; }
+			const own = tints.filter((t) => letters(t.text) && !/https?:/.test(t.text) && line.includes(t.text.trim())); if (!own.length) { if (letters(line)) plain++; return line; }
+			const bare = letters(line.replace(label, "")), sum = own.map((t) => letters(t.text.trim() === line.trim() ? t.text.replace(label, "") : t.text)).join("");
+			if (sum.length >= bare.length * c.min_share && own.every((t) => t.color === own[0].color)) { if (re("question").test(line)) return line; marked++; colours.set(own[0].color, 1); return line.replace(/\s+$/, "") + " ✅"; }
+			if (own.length === 1) {
+				const m = re("inline").exec(line); if (!m) return line;
+				const said = m.groups.set, list = said.split(re("between")).map((x) => x.trim()).filter((x) => letters(x)), hit = list.filter((x) => letters(x) && letters(own[0].text) === letters(x));
+				if (list.length < 2 || hit.length !== 1 || !letters(line.slice(0, m.index))) return line;
+				marked++; colours.set(own[0].color, 1); const clean = (x) => x.replace(/^[\s,;:]+|[\s,;:]+$/g, "");
+				return line.slice(0, m.index).trimEnd() + " " + c.keyed_line.replace("{choices}", () => list.map(clean).join(", ")).replace("{answer}", () => clean(hit[0]));
+			}
+			return line;
+		};
+		for (const m of ms) {
+			if (!m) continue; const b = m.block, tints = b?.tints ?? [];
+			if (Array.isArray(b?.rows)) { const T = b.cellTints; if (!T) continue; const same = (cell) => b.rows.flat().filter((x) => x === cell).length; for (const [ri, row] of b.rows.entries()) row.forEach((cell, k) => { const t = typeof cell !== "string" ? null : (T.rows === b.rows.length ? T.list.find((x) => x.r === ri && x.c === k && x.cell === cell) : same(cell) === 1 ? T.list.find((x) => x.cell === cell) : null)?.tints; if (!t) return; const v = cell.split(" / ").map((x) => read(x, t)).join(" / "); if (v !== cell) edits.push([row, k, v]); }); continue; }
+			if (m.type === "tag" && tints.length && re("inline").test(hold(m.text).trim()) && !letters(hold(m.blackAfter))) {
+				const set = re("inline").exec(hold(m.text).trim()).groups.set, list = set.split(re("between")).map((x) => x.trim()).filter(letters), hit = list.filter((x) => tints.some((t) => letters(t.text) === letters(x)));
+				if (list.length > 1 && hit.length === 1) { marked++; plain++; colours.set(tints[0].color, 1); edits.push([m, "text", " [options: " + list.join(", ") + "] [correct answer " + hit[0] + "] "]); continue; }
+			}
+			const key = m.type === "tag" ? "blackAfter" : "text"; if (!hold(m[key]).trim()) continue;
+			const v = hold(m[key]).split("\n").map((x) => read(x, tints)).join("\n"); if (v !== m[key]) edits.push([m, key, v]);
+		}
+		if (marked < c.min_marked || colours.size !== 1 || !plain) return null;
+		const type = bundle.type, back = edits.map(([o, k]) => [o, k, o[k]]), s0 = this.#bundleState(bundle); let html = null; bundle._tinted = true;
+		for (const [o, k, v] of edits) o[k] = v;
+		try { for (const t of [type, ...(c.also?.[type] ?? [])]) { bundle.type = t; html = this.#build(args); if (html) break; bundle.type = type; }
+			html ??= this.#colourQuiz(args); }
+		finally { for (const [o, k, v] of back) o[k] = v; bundle.type = type; if (!html) this.#bundleRestore(bundle, s0); }
+		return html;
+	}
+
+	/** One quiz set out over slides («[slideshow + dropdown quiz + autocheck]», «[slide 1]» …): read as one quiz, its questions put back on their slides
+	 *  (carousel.quiz_slides; env SLIDEQUIZ_OFF). */
+	static #slidedQuiz(args) {
+		const { bundle, templates } = args, car = templates?.carousel, c = car?.quiz_slides;
+		if (!c?.enabled || bundle?.type !== "carousel" || bundle._noBuild || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		const says = String(bundle.memberItems?.[0]?.text ?? ""), form = (c.forms ?? []).find((x) => new RegExp(x.pattern, "iu").test(says)); if (!form || !this.TypeIsOn(form.type)) return null;
+		const slides = [], M = bundle.memberItems.map((m) => this.#peekMember(m)), isSlide = (m) => m.type === "tag" && /^\W*slide\s*\d+\W*$/i.test(String(m.text ?? "")) && !String(m.blackAfter ?? "").trim();
+		for (const m of M.slice(1)) { if (isSlide(m)) slides.push([]); else if (!slides.length) return null; else slides.at(-1).push(m); }
+		if (slides.length < 2 || slides.some((s) => !s.length)) return null;
+		const tables = M.filter((m) => m.type === "table"); if (tables.length && (tables.length !== slides.length || slides.some((s) => s.length !== 1))) return null;
+		const deck = (items, own) => { this.#redTaken(bundle, ""); bundle.realisedTables = true; for (const o of own) { if (o.instructions?.length) bundle.instructions = o.instructions; for (const y of ["redFlags", "_shownToo", "builtDropDown"]) if (o[y] !== undefined) bundle[y] = o[y]; } return car.open + "\n" + items.join("\n") + "\n" + car.close; };
+		const opener = { ...M[0], parse: { ...M[0].parse, primary: (M[0].parse?.tags ?? []).find((t) => t.tag === form.tag) ?? M[0].parse?.primary }, text: says.replace(/\[?\s*(?:slide\s*-?\s*show|carousel)\s*\+?\s*\]?/gi, (x) => (x.includes("[") && !x.includes("]") ? "[" : "")).replace(/\s*\+\s*\]/, "]") };
+		// a set of cards a slide: each slide is a whole set
+		if (form.each) {
+			const own = slides.map((s) => ({ ...bundle, type: form.type, canonTag: form.tag, extraTypes: [], memberItems: [opener, ...s], tables: s.filter((m) => m.type === "table").map((m) => m.block) })), sets = own.map((b) => this.#build({ ...args, bundle: b }));
+			return sets.every(Boolean) ? deck(sets.map((x) => `<div class="item">\n${x}\n</div>`), own) : null;
+		}
+		const block = tables.length ? { ...tables[0].block, rows: tables.flatMap((t) => t.block.rows), cellTints: undefined } : null;
+		if (block) {
+			const b0 = tables[0].block, len = b0.rows.length; for (const k of Object.keys(b0)) if (k !== "rows" && Array.isArray(b0[k]) && b0[k].length === len) block[k] = tables.flatMap((t) => t.block[k] ?? Array(t.block.rows.length).fill(null));
+			block.text = block.rows.map((x) => x.map((y) => (typeof y === "string" ? y : y?.text ?? "")).join(" ║ ")).join("\n");
+		}
+		const sub = { ...bundle, type: form.type, canonTag: form.tag, extraTypes: [], memberItems: [opener, ...(block ? [{ ...tables[0], block }] : slides.flat())], tables: block ? [block] : [] };
+		const html = this.#build({ ...args, bundle: sub }) ?? this.#colourKeyed({ ...args, bundle: sub }); if (!html) return null;
+		const parts = html.split(form.question), n = parts.length - 1, sizes = tables.length ? tables.map((t) => t.block.rows.length) : slides.map(() => n / slides.length);
+		if (!n || sizes.some((x) => !Number.isInteger(x)) || sizes.reduce((x, y) => x + y, 0) !== n) return null;
+		// the questions go back on their slides
+		const w = c[form.type], open = html.indexOf(w.open), body = open < 0 ? -1 : open + w.open.length, end = body < 0 ? -1 : html.lastIndexOf(w.close_at ?? w.close); if (end < body) return null;
+		const at = []; for (let i = html.indexOf(w.item, body); i >= 0 && i < end; i = html.indexOf(w.item, i + 1)) at.push(i); if (at.length !== n) return null;
+		let k = 0; const items = sizes.map((z) => { const first = k; k += z; return Utils.FillTemplate(w.slide, { start: first ? ` start="${first + 1}"` : "", questions: html.slice(at[first], at[k] ?? end).trim() }); });
+		return html.slice(0, open) + deck(items, [sub]) + html.slice(end + w.close.length);
+	}
+
+	/** An activity asked for by one name and typed in another's layout (reads_as; env READSAS_OFF): once its own readers have declined it, the reader of the
+	 *  form named beside its words in the data takes it. The writer's words say which: «clicking order» over a table, a «click drop quiz» with a, b and c. */
+	static #readsAs(args) {
+		const { bundle, templates } = args, c = templates?.reads_as;
+		if (!c?.enabled || !bundle || bundle._noBuild || bundle._readsAs || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		const M = bundle.memberItems.map((m) => this.#peekMember(m)); if (M[0]?.type !== "tag") return null;
+		const says = String(M[0].text ?? ""), body = M.slice(1).map((m) => `${m.text ?? ""} ${m.blackAfter ?? ""}`).join("\n");
+		for (const form of c.forms ?? []) {
+			if (!form.types.includes(bundle.type) || !this.TypeIsOn(form.type) || !new RegExp(form.pattern, "iu").test(says) || (form.body && !new RegExp(form.body, "iu").test(body)) || (form.not && new RegExp(form.not, "iu").test(`${says}\n${body}`))) continue;
+			const members = structuredClone(M); members[0].text = ` [${form.words}] `; members[0].parse = { ...(members[0].parse ?? {}), primary: { ...(members[0].parse?.primary ?? {}), tag: form.tag } };
+			// short names over long pairs head the two columns («Experiment ║ Aim»): bold, as the matching table's reader knows them
+			if (form.type === "dragAndDrop") for (const m of members) { const r = m.type === "table" ? m.block?.rows : null, n = (y) => String((typeof y === "string" ? y : y?.text) ?? "").replace(/\*+/g, "").trim(), w = (y) => n(y).split(/\s+/).filter(Boolean).length; if (r?.length > 2 && r[0].length === 2 && r[0].every((y) => /^[\p{L} ]+$/u.test(n(y)) && w(y) <= c.heading_words) && r.slice(1).every((x) => x.length === 2 && x.every((y) => w(y) >= c.pair_words))) r[0] = r[0].map((y) => `**${n(y)}**`); }
+			const sub = { ...bundle, _readsAs: true, type: form.type, canonTag: form.tag, extraTypes: [], memberItems: members, tables: members.filter((m) => m.type === "table").map((m) => m.block), openerItems: undefined }, html = this.Build({ ...args, bundle: sub, type: form.type });
+			if (!html) continue;
+			this.#redTaken(bundle, ""); bundle.realisedTables = true; if (sub.instructions?.length) bundle.instructions = sub.instructions; for (const y of ["redFlags", "_shownToo", "pictureAsks", "builtDropDown"]) if (sub[y] !== undefined) bundle[y] = sub[y];
+			return html;
+		}
+		return null;
+	}
+
+	/** A «[reorder]» over a table whose rows pair a label with its words, or whose columns sort them (reorder.as_drag; env REOASDRAG_OFF): the published
+	 *  pages set it as a drag and drop, so its table goes to that reader once no put-in-order reading has taken it. */
+	static #reorderAsDrag(args) {
+		const { bundle, templates } = args, c = templates?.reorder?.as_drag;
+		if (!c?.enabled || bundle?.type !== "reorder" || bundle._noBuild || !this.TypeIsOn("dragAndDrop") || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		if ((bundle.extraTypes ?? []).some((x) => x !== bundle.type)) return null;
+		const M = bundle.memberItems.map((m) => this.#peekMember(m)), at = M.findIndex((m) => m.type === "table"), block = M[at]?.block; if (at < 1 || !block || M.slice(at + 1).some((m) => m.type === "table")) return null;
+		const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu, cell = (y) => String((typeof y === "string" ? y : y?.text) ?? ""), rows = block.rows ?? [], wide = Math.max(0, ...rows.map((r) => r.length));
+		if (wide < 2 || rows.length < c.min_rows) return null;
+		const says = String(M[0].text ?? ""), tag = new RegExp(c.tag, "iu"), hit = (p, x) => new RegExp(p, "iu").test(x); if (!tag.test(says) || M.slice(0, at).concat(bundle.activityOwner ?? []).some((m) => hit(c.free_pattern, `${m.text ?? ""} ${m.blackAfter ?? ""}`))) return null;
+		// a first row of red labels alone («Static ║ Moveable – please scramble») names the columns and goes; the rows keep their own facts
+		const named = rows[0].every((y) => /[\p{L}]/u.test(cell(y)) && !/[\p{L}\p{N}]/u.test(cell(y).replace(RED, " "))) && !rows[0].some((y) => /https?:/.test(cell(y))), cut = named ? 1 : 0, own = { ...block, rows: rows.slice(cut) };
+		if (cut) { for (const k of Object.keys(block)) if (k !== "rows" && Array.isArray(block[k]) && block[k].length === rows.length) own[k] = block[k].slice(cut); if (block.cellTints?.rows === rows.length) own.cellTints = { ...block.cellTints, rows: rows.length - cut, list: block.cellTints.list.filter((x) => x.r >= cut).map((x) => ({ ...x, r: x.r - cut })) }; own.text = own.rows.map((r) => r.map(cell).join(" ║ ")).join("\n"); }
+		// black headings: over pairs they are the names of the two columns; over a sort («Column reorder») they are the groups
+		const h = own.rows[0].map((y) => cell(y).replace(RED, " ").replace(/\*+/g, "").trim()), sort = hit(c.sort_pattern, says), pairs = !cut && wide === 2 && !sort && hit(c.pair_heading, h[1]);
+		if (!cut && (pairs || sort) && h.every((x) => x && x.split(/\s+/).length <= c.heading_words) && !own.rows[0].some((y) => /https?:/.test(cell(y)))) own.rows = [h.map((x) => (pairs ? `**${x}**` : `\u{1f534}[RED TEXT] [H5]  [/RED TEXT]\u{1f534}${x}`)), ...own.rows.slice(1)];
+		const text = says.replace(tag, c.reads_as), opener = { ...M[0], text, parse: { ...M[0].parse, primary: { ...(M[0].parse?.primary ?? {}), tag: c.drag_tag } } };
+		const sub = { ...bundle, type: "dragAndDrop", canonTag: c.drag_tag, extraTypes: [], memberItems: [opener, ...M.slice(1, at), { ...M[at], block: own }, ...M.slice(at + 1)], tables: [own], openerItems: undefined }, html = this.Build({ ...args, bundle: sub, type: "dragAndDrop" });
+		if (!html) return null;
+		this.#redTaken(bundle, ""); bundle.realisedTables = true; if (sub.instructions?.length) bundle.instructions = sub.instructions; for (const y of ["redFlags", "_shownToo", "pictureAsks"]) if (sub[y] !== undefined) bundle[y] = sub[y];
+		return html;
+	}
+
+	/** Sentences beside their pictures, each with «[correct]» before its missing word (dragAndDrop.picture_gaps; env DDPICGAP_OFF): the word is the piece to
+	 *  drag, its place a gap in the sentence, and the picture stands beside the sentence. The answer is what the writer coloured, or the one word after the mark. */
+	static #dragPictureGaps(args) {
+		const { bundle, templates, run } = args, tpl = templates?.dragAndDrop, c = tpl?.picture_gaps, ic = tpl?.images, inline = args.renderInline ?? ((s) => s);
+		if (!c?.enabled || !ic || bundle?.type !== "dragAndDrop" || bundle._noBuild || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		if ((bundle.extraTypes ?? []).some((x) => x !== bundle.type)) return null;
+		const at = [], asks = [], L = this.#redLines(bundle.memberItems, at), ti = L.findIndex((x) => x.table), fill = (t, v) => Utils.FillTemplate(t, v), has = (s) => /[\p{L}\p{N}]/u.test(s), re = (p) => new RegExp(p, "iu"); if (ti < 1 || L.slice(ti + 1).some((x) => x.table)) return null;
+		const bare = (s) => String(s ?? "").replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(), reds = (s) => [...String(s ?? "").matchAll(/\uE0D0([^\uE0D1]*)\uE0D1/g)].map((m) => m[1].trim()).filter(has);
+		const block = L[ti].table.block, raw = block?.rows ?? L[ti].table.rows ?? [], tints = block?.cellTints?.rows === raw.length ? block.cellTints.list : [], url = /https?:[^\s\[\]\u{1f534}\uE0D0\uE0D1]+/u, Q = [];
+		for (const [ri, row] of raw.entries()) {
+			const y = row.map((z) => this.#redCell(String((typeof z === "string" ? z : z?.text) ?? ""))); if (!y.some((z) => z.replace(/[\uE0D0\uE0D1\s]/g, ""))) continue;
+			const u = url.exec(y[0] ?? "")?.[0], f = u ? this.#accImageFilename(u, ic, ic) : null, asks0 = reds(y[0]).filter((z) => !/^\W*(?:image|picture|photo)\W*$/i.test(z)), m = /^([\s\S]*?)\uE0D0\s*\[?\s*correct(?:\s+answer)?\s*\]?\s*\uE0D1\s*([\s\S]*)$/iu.exec(y[1] ?? "");
+			if (y.length !== 2 || !f || has(bare(y[0].replace(u, " "))) || asks0.some((z) => !re(c.picture_note).test(z)) || !m || /\uE0D0|https?:/.test(m[1] + m[2])) return null;
+			asks.push(...asks0); const own = tints.find((x) => x.r === ri && x.c === 1)?.tints.map((x) => x.text.trim()).find((x) => has(x) && m[2].trim().startsWith(x)), w = own ?? /^\**[\p{L}\p{M}\p{N}'’-]+\**/u.exec(m[2].trim())?.[0]; if (!w) return null;
+			const after = m[2].trim().slice(w.length); Q.push({ u, f, before: m[1].trim(), word: w.replace(/\*/g, "").replace(/[.,;:!?]+$/, ""), after: (/[.,;:!?]+$/.exec(w)?.[0] ?? "") + after, inside: has(after) });
+		}
+		if (Q.length < c.min_rows || !Q.some((y) => y.inside)) return null;
+		// a word that fills two gaps is two pieces with one number
+		const no = (y) => Q.findIndex((z) => z.word.toLowerCase() === y.word.toLowerCase()) + 1, lead = []; for (const [i, x] of L.slice(0, ti).entries()) { const b = bare(x); if (/https?:|\[IMAGE|\[LINK/.test(x) || (i && reds(x).some((y) => !re(tpl.keyed.plain_mark).test(y)))) return null; if (has(b)) lead.push("<p>" + inline(b) + "</p>"); }
+		const stop = ti + 1, said = reds(L[0]).join(" "); let s = stop; while (s < L.length && !has(bare(L[s])) && reds(L[s]).every((y) => re(tpl.keyed.button).test(y))) s++;
+		this.#redTaken(bundle, ""); bundle.realisedTables = true; if (asks.length) bundle.pictureAsks = [...new Set([...(bundle.pictureAsks ?? []), ...asks])]; if (s < L.length) { bundle._keyedTail = true; bundle._unread = new Set(bundle.memberItems.map((x, i) => i).filter((i) => i > at[s - 1])); }
+		bundle._shownToo = [said, ...raw.flat().map((z) => bare(this.#redCell(String((typeof z === "string" ? z : z?.text) ?? ""))))].join("\n");
+		return [...lead, tpl.open, ...Q.map((y) => fill(c.question, { image: this.#ddImage({ url: y.u, filename: y.f, label: "" }, ic, run), text: inline((y.before + " \uE0D4" + (/^[.,;:!?]/.test(y.after) ? "" : " ") + y.after.trim()).trim()).replace("\uE0D4", () => c.gap) })), tpl.mid, ...Q.map((y) => fill(tpl.drop, { n: no(y) })), tpl.drag_open, ...Q.map((y) => fill(tpl.drag, { n: no(y), answer: inline(y.word) })), "</div>\n</div>\n</div>", tpl.button_row?.html ?? "", "</div>"].join("\n");
+	}
+
+	/** A drag and drop whose pieces the writer coloured in their places (_colour_drag; env DDCOLOUR_OFF): the missing words of a passage, the second
+	 *  half of each pair, the words under each heading, some cells of a table whose others stay, or the right words among the choices beside a gapped sentence. */
+	static #dragColoured(args) {
+		const { bundle, templates, run } = args, c = templates?._colour_drag, tpl = templates?.dragAndDrop, k = tpl?.column, fib = tpl?.fib, ic = tpl?.images, inline = args.renderInline ?? ((s) => s);
+		if (!c?.enabled || !k || !fib || !ic || bundle?.type !== "dragAndDrop" || bundle._noBuild || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		if ((bundle.extraTypes ?? []).some((x) => x !== bundle.type)) return null;
+		const ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)), re = (p, f = "iu") => new RegExp(p, f), fill = (t, v) => Utils.FillTemplate(t, v), has = (s) => /[\p{L}\p{N}]/u.test(s);
+		if (!ms.some((m) => m?.block?.tints || m?.block?.cellTints)) return null;
+		const { colours, edits } = this.#colourMarks(ms); if (edits.some(([, , v]) => /[\p{L}\p{N}]\uE0D2[\p{L}\p{N}]|[\p{L}\p{N}]\uE0D3[\p{L}\p{N}]/u.test(v))) return null;
+		if (!edits.length || colours.size !== 1) return null;
+		const back = edits.map(([o, x]) => [o, x, o[x]]), at = []; for (const [o, x, v] of edits) o[x] = v;
+		let L; try { L = this.#redLines(bundle.memberItems, at).map((x) => (x.table ? { rows: (x.table.block?.rows ?? x.table.rows ?? []).map((row) => row.map((y) => this.#redCell(String((typeof y === "string" ? y : y?.text) ?? "")))) } : x)); } finally { for (const [o, x, v] of back) o[x] = v; }
+		const bare = (s) => String(s ?? "").replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(), reds = (s) => [...String(s ?? "").matchAll(/\uE0D0([^\uE0D1]*)\uE0D1/g)].map((m) => m[1].trim()).filter(has), un = (s) => String(s).replace(/[\uE0D2\uE0D3]/g, "").replace(/\*+/g, "").replace(/\s+/g, " ").trim(), low = (s) => Utils.Fold(un(s)).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+		const url = /https?:[^\s\[\]\u{1f534}\uE0D0-\uE0D3]+/u, split = (s) => String(s).split(/\n| \/ /).map((x) => x.trim()).filter((x) => x.replace(/[\uE0D0\uE0D1\s]/g, "")), say = (s) => inline(un(s).replace(/^\s*[•▪●◦]\s*/, "").trim()), marks = (s) => [...String(s).matchAll(/\uE0D2([^\uE0D3]*)\uE0D3/g)].map((m) => m[1].trim()), rest = (s) => bare(s).replace(/\uE0D2[^\uE0D3]*\uE0D3/g, " ");
+		const plain = re(c.plain_red), notes = [], lead = [], asks = []; let stop = L.length, tbl = -1; if (!L.length || L[0].rows) return null;
+		const image = (u) => { const f = /\bdrive\.google\./.test(u) ? "image" : this.#accImageFilename(u, ic, ic); return f ? this.#ddImage({ url: u, filename: f, label: "" }, ic, run) : null; };
+		if (re(c.refuse).test(L.filter((x) => typeof x === "string").flatMap(reds).join(" "))) return null;
+		const btn = (x) => reds(x).length && reds(x).every((y) => re(c.button).test(y)), top = (x, i) => {
+			const b = bare(x), q = reds(x), u = i && url.exec(x)?.[0]; if (u && !has(bare(x.replace(u, " "))) && q.every((y) => /^\W*(?:image|picture|photo)\W*$/i.test(y))) { const h = image(u); if (h) lead.push(h); return !!h; } if (/https?:|\[IMAGE|\[LINK/.test(x)) return false;
+			if (b && i && q.length && !q.every((y) => plain.test(y))) return false;
+			if (i) notes.push(...q.filter((y) => !plain.test(y) && !re(c.key_note).test(y)));
+			if (has(b)) { const t = !i ? b.replace(/^\d{1,2}[A-Z]\s+/, "") : b, h = t !== b ? "h3" : /^[•▪●◦]/.test(b) ? "li" : "p"; lead.push("<" + h + ">" + inline(t.replace(/^[•▪●◦]\s*/, "")) + "</" + h + ">"); } return true; };
+		const done = (html) => {
+			if (!html) return null; for (const m of (bundle.memberItems ?? []).slice(0, stop < L.length ? at[stop - 1] + 1 : undefined)) void [this.#peekMember(m), m?.text, m?.blackAfter, m?.rows, m?.block];
+			if (stop < L.length) { bundle._keyedTail = true; bundle._unread = new Set(bundle.memberItems.map((x, i) => i).filter((i) => i > at[stop - 1])); }
+			bundle._shownToo = L.slice(0, stop).filter((x) => !x.rows).flatMap((x) => [...reds(x), un(bare(x))]).join("\n"); if (bundle.tables?.length && tbl >= 0) bundle.realisedTables = true;
+			const N = [...notes, ...asks]; if (N.length) bundle.pictureAsks = [...new Set([...(bundle.pictureAsks ?? []), ...N])]; return [...lead, html].join("\n").replace(/(?:<li>[^\n]*<\/li>(?:\n|$))+/, (m) => (m.startsWith("<li>\n") ? m : "<ul>\n" + m.trimEnd() + "\n</ul>\n")); };
+		const br = tpl.button_row?.html ?? "";
+		tbl = L.findIndex((x) => x.rows);
+		if (tbl < 0) {
+			// a passage with its missing words coloured, perhaps with the list of words under it
+			const run = (x) => typeof x === "string" && marks(x).length && rest(x).split(/\s+/).filter(has).length >= c.min_around * marks(x).length, s = L.findIndex(run); if (s < 1) return null;
+			let e = s; while (e < L.length && !reds(L[e]).length && has(bare(L[e])) && (run(L[e]) || L.slice(e).some((x) => run(x)))) e++;
+			for (let i = 0; i < s; i++) if (!top(L[i], i)) return null;
+			const P = L.slice(s, e), A = P.flatMap(marks); if (A.length < c.min_gaps || A.some((y) => un(y).split(" ").length > c.gap_words) || P.some((y) => /_{2,}/.test(y) || reds(y).length)) return null;
+			let bank = null, n = e; const W = []; while (n < L.length && (btn(L[n]) || (reds(L[n]).length && !has(bare(L[n])) && re(c.bank).test(reds(L[n]).join(" "))) || (n > e && !reds(L[n]).length && bare(L[n]).split(" ").length <= c.gap_words))) { if (has(bare(L[n]))) W.push(bare(L[n])); n++; }
+			if (A.every((y) => W.some((z) => low(z) === low(y)))) { bank = W; stop = n; } else { stop = e; while (stop < L.length && btn(L[stop])) stop++; }
+			const no = (y) => A.findIndex((z) => low(z) === low(y)) + 1; let far = A.length;
+			return done([fill(fib.open, { autocheck: "" }), ...P.map((y) => fill(fib.sentence, { text: inline(bare(y).replace(/\uE0D2([^\uE0D3]*)\uE0D3/g, (m, w) => "\uE0D4" + no(w) + "\uE0D5" + (/[.,;:!?]$/.exec(w)?.[0] ?? ""))).replace(/\uE0D4(\d+)\uE0D5/g, (m, x) => fill(fib.drop, { n: x })) })), fib.mid, ...(bank ?? A).map((y) => fill(fib.drag, { n: no(y) || ++far, answer: say(y).replace(/[.,;:!?]$/, "") })), fib.drags_close, fib.buttons, fib.close].join("\n"));
+		}
+		for (let i = 0; i < tbl; i++) if (marks(L[i]).length || !top(L[i], i)) return null;
+		stop = tbl + 1; while (stop < L.length && typeof L[stop] === "string" && btn(L[stop]) && !has(bare(L[stop]))) stop++;
+		if (L.slice(stop).some((x) => (x.rows ? x.rows.flat() : [x]).some((y) => marks(y).length))) return null;
+		let rows = L[tbl].rows.filter((y) => y.some((z) => z.replace(/[\uE0D0\uE0D1\s]/g, ""))); const one = rows[0]?.filter((z) => has(z)); if (rows.length > 2 && one.length === 1 && rows[1].filter((z) => has(z)).length > 1 && !marks(one[0]).length && !reds(one[0]).length && !url.test(one[0]) && split(one[0]).length === 1) { lead.push("<h4>" + say(bare(one[0])) + "</h4>"); rows = rows.slice(1); } const w = Math.max(...rows.map((y) => y.length)); if (w < 2 || rows.length < 2 || rows.some((y) => y.length !== w)) return null;
+		// what the writer asks for in red beside a cell's words is a note for the finisher; «[correct]» is the key
+		for (const y of rows.flat()) for (const q of reds(y)) if (!plain.test(q) && !re(c.key_note).test(q)) { if (/^\[?\s*(?:audio|video|item|slide|hover|hint)/i.test(q)) return null; asks.push(q); }
+		const clean = (y) => split(y).filter((x) => has(bare(x)) || marks(x).length), whole = (y) => clean(y).length > 0 && clean(y).every((x) => marks(x).length && !has(rest(x).replace(re(c.label), ""))), fixed = (y) => !marks(y).length, pic = (y) => { const u = url.exec(y)?.[0]; return u && !has(bare(y.replace(u, " "))) ? u : null; };
+		if (rows.flat().some((y) => url.test(y) && !pic(y) && !marks(y).length)) return null;
+		const head = rows[0].every((y) => fixed(y) && !url.test(y)) && rows[0].filter((y) => has(bare(y))).length >= w - 1 && rows[0].every((y) => un(bare(y)).split(" ").length <= c.head_words) ? rows[0].map((y) => un(clean(y).map(bare).join(" "))) : null, D = head ? rows.slice(1) : rows, put = (y) => { const u = pic(y); return u ? image(u) : clean(y).map((x) => "<p>" + say(bare(x)) + "</p>").join("\n"); };
+		const cols = (C, tiles, heads) => { const pad = Array.from({ length: Math.max(0, C.length - 1) }, () => k.pad); return [k.open, ...C.flatMap((x, i) => [heads?.[i] ? fill(k.col_open, { heading: say(heads[i]) }) : '<div class="ddColumn">', ...x, k.col_close]), k.mid, ...tiles.map(([n, t]) => fill(k.drag, { n, item: say(t) })), k.drag_col_close, ...pad, k.close_inner, br, k.close].join("\n"); };
+		if (!D.length) return null;
+		// gapped sentences, the right words coloured among the choices beside each
+		const gap = D[0].findIndex((y) => /_{2,}/.test(y));
+		if (gap >= 0) {
+			const o = D[0].findIndex((y) => marks(y).length), S = []; if (o < 0) return null; let n = 0;
+			for (const y of D) { const T = clean(y[o]), g = bare(y[gap]).match(/_{2,}/g) ?? [], A = T.filter((x) => marks(x).length); if (T.length < 2 || !g.length || g.length !== A.length || T.some((x) => marks(x).length && has(rest(x))) || y.some((z, i) => i !== o && i !== gap && has(bare(z).replace(/^\d+/, "")))) return null;
+				const first = n; S.push("<li>\n<div class=\"row dropContainer\">\n" + fill(fib.sentence, { text: inline(bare(y[gap])).replace(/_{2,}/g, () => fill(fib.drop, { n: ++n })) }) + "\n</div>\n<div class=\"row\">\n" + T.map((x) => { const i = A.indexOf(x); return i < 0 ? fill(fib.drag, { n: "", answer: say(bare(x)) }).replace(' option=""', "") : fill(fib.drag, { n: first + i + 1, answer: say(bare(x)) }); }).join("\n") + "\n</div>\n</li>"); }
+			return done([fill(fib.open, { autocheck: "" }).replace(/\s*<div class="row dropContainer">\s*$/, ""), "<ol>", ...S, "</ol>", fib.buttons, fib.close].join("\n"));
+		}
+		if (D.flat().some((y) => marks(y).length && !whole(y) && !(url.test(y) && clean(y).filter((x) => !url.test(x)).every((x) => marks(x).length && !has(rest(x)))))) return null;
+		// a picture over its words in each cell
+		if (D.flat().filter((y) => y.trim()).every((y) => url.test(y) && marks(y).length)) {
+			const C = Array.from({ length: w }, () => []), T = []; for (const y of D) for (const [i, z] of y.entries()) { if (!z.trim()) continue; const h = image(url.exec(z)[0]); if (!h) return null; const t = marks(z); if (T.some((x) => low(x[1]) === low(t.join(" ")))) return null; T.push([T.length + 1, t.join(" ")]); C[i].push(h, fill(k.drop, { n: T.length })); } return T.length >= c.min_gaps ? done(cols(C, T)) : null;
+		}
+		if (D.flat().some((y) => url.test(y) && !pic(y))) return null;
+		const all = D.flat().filter((y) => has(bare(y)) || pic(y));
+		// the words under each heading
+		if (head && all.every(whole) && D.length <= c.sort_rows) {
+			const G = head.map((h, i) => D.flatMap((y) => clean(y[i]).flatMap((x) => { const t = un(bare(x)), a = t.split(/,\s*/); return a.length > 1 && a.every((z) => z.split(" ").length <= 2) ? a : [t]; })).filter(has)), T = G.flatMap((g, i) => g.map((t) => [i + 1, t])); if (G.some((g) => !g.length) || T.length < c.min_items || new Set(T.map((x) => low(x[1]))).size !== T.length || head.some((h) => !has(h))) return null;
+			return done(cols(G.map((g, i) => g.map(() => fill(k.drop, { n: i + 1 }))), T, head));
+		}
+		const tint = Array.from({ length: w }, (x, i) => D.map((y) => (marks(y[i]).length ? 1 : has(bare(y[i])) || pic(y[i]) ? 0 : 2)));
+		// pairs: one side stays, the other is dragged
+		if (w === 2 && D.length >= c.min_gaps && tint[0].every((x) => x === 0) && tint[1].every((x) => x === 1)) {
+			const A = D.map((y) => un(clean(y[1]).map(bare).join(" "))); if (new Set(A.map(low)).size !== A.length) return null; const Q = D.map((y) => (pic(y[0]) ? put(y[0]) : null)); if (D.some((y, i) => pic(y[0]) && !Q[i])) return null;
+			return done([tpl.open, ...D.map((y, i) => (Q[i] ? '<div class="question">' + Q[i] + "</div>" : fill(tpl.question, { label: say(clean(y[0]).map(bare).join(" ")) }))), tpl.mid, ...A.map((y, i) => fill(tpl.drop, { n: i + 1 })), tpl.drag_open, ...A.map((y, i) => fill(tpl.drag, { n: i + 1, answer: say(y) })), "</div>\n</div>\n</div>", br, "</div>"].join("\n"));
+		}
+		// a table whose coloured cells are dragged into their places among the others
+		if (tint.flat().includes(2) || !tint.flat().includes(0) || tint.flat().filter((x) => x === 1).length < c.min_gaps) return null;
+		const C = Array.from({ length: w }, () => []), T = []; for (const y of D) for (const [i, z] of y.entries()) { if (!marks(z).length) { const h = put(z); if (!h) return null; C[i].push('<div class="blank">\n' + h + "\n</div>"); continue; } const t = clean(z).map(bare).join(" "); let n = T.findIndex((x) => low(x[1]) === low(t)) + 1; if (!n) n = T.push([T.length + 1, t]); else T.push([n, t]); C[i].push(fill(k.drop, { n })); }
+		return done(cols(C, T, head));
+	}
+
+	/** Each coloured run of the members between two marks of its own (\uE0D2 … \uE0D3), as edits not yet made, and the colours used. */
+	static #colourMarks(ms) {
+		const has = (x) => /[\p{L}\p{N}]/u.test(x), family = (x) => (/^[0-9a-f]{6}$/i.test(x) ? ((v) => "rgb"[v.indexOf(Math.max(...v))])([0, 2, 4].map((k) => parseInt(x.slice(k, k + 2), 16))) : x);
+		const colours = new Set(), edits = [], mark = (s, tints) => { let out = String(s ?? ""), from = 0; for (const t of tints) { const w = t.text.trim(); if (!has(w) || /https?:/.test(w)) continue; const i = out.indexOf(w, from); if (i < 0) continue; const red = out.lastIndexOf("[RED TEXT]", i); if (red >= 0 && out.indexOf("[/RED TEXT]", red) > i) continue; colours.add(family(t.color)); out = out.slice(0, i) + "\uE0D2" + w + "\uE0D3" + out.slice(i + w.length); from = i + w.length + 2; } return out.replace(/\uE0D3([^\p{L}\p{N}\uE0D2\uE0D3/\n]*)\uE0D2/gu, "$1"); };
+		for (const m of ms) {
+			if (!m) continue; const b = m.block;
+			if (Array.isArray(b?.rows)) { const T = b.cellTints; if (!T || T.rows !== b.rows.length) continue; for (const x of T.list) if (b.rows[x.r]?.[x.c] === x.cell) { const v = mark(x.cell, x.tints); if (v !== x.cell) edits.push([b.rows[x.r], x.c, v]); } continue; }
+			if (!b?.tints?.length) continue; const key = m.type === "tag" ? "blackAfter" : "text", v = mark(m[key], b.tints); if (v !== m[key]) edits.push([m, key, v]);
+		}
+		return { colours, edits };
+	}
+
+	/** A typing quiz or drop-down sentences whose answers the writer coloured in their places (_colour_typed; env TYPCOLOUR_OFF): the coloured words are
+	 *  read as the answers typed in red; a table with several answers a row; «*‹slept peacefully›/stood/huffed*» and «Question 1 drop down options». */
+	static #typedColoured(args) {
+		const { bundle, templates } = args, c = templates?._colour_typed, tpl = templates?.typing, dd = templates?.dropDown, inline = args.renderInline ?? ((s) => s);
+		if (!c?.enabled || !tpl || !dd || !(c.types ?? []).includes(bundle?.type) || bundle._noBuild || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		if ((bundle.extraTypes ?? []).some((x) => x !== bundle.type && !(c.extra_types ?? []).includes(x))) return null;
+		const ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)), re = (p, f = "iu") => new RegExp(p, f), fill = (t, v) => Utils.FillTemplate(t, v), has = (s) => /[\p{L}\p{N}]/u.test(s);
+		if (!ms.some((m) => m?.block?.tints || m?.block?.cellTints)) return null;
+		const { colours, edits } = this.#colourMarks(ms); if (edits.some(([, , v]) => /[\p{L}\p{N}]\uE0D2[\p{L}\p{N}]|[\p{L}\p{N}]\uE0D3[\p{L}\p{N}]/u.test(v))) return null; if (!edits.length || colours.size !== 1) return null;
+		const at = [], put = (E, read) => { const back = E.map(([o, x]) => [o, x, o[x]]); for (const [o, x, v] of E) o[x] = v; try { return read(); } finally { for (const [o, x, v] of back) o[x] = v; } };
+		const s0 = this.#bundleState(bundle), type = bundle.type, red = edits.map(([o, x, v]) => [o, x, v.replace(/\u{1f534}\[RED TEXT\]\s*\[\s*correct(?:\s+answers?)?\s*\]\s*\[\/RED TEXT\]\u{1f534}/giu, " ").replace(/\*{0,2}\uE0D2([^\uE0D3]*)\uE0D3\*{0,2}/g, (m, t) => (Array.isArray(o) ? "\u{1f534}[RED TEXT] " + t.replace(/\*/g, "") + " [/RED TEXT]\u{1f534}" : "**" + t.replace(/\*/g, "") + "** \u{1f534}[RED TEXT] [correct] [/RED TEXT]\u{1f534}"))]);
+		// «Question 1», the sentences to join, then the coloured answer or answers
+		const asked = () => {
+			const L = put(edits, () => this.#redLines(bundle.memberItems, at)); if (!L.length || L.some((x) => x.table) || !re(c.typing).test(L[0])) return null;
+			const strip = (x) => x.replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(), first = L.findIndex((x) => re(c.asked).test(strip(x))), head = [], G = []; if (first < 1) return null;
+			for (const [i, x] of L.slice(0, first).entries()) { const b = strip(x), t = !i ? b.replace(/^\d{1,2}[A-Z]:?\s+/, "") : b; if (/https?:|\[IMAGE|\uE0D2/.test(x)) return null; if (has(b)) head.push(t === b ? "<p>" + inline(b) + "</p>" : "<h3>" + inline(t) + "</h3>"); }
+			for (let i = first; i < L.length; i++) { const b = strip(L[i]); if (!has(b) && !L[i].includes("\uE0D0")) continue; if (re(c.asked).test(b)) { G.push({ q: b, li: [], a: [] }); continue; } const o = G.at(-1); if (/\uE0D0|https?:/.test(L[i])) return null; if (b.includes("\uE0D2")) { if (has(b.replace(/\uE0D2[^\uE0D3]*\uE0D3/g, ""))) return null; o.a.push(...b.replace(/[\uE0D2\uE0D3*]/g, "").split(/\s+\/\s+/).map((y) => y.trim()).filter(has)); } else if (o.a.length) return null; else o.li.push(b); }
+			if (G.length < 2 || G.some((y) => !y.a.length || !y.li.length)) return null;
+			const F = tpl.table_form.question_rows, auto = (tpl.autocheck_words ?? []).some((w) => L[0].toLowerCase().includes(w)); this.#redTaken(bundle, ""); bundle._shownToo = L.join("\n").replace(/[\uE0D0-\uE0D3*]/g, " ");
+			return [...head, fill(F.open, { autocheck: auto ? tpl.autocheck_class : "" }), ...G.map((y) => '<div class="row">\n<div class="col-12">\n<p>' + inline(y.q) + "</p>\n<ul>\n" + y.li.map((z) => "<li>" + inline(z.replace(/^[•▪●◦]\s*/, "")) + "</li>").join("\n") + "\n</ul>\n<p>" + fill(tpl.input, { answer: y.a.join("||").replace(/&/g, "&amp;").replace(/"/g, "&quot;") }) + "</p>\n</div>\n</div>"), F.close, tpl.buttons, tpl.group_close].join("\n");
+		};
+		if (type === "typing") {
+			const own = asked(); if (own) return own; at.length = 0;
+			for (const m of ms) if (m?.type === "tag" && /^\W*correct(?:\s+answers?)?\W*$/i.test(String(m.text ?? "")) && red.some(([o]) => o === m)) red.push([m, "text", ""]);
+			const html = put(red, () => { const h = this.#typingKeyed({ bundle, tpl, scTpl: templates?.selfCheck, templates, renderInline: args.renderInline, run: args.run }); if (h) this.#redTaken(bundle, h); return h; }); if (html) { if (bundle.tables?.length) bundle.realisedTables = true; return html; }
+			this.#bundleRestore(bundle, s0);
+		}
+		const L = put(edits, () => this.#redLines(bundle.memberItems, at).map((x) => (x.table ? { rows: (x.table.block?.rows ?? x.table.rows ?? []).map((row) => row.map((y) => this.#redCell(String((typeof y === "string" ? y : y?.text) ?? "")))) } : x)));
+		const bare = (s) => String(s ?? "").replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(), reds = (s) => [...String(s ?? "").matchAll(/\uE0D0([^\uE0D1]*)\uE0D1/g)].map((m) => m[1].trim()).filter(has), un = (s) => String(s).replace(/[\uE0D2\uE0D3*]/g, "").replace(/\s+/g, " ").trim(), low = (s) => un(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+		if (!L.length || L[0].rows) return null; const said = reds(L[0]).join(" ").toLowerCase(), auto = (dd.autocheck_words ?? []).some((w) => said.includes(w)), lead = [], esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+		const btn = (x) => typeof x === "string" && reds(x).length && !has(bare(x)) && reds(x).every((y) => re(c.button).test(y)), plain = re(c.plain_red);
+		const top = (x, i) => { const b = bare(x), q = reds(x); if (/https?:|\[IMAGE|\[LINK|\uE0D2/.test(x) || (i && q.some((y) => !plain.test(y)))) return false; if (has(b)) { const t = !i ? b.replace(/^\d{1,2}[A-Z]:?\s+/, "") : b, h = t === b ? "p" : "h3"; lead.push("<" + h + ">" + inline(t) + "</" + h + ">"); } return true; };
+		const done = (html, stop) => { this.#redTaken(bundle, html); if (stop < L.length) { bundle._keyedTail = true; bundle._unread = new Set(bundle.memberItems.map((x, i) => i).filter((i) => i > at[stop - 1])); } bundle._shownToo = L.slice(0, stop).flatMap((x) => (x.rows ? x.rows.flat() : [x])).flatMap((x) => [...reds(x), un(bare(x))]).join("\n"); if (bundle.tables?.length && L.slice(0, stop).some((x) => x.rows)) bundle.realisedTables = true; return [...lead, html].join("\n"); };
+		const tail = (n) => { while (n < L.length && btn(L[n])) n++; return n; };
+		// a table with several answers to type on each row
+		const ti = L.findIndex((x) => x.rows), F = tpl.table_form;
+		if (type === "typing" && ti > 0 && F && re(c.typing).test(said)) {
+			for (let i = 0; i < ti; i++) if (!top(L[i], i)) return null;
+			const rows = L[ti].rows, w = rows[0]?.length ?? 0; let n = 0; if (w < 3 || rows.length < 3 || rows.some((y) => y.length !== w) || rows.flat().some((y) => /https?:|\[IMAGE/.test(y) || reds(y).some((z) => !/^\W*correct\W*$/i.test(z)))) return null;
+			const cell = (y) => { const m = [...bare(y).matchAll(/\uE0D2([^\uE0D3]*)\uE0D3/g)].map((z) => un(z[1])).join(" "); if (!m) return inline(bare(y).replace(/^[•▪●◦]\s*/, "")); if (has(bare(y).replace(/\uE0D2[^\uE0D3]*\uE0D3/g, ""))) return null; n++; const u = new RegExp(c.figure, "u").exec(m); return (u?.[1] ? inline(u[1].replace(/\s*=\s*$/, " =")) + " " : "") + fill(tpl.input, { answer: esc(u ? u[2] : m) }) + (u?.[3] ? " " + inline(u[3]) : ""); };
+			const body = rows.map((y, k) => fill(F.row, { cells: y.map((z) => { const h = cell(z); return h === null ? null : fill(k ? F.td : F.th, { content: h }); }).join("") })); if (n < 4 || body.some((y) => /null/.test(y)) || rows[0].some((y) => y.includes("\uE0D2"))) return null;
+			return done([fill(F.open, { autocheck: (tpl.autocheck_words ?? []).some((x) => said.includes(x)) ? tpl.autocheck_class : "" }), ...body, F.table_close, tpl.buttons, F.close].join("\n"), tail(ti + 1));
+		}
+		if (ti >= 0 || !re(c.choice).test(said)) return null;
+		// the choices inside each sentence, one of them coloured; or the coloured word in the sentence and its choices named under it
+		const unit = (O, good) => { const i = O.findIndex((y) => low(y) === low(good)); return i < 0 || new Set(O.map(low)).size !== O.length ? null : dd.question_open + fill(dd.unit, { answer: i + 1, placeholder: dd.placeholder ?? "Select one", options: O.map((y) => fill(dd.option, { option: inline(un(y)) })).join("\n") }) + dd.question_close; };
+		const S = []; let n = 1; while (n < L.length && !L[n].includes("\uE0D2")) if (!top(L[n], n++)) return null; if (!top(L[0], 0)) return null; lead.unshift(...lead.splice(-(has(bare(L[0])) ? 1 : 0) || lead.length));
+		for (; n < L.length; n++) {
+			const x = L[n], q = reds(x).join(" "), b = bare(x);
+			if (!x.includes("\uE0D2")) {
+				const o = S.at(-1); if (!o) return null;
+				if (re(c.options).test(q) && o.word) { const O = b.split(/\s*[,;/]\s*/).filter(has), u = O.length > 1 ? unit(O, o.word) : null; if (!u) return null; o.html = o.html.replace("\uE0D4", () => u); o.word = null; continue; }
+				if (re(c.hint).test(q) && has(b)) { o.hint = b; continue; }
+				if (btn(x)) { n = tail(n); break; } if (!q && has(b) && /^\*.*\*\W*$/.test(b)) { o.html += "<br />" + inline(b); continue; } break;
+			}
+			if (q && !reds(x).every((y) => re(c.question).test(y) || re("^\\W*correct").test(y))) return null;
+			let ok = true, k = 0; const t = b.replace(/^\s*(?:\d{1,2}[.)]|[•▪●◦])\s*/, "").replace(/(\*{1,2}|\()([^*()]*\uE0D2[^()*]*)(\*{1,2}|\))/g, (m, a, g) => { const p = /\uE0D2([^\uE0D3]*)\uE0D3/.exec(g)[1], O = un(g).split(/\s*\/\s*/).filter(has); if (O.length < 2) return m; const u = unit(O, p); if (!u) ok = false; k++; return "\uE0D5" + encodeURIComponent(u ?? "") + "\uE0D6"; });
+			if (!ok) return null; let html = inline(k ? t : t.replace(/\uE0D2([^\uE0D3]*)\uE0D3/, "\uE0D4")).replace(/\uE0D5([^\uE0D6]*)\uE0D6/g, (m, u) => decodeURIComponent(u)); if (/[\uE0D2\uE0D3]/.test(html)) return null;
+			S.push({ html, word: k ? null : /\uE0D2([^\uE0D3]*)\uE0D3/.exec(t)[1] });
+		}
+		if (S.length < 2 || S.some((y) => y.word)) return null; const H = dd.gaps?.more?.hint;
+		return done([fill(dd.paragraph_open, { autocheck: auto ? " autoCheck" : "" }), ...S.map((y) => dd.para_item_open + y.html + (y.hint && H ? "\n" + fill(H, { text: inline(y.hint) }) : "") + dd.para_item_close), dd.paragraph_close.replace(/<\/div>\s*$/, () => (auto ? dd.button_row.autocheck_html : dd.button_row.html) + "\n</div>")].join("\n"), n);
+	}
+
+	/** The ticked choices of #colourKeyed in the shapes no other quiz reader takes: a question a table row, a list to tick, choices listed after each sentence. */
+	static #colourQuiz({ bundle, templates, renderInline, run }) {
+		const mt = templates?.multiChoiceQuiz, rq = templates?.radioQuiz, ic = templates?.dragAndDrop?.images, dd = templates?.dropDown, c = templates._colour_key; if (!mt || !rq || !ic) return null;
+		if ((bundle.extraTypes ?? []).some((x) => x !== bundle.type)) return null;
+		const at = [], L = this.#redLines(bundle.memberItems, at), has = (s) => /[\p{L}\p{N}]/u.test(s), inline = renderInline ?? ((s) => s), url = /https?:[^\s\[\]\u{1f534}\uE0D0\uE0D1]+/u; let stop = L.length;
+		const bare = (s) => String(s ?? "").replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(), reds = (s) => [...String(s ?? "").matchAll(/\uE0D0([^\uE0D1]*)\uE0D1/g)].map((m) => m[1].trim()).filter(has);
+		const tidy = (s) => bare(s).replace(/✅/gu, "").replace(new RegExp(c.label, "u"), "").trim(), split = (s) => String(s).split(/\n| \/ /).filter((x) => x.replace(/[\uE0D0\uE0D1\s]/g, ""));
+		const image = (u) => { const f = /\bdrive\.google\./.test(u) ? "image" : this.#accImageFilename(u, ic, ic); return f ? this.#ddImage({ url: u, filename: f, label: "" }, ic, run) : null; };
+		const plain = new RegExp(c.plain_red, "iu"), lead = [], notes = [], Q = []; let table = null, ticks = null;
+		if (!L.length) return null; let said = L[0].table ? "" : reds(L[0]).join(" ");
+		for (const [i, x] of L.entries()) {
+			if (x.table) {
+				const rows = (x.table.block?.rows ?? x.table.rows ?? []).map((row) => row.map((y) => this.#redCell(String((typeof y === "string" ? y : y?.text) ?? "")))).filter((y) => y.some((z) => z.replace(/[\uE0D0\uE0D1\s]/g, "")));
+				if (!i) { said = rows[0]?.flatMap(reds).join(" ") ?? ""; if (!/\bquiz|choice\b/i.test(said) || rows[0].some((z) => has(bare(z)))) return null; }
+				if (!rows.some((y) => y.some((z) => z.includes("✅")))) { const u = [...rows.flat().join(" ").matchAll(new RegExp(url.source, "gu"))]; if (Q.length || u.length !== 1 || has(bare(rows.flat().join(" ").replace(u[0][0], " ")))) return null; const h = image(u[0][0]); if (!h) return null; lead.push(h); continue; }
+				if (table || Q.length) { stop = i; break; } table = rows; continue;
+			}
+			const q = reds(x), b = bare(x);
+			const own = /^([\s\S]*?)\uE0D0\s*\[options: ([^\]]*)\] \[correct answer ([^\]]*)\]\s*\uE0D1\W*$/u.exec(x);
+			if (own) { if (table || !has(bare(own[1]))) return null; const o = own[2].split(", "); if (o.filter((y) => y === own[3]).length !== 1) return null; Q.push({ stem: [bare(own[1]).replace(/^\s*\d{1,2}[.)]\s*/, "")], options: o.map((y) => ({ text: y, correct: y === own[3] })) }); continue; }
+			if (table || Q.length) { if (!has(b) && q.every((y) => /\b(?:check|reset|button)\b/i.test(y))) continue; stop = i; break; }
+			if (/https?:|\[IMAGE/.test(x) || x.includes("✅")) return null;
+			if (!i || !q.length || plain.test(q[0])) { if (has(b)) { const t = !i ? b.replace(/^\d{1,2}[A-Z]\s+/, "") : b, h = t === b ? "p" : "h3"; lead.push("<" + h + ">" + inline(t) + "</" + h + ">"); } continue; }
+			if (has(b)) return null; notes.push(q.join(" "));
+		}
+		if (table) {
+			let show = -1;
+			if (table.every((y) => y.length === 1 && split(y[0]).length === 1)) {
+				const T = table.map((y) => ({ t: tidy(y[0]), ok: y[0].includes("✅") })), n = T.filter((y) => y.ok).length; if (T.length < 4 || n < 2 || n === T.length || T.some((y) => !has(y.t))) return null; ticks = T;
+			} else for (const [ri, y] of table.entries()) {
+				const at = y.map((z, k) => (z.includes("✅") ? k : -1)).filter((k) => k >= 0);
+				if (!at.length && !ri && y.every((z) => !url.test(z) && (split(z).length < 2 || !has(bare(z))))) { show = y.findLastIndex((z) => /\bshow\s+answer\b/i.test(reds(z).join(" "))); continue; }
+				if (at.length !== 1) return null;
+				let opts = split(y[at[0]]), stem = [], fb = "";
+				const first = opts.findIndex((z) => /^\W*[a-f][.)]\s/i.test(bare(z))); if (first > 0) { stem = opts.slice(0, first).map((z) => bare(z).replace(/^\**\s*\d{1,2}[.)]\s*/, "").replace(/\*\*/g, "")); opts = opts.slice(first); }
+				if (opts.some((z) => reds(z).length || url.test(z)) || opts.length < 2) return null;
+				const pics = [];
+				for (const [k, z] of y.entries()) { if (k === at[0]) continue; if (k === show) { if (reds(z).length) return null; fb = split(z).map(bare).join(" "); continue; } const u = url.exec(z)?.[0]; if (u) { const h = image(u); if (!h || has(bare(z.replace(u, " ")))) return null; pics.push(h); continue; } if (reds(z).some((m) => !plain.test(m))) return null; stem.push(...split(z).map((m) => bare(m).replace(/^\s*[•●▪]\s*/u, "")).filter(has)); }
+				if (!stem.length && !pics.length) return null;
+				Q.push({ stem, pics, options: opts.map((z) => ({ text: tidy(z), correct: z.includes("✅"), ...(fb && z.includes("✅") ? { fb } : {}) })) });
+			}
+		}
+		if (!ticks && (Q.length < c.min_marked || Q.some((y) => y.options.filter((o) => o.correct).length !== 1 || y.options.some((o) => !has(o.text))))) return null;
+		if (L.slice(stop).some((x) => (x.table ? JSON.stringify(x.table.block?.rows ?? []) : x).includes("✅"))) return null;
+		this.#redTaken(bundle, ""); if (stop < L.length) { bundle._keyedTail = true; bundle._unread = new Set(bundle.memberItems.map((x, i) => i).filter((i) => i > at[stop - 1])); }
+		bundle._shownToo = L.filter((x) => !x.table).flatMap(reds).join("\n"); if (bundle.tables?.length) bundle.realisedTables = true; if (notes.length) bundle.pictureAsks = [...new Set([...(bundle.pictureAsks ?? []), ...notes])];
+		const auto = (dd?.autocheck_words ?? ["auto"]).some((w) => said.toLowerCase().includes(w));
+		if (ticks) return [...lead, Utils.FillTemplate(mt.group_open, { autocheck: " mcqSomeSelected" + (auto ? " autoCheck" : "") }), mt.question_open, mt.options_open, ...ticks.map((y) => Utils.FillTemplate(y.ok ? mt.option_correct : mt.option, { text: inline(y.t) })), mt.options_close, mt.question_close, mt.group_close].join("\n");
+		const two = Q.every((y) => y.options.length === 2 && /^true$/i.test(y.options[0].text) && /^false$/i.test(y.options[1].text) && !y.pics?.length), tf = rq.table_form, sl = tf?.short_labels;
+		if (two && tf) return [...lead, auto ? rq.open : rq.open.replace(/\s*<!-- autoCheck -->/, ""), Utils.FillTemplate(rq.headings, { t: sl?.true_label ?? "T", f: sl?.false_label ?? "F", d: tf.default_description }), ...Q.map((y) => Utils.FillTemplate(rq.row, { answer: String(y.options[0].correct), text: inline(y.stem.join(" ")) })), rq.buttons, rq.close].join("\n");
+		const held = Q.map((y) => y.pics ?? []), html = this.#looseQuiz({ auto, questions: Q.map((y, i) => ({ stem: [...held[i].map((h, k) => "\uE0D5" + i + "-" + k + "\uE0D5"), ...y.stem], options: y.options })) }, mt, renderInline);
+		return html ? [...lead, html.replace(/<p class="mcqQuestionText">((?:\uE0D5\d+-\d+\uE0D5(?:<br \/>)?)+)([\s\S]*?)<\/p>/g, (m, a, t) => [...a.matchAll(/(\d+)-(\d+)/g)].map((z) => held[+z[1]][+z[2]]).join("\n") + (t ? "\n<p class=\"mcqQuestionText\">" + t + "</p>" : ""))].join("\n") : null;
+	}
+
+	static #build({ bundle, run, templates, renderInline, renderProse, renderBlock, renderNested, renderTable, renderImage, renderButton } = {}) {
 		// GUARD: builders not configured at all → nothing to build.
 		if (!templates || typeof templates !== "object") return null;
 		// GUARD: a bundle with no type can't be matched.
 		if (!bundle?.type) return null;
-		if (bundle._noBuild) return null;   // a part of a split box that is handed on (_numbered_panels.box_split)
+		if (bundle._noBuild || [...(bundle.openerItems ?? []), (bundle.memberItems ?? []).find((x) => x?.type === "tag")].some((x) => x?._handOff)) return null;   // (opener_rule.worded_drag names a table it cannot build)
+		// a part of a split box that is handed on (_numbered_panels.box_split)
 		// questions each followed by their choices, under a general tag, are a multiple-choice quiz (unclassified.lettered_choice_quiz; env MCQLETTERED_OFF)
 		const _lcq = templates?.unclassified?.lettered_choice_quiz;
 		if (_lcq && (_lcq.types ?? []).includes(bundle.type) && this.#isLetteredChoiceQuiz(bundle, _lcq)) bundle.type = _lcq.as_type;
@@ -201,11 +570,12 @@ class InteractiveBuilder {
 			// applied only on a second pass when the widget builds without it (#dispatchWithRelink)
 			const relink = this.#cellRewrites(bundle, templates, type);
 			let dispatchAgain = null;
-			const before = type === "accordion" ? this.#bundleState(bundle) : null;
+			const before = type === "accordion" || type === "flipCard" ? this.#bundleState(bundle) : null;
 			try {
 			const dispatch = () => {
 			let html = null;
 			if (this.#NAMED_TABLE.has(bundle) && this.#NAMED_TABLE.get(bundle).type === type) html = this.#namedTable({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run });
+			if (html === null && bundle._untagged) return this.#plainLate({ bundle, templates, renderInline, renderBlock, run });   // a task no tag names (unclassified.late_tables)
 			if (html === null) switch (type) {
 				// ---- easy widgets -------------------------
 				// `hint` and `hintSlider` are DIFFERENT elements (ONE click-to-reveal
@@ -216,7 +586,8 @@ class InteractiveBuilder {
 				case "hint":
 				case "hintSlider":
 					html = this.#hintEntry({ bundle, tpl, templates, renderInline, renderBlock, run })
-						?? this.#hintAudioTable({ bundle, tpl: templates?.hintSlider, renderInline });   // hintSlider.audio_table; env HINTAUDIO_OFF
+						?? this.#hintAudioTable({ bundle, tpl: templates?.hintSlider, renderInline })   // hintSlider.audio_table; env HINTAUDIO_OFF
+						?? this.#hintLastForms({ bundle, type, tpl: templates?.hintSlider, templates, renderInline, renderProse, renderBlock, renderTable, renderNested, renderButton, run });   // hintSlider.last_forms; env HSLLASTFORMS_OFF
 					break;
 				case "accordion":
 					// renderTable — the rich panel walk renders a captured data
@@ -297,6 +668,8 @@ class InteractiveBuilder {
 						// two sides in table rows or columns with no words to say which is which (_numbered_panels.face_pairs; env FACEPAIRS_OFF)
 						?? this.#facePairs({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run })
 						?? (this.lastForms ? this.#flipLast({ bundle, tpl, templates, renderInline, renderBlock, renderButton, run }) : null);   // flipCard.last_reads; env FLIPLAST_OFF
+					// both sides of every card given in the forms no other reader takes (flipCard.keyed; env FLIPKEYED_OFF)
+					if (html === null) { html = this.#flipKeyed({ bundle, tpl, templates, renderInline, run }); if (html !== null) this.#redTaken(bundle, html); }
 					if (html) html = this.#flipCardSlides(bundle, html, tpl) ?? html;   // the cards a few at a time in a slideshow, when asked
 					// A WHOLLY BOLD FIRST LINE ON A CARD FACE IS ITS HEADING (flipCard.bold_first_line; env FLIPBOLDHEAD_OFF): the published card
 					// builds the writer's all-bold opening line as a heading (CEDW501, HPFUN101, CEDR101, SMFUN01, TEFUN08); PageForge printed a bold
@@ -379,7 +752,8 @@ class InteractiveBuilder {
 						// pictures or videos with their words, as lines or a table (carousel.media_run; env CARMEDIARUN_OFF)
 						?? this.#carouselMediaRun({ bundle, tpl, run })
 						?? this.#numberedPanels({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run })   // SLIDESERIES_OFF
-						?? this.#slideForms({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run });   // SLIDEFORMS_OFF
+						?? this.#slideForms({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run })   // SLIDEFORMS_OFF
+						?? this.#carouselLastForms({ bundle, tpl, templates, renderBlock, run });   // CARLASTFORMS_OFF
 					// THE SLIDE'S PICTURE BEFORE ITS CAPTION (body_region.slide_picture_first; env CARIMGFIRST_OFF): a slide whose lines went
 					// through the block renderer opened its caption box with the picture; the published slide sets the picture first, then
 					// the caption box, on an «item image» slide (OSAI101 lesson 1)
@@ -457,7 +831,7 @@ class InteractiveBuilder {
 						?? this.#numberedPanels({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run })   // NUMPANELS_OFF
 						?? this.#dropPanels({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run })   // DROPPANELS_OFF
 						?? this.#facePairs({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run })   // FACEPAIRS_OFF
-						?? (this.lastForms ? this.#dropParts({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run }) : null);   // _numbered_panels.drop_parts; env CDPARTS_OFF
+						?? (this.lastForms ? this.#dropParts({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run }) ?? this.#clickDropLastLines({ bundle, tpl, templates, renderInline, renderBlock, renderButton, run }) : null);   // _numbered_panels.drop_parts; env CDPARTS_OFF · clickDrop.last_lines; env CDLASTLINES_OFF
 					html = this.#pictureLabels(this.#cdAroundPicture(this.#clickDropPictureLabels(html, tpl, run, bundle), bundle, tpl, run), bundle, tpl, run);
 					break;
 				case "multiChoiceQuiz":
@@ -476,8 +850,10 @@ class InteractiveBuilder {
 					if (html === null && !bundle._looseQuiz) html = this.#tickGrid({ bundle, templates, renderInline });   // a statement a row, ticked under its columns (multiChoiceQuiz.tick_grid; env TICKGRID_OFF)
 					// a passage before the quiz, a picture or a hint in each question, the lesson after it (multiChoiceQuiz.around; env QUIZAROUND_OFF)
 					if (html === null && !bundle._looseQuiz) html = this.#quizAround({ bundle, tpl, templates, renderInline, renderBlock, renderTable, renderButton, run });
+					// every right answer given, in the forms no other reader takes (multiChoiceQuiz.keyed; env QUIZKEYED_OFF)
+					if (html === null && !bundle._looseQuiz) { html = this.#quizKeyed({ bundle, tpl, templates, renderInline, run }); if (html !== null) { this.#redTaken(bundle, html); bundle._quizKeyed = true; } }
 					// a choice that is really two choices, the next question or the question's own last line: the line reading takes over (read_lines.second_look; env MCQSECOND_OFF)
-					if (html !== null && !bundle._looseQuiz && !bundle._unread) html = this.#mcqReadLines({ bundle, tpl, renderInline, run: null, over: html }) ?? html;
+					if (html !== null && !bundle._looseQuiz && !bundle._unread && !bundle._quizKeyed) html = this.#mcqReadLines({ bundle, tpl, renderInline, run: null, over: html }) ?? html;
 					// THE WRITER'S QUESTION LABEL IS NOT PART OF THE QUESTION (multiChoiceQuiz.question_label; env MCQQLABEL_OFF): ENWJ303
 					// types «Question 1» over each question, WJFUN206 «1 – Adding detail», HPRE301 «Question 8: What does …»; the published
 					// questions read «Which sentence is most informative?», «Adding detail». Dropped only when every question of the quiz
@@ -496,10 +872,14 @@ class InteractiveBuilder {
 					if (html !== null) html = this.#dropQuizButtons(html, tpl, "multiChoiceQuiz");   // the quiz's Reset / Check answers row (multiChoiceQuiz.button_row; env MCQBUTTONS_OFF)
 					break;
 				case "memoryGame":     // the writer's table of pairs → the KB 03E memory game (text and picture cards)
-					html = this.#memoryGame({ bundle, tpl, renderInline, run });
+					html = this.#memLinked(bundle, tpl) ? null : this.#memoryGame({ bundle, tpl, renderInline, run });
+					if (html !== null && tpl?.keyed?.enabled && !(typeof process !== "undefined" && process.env && process.env[tpl.keyed.env])) bundle._keyedLead = true;   // the title and task between the tag and the pairs stand over the game
+					html ??= this.#memKeyed({ bundle, tpl, renderInline, run });   // (memoryGame.keyed; env MEMKEYED_OFF)
 					break;
 				case "slider":         // the writer's poles (+ a question or a statement list) → the KB COMP_06 slider
 					html = this.#sliderTable({ bundle, tpl, renderInline }) ?? this.#slider({ bundle, tpl, renderInline });
+					// the scale read from the writer's own sentence (slider.last_forms; env SLDLASTFORMS_OFF)
+					if (html === null) { html = this.#sliderLastForms({ bundle, type, tpl, templates, renderInline, renderProse, renderBlock, renderTable, renderNested, renderButton, run }); if (html !== null) break; }
 					// THE QUESTION ON THE LINE BEFORE IS THE SLIDER'S QUESTION TOO (slider.question_from_lead; env SLDLEADQ_OFF): SSCI205 lesson 5 types
 					// «How hard do you think life in Sparta was?» and then «[slider] easy ---- very hard»; the published slider repeats the
 					// question as its own slideQuestion. Only a one-slider build with no question of its own, and only a line ending «?»
@@ -567,19 +947,25 @@ class InteractiveBuilder {
 						html = this.#dropAsked({ bundle, templates, renderInline, run });
 						if (html !== null && /class="dropQuiz/.test(html)) html = this.#dropQuizButtons(html, templates.dropDown);
 					}
+					// the answers given in the forms no other reader takes (typing.keyed; env TYPKEYED_OFF)
+					if (html === null) { html = this.#typingKeyed({ bundle, tpl, scTpl: templates?.selfCheck, templates, renderInline, run }); if (html !== null) this.#redTaken(bundle, html); }
+					html ??= this.#typingLastForms({ bundle, tpl, scTpl: templates?.selfCheck, renderInline, renderBlock, run });   // open questions, each with its box (typing.last_forms; env TYPLASTFORMS_OFF)
+					html ??= this.#typingMore({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run });   // open tables, marked words, a model answer, answers after their questions (typing.open_table, .marked_words, .model_box, .answered)
 					break;
 				case "dropDown":
 					// FENCED on the writer's opener naming a dropdown, because the lexicon
 					// aliases the student file-upload "dropbox" onto this same widget type
 					// and the two are unrelated things (most captured bundles are dropbox).
-					html = this.#dropLines({ bundle, tpl, templates, renderInline, run, first: true }) ?? this.#dropDown({ bundle, tpl, renderInline, run, renderTable, renderBlock }) ?? this.#dropDownRead({ bundle, tpl, templates, renderInline, run }) ?? this.#dropDownGaps({ bundle, tpl, renderInline, run });
+					html = this.#dropForms({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run, sets: true }) ?? this.#dropLines({ bundle, tpl, templates, renderInline, run, first: true }) ?? this.#dropDown({ bundle, tpl, renderInline, run, renderTable, renderBlock }) ?? this.#dropDownRead({ bundle, tpl, templates, renderInline, run }) ?? this.#dropDownGaps({ bundle, tpl, renderInline, run }) ?? this.#dropDownMore({ bundle, tpl, templates, renderInline, run, renderTable, renderBlock });
 					html = html ?? this.#namedAnswers({ bundle, tpl, templates, renderInline, run, kind: "dropDown" })   // typing.named_answers; env NAMEDANS_OFF
 						?? this.#dropMarkedCells({ bundle, tpl, templates, renderInline, run })   // dropDown.marked_cells; env DDMARKCELLS_OFF
 						?? this.#dropLines({ bundle, tpl, templates, renderInline, run })   // multiChoiceQuiz.loose_question_run.drop_down; env DDLINES_OFF
 						?? this.#dropAsked({ bundle, templates, renderInline, run })   // the choices listed under each question (dropDown.asked; env DROPASKED_OFF)
-						?? this.#dropGapKeys({ bundle, tpl, renderInline, run });   // gaps named by number, the answers or choices under the passage (dropDown.gap_keys; env GAPKEYS_OFF)
+						?? this.#dropGapKeys({ bundle, tpl, renderInline, run })   // gaps named by number, the answers or choices under the passage (dropDown.gap_keys; env GAPKEYS_OFF)
+						?? this.#dropForms({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run });   // every choice fits, «Options:» with the right one marked, several passages in one box (dropDown.open_choices, .marked_options, .gap_sets)
 					// the opinion scenarios place their own single Reset after the last scenario (dropDown.opinion_scenarios)
 					if (html !== null && !bundle._ddOwnButtons) html = this.#dropQuizButtons(html, tpl);   // the quiz's Reset / Check answers row (dropDown.button_row; env DDNBUTTONS_OFF)
+					html ??= this.#dropLastForms({ bundle, tpl, templates, renderInline, renderBlock, renderTable, run });   // «dropdown» where nothing is chosen (dropDown.last_forms; env DDNLASTFORMS_OFF)
 					// the gap paragraph's red words are its answers, not Writers Notes
 					if (html !== null && bundle?._ddGapWords) {
 						const sp = (x) => String(x).replace(/\s+/g, " ").trim();
@@ -591,7 +977,7 @@ class InteractiveBuilder {
 					html = this.#glossary({ bundle, tpl, renderInline });
 					break;
 				case "reorder":     // the table the writer typed in the correct order and said so (the KB 03F re-standard form)
-					html = (this.lastForms ? this.#reorderLast({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run }) : null) ?? this.#reorderPieces({ bundle, tpl, templates, renderInline, run }) ?? this.#reorderSentences({ bundle, tpl, renderInline }) ?? this.#reorderTable({ bundle, tpl, renderInline }) ?? this.#reorderPositionLabels({ bundle, tpl, renderInline }) ?? this.#reorderMarkedRows({ bundle, tpl, renderInline }) ?? this.#reorderLines({ bundle, tpl, renderInline });
+					html = (this.lastForms ? this.#reorderLast({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run }) : null) ?? this.#reorderPieces({ bundle, tpl, templates, renderInline, run }) ?? this.#reorderSentences({ bundle, tpl, renderInline }) ?? this.#reorderTable({ bundle, tpl, renderInline }) ?? this.#reorderPositionLabels({ bundle, tpl, renderInline }) ?? this.#reorderMarkedRows({ bundle, tpl, renderInline }) ?? this.#reorderLines({ bundle, tpl, renderInline }) ?? (this.lastForms ? this.#reoKeyed({ bundle, tpl, templates, renderInline, renderImage, run }) : null);   // (reorder.keyed; env REOKEYED_OFF)
 					break;
 				case "radioQuiz":   // the radio-quiz table whose answers the writer marked (the KB 03D COMP_02 form)
 					html = this.#radioTrueFalseRows({ bundle, tpl, renderInline }) ?? this.#mcqRightOnes({ bundle, tpl: templates?.multiChoiceQuiz, renderInline });
@@ -600,7 +986,9 @@ class InteractiveBuilder {
 						?? this.#radioQuizLines({ bundle, tpl, renderInline })   // the same quiz typed as statement + red answer lines
 						?? this.#radioQuizRead({ bundle, tpl, templates, renderInline, run })
 						?? this.#feedbackChoices({ bundle, templates, renderInline })   // multiChoiceQuiz.feedback_choices; env FEEDCHOICES_OFF
-						?? this.#tickGrid({ bundle, templates, renderInline });
+						?? this.#tickGrid({ bundle, templates, renderInline })
+						?? this.#radioKeyed({ bundle, tpl, templates, renderInline, run })   // (radioQuiz.keyed; env RADKEYED_OFF)
+						?? (tpl?.keyed?.enabled && !(typeof process !== "undefined" && process.env && process.env[tpl.keyed.env]) ? this.#quizKeyed({ bundle, tpl: templates?.multiChoiceQuiz, templates, renderInline, run }) : null);
 					// THE WORDS TYPED ON THE QUIZ'S OWN TAG LINE ARE ITS INSTRUCTION (radioQuiz.tag_line_words; env RADTAGWORDS_OFF): «[radio Quiz]
 					// have the tick boxes in two columns.» in red, then «Select the correct variable type.» in black (MXS1004 lesson 2); the
 					// published page opens the quiz with that sentence, PageForge's built quiz dropped it. Only the black words after the opening
@@ -689,7 +1077,9 @@ class InteractiveBuilder {
 						// the BLL «Find the sound» pictures with the writer's marked dot under each («Middle dot is the correct answer»)
 						?? this.#dotPositionChoice({ bundle, tpl, renderInline, run })
 						// a question with its choices typed after it («… completed? 1 2 3 4 5») and the writer's «[Answer: Line 4]»
-						?? this.#inlineOptionChoice({ bundle, tpl, renderInline });
+						?? this.#inlineOptionChoice({ bundle, tpl, renderInline })
+						// «[Drop quiz – … auto check]»: the request names a drop-down quiz and «auto check» only says how it is marked (dropDown.gaps.more)
+						?? (new RegExp(templates?.dropDown?.gaps?.more?.named_pattern ?? "^\\b$", "i").test(String(this.#peekMember(bundle.memberItems?.[0])?.text ?? "")) ? this.#dropDownMore({ bundle, tpl: templates.dropDown, templates, renderInline, run, renderTable, renderBlock }) : null);
 					// THE WRITER'S NUMBER AND BLANK LINE ARE NOT PART OF THE QUESTION (selfCheck.question_marks; env SCQMARKS_OFF): HPFUN203 types
 					// «1.  My eyes are   _______», «2. My hair is ____»; the published self-check asks «My eyes are», «My hair is» (numbered by
 					// its list). The number is dropped only when every question opens with one and ends with a blank line (HPFUN401's numbered
@@ -724,7 +1114,10 @@ class InteractiveBuilder {
 					// a drag and drop whose writer says the typed order is the answer («Please jumble them») over numbered lines
 					// is a put-in-order list (dragAndDrop.as_reorder; env DDREORDER_OFF)
 					const ddKept = this.#ddMiddleBlank(bundle, tpl);
-					html = this.#ddAsReorder({ bundle, tpl, templates, renderInline })
+					// a board the scan kept its tiles with is read as one (dragAndDrop.board; env DDBOARD_OFF)
+					const boarded = (bundle.memberItems ?? []).some((m) => m?._board) ? this.#dragBoard({ bundle, tpl, templates, renderInline, run }) : null;
+					if (boarded !== null) this.#redTaken(bundle, boarded);
+					html = boarded ?? this.#ddAsReorder({ bundle, tpl, templates, renderInline })
 						?? this.#dragAndDrop({ bundle, tpl, renderInline })
 						?? this.#dragAndDropImages({ bundle, tpl, renderInline, run })
 						?? this.#dragAndDropColumn({ bundle, tpl, renderInline })
@@ -752,7 +1145,7 @@ class InteractiveBuilder {
 					// a built widget REPLACES the whole captured bundle: the members rule keeps
 					// the bundle's OTHER members (prose around the table) or declines the build.
 					// (the FIB form placed every member itself — its black sentences ARE the widget — so it skips this)
-					if (html !== null && !bundle?.fillInBlank && !wordBuilt && !InteractiveBuilder.#DD_AS_REORDER.has(bundle)) html = this.#ddWithMembers({ bundle, tpl, html, renderBlock });
+					if (html !== null && boarded === null && !bundle?.fillInBlank && !wordBuilt && !InteractiveBuilder.#DD_AS_REORDER.has(bundle)) html = this.#ddWithMembers({ bundle, tpl, html, renderBlock });
 					// the table read by the writer's own labels, where every form above declined (dragAndDrop.read; env DDTABLEREAD_OFF)
 					html ??= this.#dragRead({ bundle, tpl, renderInline, run });
 					if (html === null && this.#ddPicLinks(bundle.tables?.[0]?.rows ?? [], bundle.tables?.[0], tpl?.read, (typeof process !== "undefined" && process.env) || {}) !== bundle.tables?.[0]?.rows && bundle.tables?.length) { this.#DD_PICLINKS.add(bundle); html = this.#dragRead({ bundle, tpl, renderInline, run }); this.#DD_PICLINKS.delete(bundle); }   // once more, its linked picture names read as pictures
@@ -762,6 +1155,13 @@ class InteractiveBuilder {
 					html ??= this.#dragPictureSorts({ bundle, tpl, renderInline, run, renderBlock });
 					// each tile's place typed in red after it (dragAndDrop.red_places; env DDREDPLACE_OFF)
 					if (html === null) { html = this.#dragRedPlaces({ bundle, tpl, renderInline }); if (html !== null) this.#redTaken(bundle, html); }
+					// an empty board and its tiles, each with its place in brackets, or the places in one answer line (dragAndDrop.board; env DDBOARD_OFF)
+					if (html === null) { html = this.#dragBoard({ bundle, tpl, templates, renderInline, run }) ?? this.#dragKeyed({ bundle, tpl, renderInline }); if (html !== null) this.#redTaken(bundle, html); }
+					// «[Sorting drag and drop] [H3] Gains and Losses»: the title typed in the request's own tag is a heading (dragAndDrop.board.title_tag)
+					const bt = tpl?.board, h0 = html && bt?.enabled && !(typeof process !== "undefined" && process.env && process.env[bt.env]) ? this.#peekMember(bundle.memberItems?.[0]) : null;
+					const hl = h0 ? new RegExp(bt.title_tag, "i").exec(String(h0.text ?? "")) : null, ht = hl ? (renderInline ?? ((s) => s))(String(h0.blackAfter ?? "").split("\n")[0].trim()) : "";
+					if (ht && ht.split(" ").length <= bt.title_words && html.includes(`<p>${ht}</p>`)) html = html.replace(`<p>${ht}</p>`, () => `<${hl[1].toLowerCase()}>${ht}</${hl[1].toLowerCase()}>`);
+					html ??= this.#dragLastForms({ bundle, tpl, templates, renderInline, renderBlock, run });   // env DDLASTFORMS_OFF
 					if (html === null && ddKept) bundle.tables[0].rows = ddKept;   // not built: the hand-off keeps the table as typed
 					// the bracket sort's answer key is the widget's, not a Writers Note: taken out once the build stands (and the
 					// developer's note about the answers it consumed becomes one)
@@ -792,6 +1192,10 @@ class InteractiveBuilder {
 							}
 						}
 					}
+					// a question typed as a line over a bulleted sentence keeps its two lines (dragAndDrop.members.question_lines; env DDQBULLET_OFF)
+					const ql = tpl?.members?.question_lines;
+					if (html && ql && ql.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ql.env ?? "DDQBULLET_OFF"]))
+						html = html.replace(/(<div class="question"><p>)((?:(?!<\/p>)[^•])+?)\s+•\s+((?:(?!<\/p>)[^•])+)(<\/p><\/div>)/g, (m, a, x, y, b) => a + x + "</p><p>" + y + b);
 					// THE WRITER'S LIST MARKS ARE NOT PART OF A PROMPT OR TILE (dragAndDrop.list_marks; env DDLISTMARK_OFF): TWHK902 types its
 					// seven prompts «1. Polar bear on melting ice cap.», «2.Forest fire …»; PWY1011 bullets them («• Your payslip shows 15 hours …»);
 					// the published drag and drops read «Polar bear on melting ice cap.», «Your payslip shows 15 hours …». A mark is dropped only
@@ -826,7 +1230,8 @@ class InteractiveBuilder {
 					// renderTable/renderImage — a modal's content is ordinary page
 					// content (a kept table, a nested widget, an image) and must render through the
 					// converter's own emitters, exactly as the accordion's panels do.
-					html = this.#modal({ bundle, tpl, renderInline, renderBlock, renderNested, renderTable, renderImage, run })
+					html = this.#popSays({ bundle, type, tpl, templates, renderInline, renderProse, renderBlock, renderTable, renderNested, renderButton, run })   // modal.statements; env POPSAYS_OFF
+						?? this.#modal({ bundle, tpl, renderInline, renderBlock, renderNested, renderTable, renderImage, run })
 						?? this.#popPanels({ bundle, type, tpl, templates, renderInline, renderBlock, renderTable, renderNested, renderButton, run });   // POPPANELS_OFF
 					// THE WRITER'S HEADING TAG ON A POP-UP'S TITLE LINE (modal.title_heading_tag; env MODTITLEHEAD_OFF): ENGI202 types
 					// «[Modal] [H4] Success Criteria:»; the published pop-up's button reads «Success Criteria» and the pop-up opens with
@@ -872,10 +1277,36 @@ class InteractiveBuilder {
 			}
 			// a grid of pictures and their words that no form above could read (_picture_grid: a switch for each kind)
 			html ??= this.#pictureGrid({ bundle, type, tpl, templates, renderInline, renderBlock, run });
+			// quizzes read by their pictures, their endings, their rows or their scale (multiChoiceQuiz.picture_marks, .endings, .sets, .scale)
+			if (html === null && ["multiChoiceQuiz", "slider"].includes(type)) html = this.#quizForms({ bundle, tpl: templates?.multiChoiceQuiz, templates, renderInline, run });
 			// several columns to fill, pictures over the columns to sort into, two answers a row (dragAndDrop.more_forms; env DRAGFORMS_OFF)
 			if (html === null && type === "dragAndDrop") html = this.#dragForms({ bundle, tpl: templates?.dragAndDrop, templates, renderInline, renderBlock, run });
 			// a passage whose missing words are marked inside it, the words to drag in a table beside it (dragAndDrop.passage; env DDPASSAGE_OFF)
 			if (html === null && type === "dragAndDrop") html = this.#dragPassage({ bundle, tpl: templates?.dragAndDrop, templates, renderInline, run });
+			// sorts and matches typed done, or with no right answer, read last (dragAndDrop.more_sorts: a switch for each kind)
+			if (html === null && type === "dragAndDrop") html = this.#dragMore({ bundle, tpl: templates?.dragAndDrop, renderInline, run });
+			// quizzes typed line by line, read last (multiChoiceQuiz.more_quizzes: a switch for each kind)
+			if (html === null && ["multiChoiceQuiz", "selectionBox"].includes(type) && !bundle._looseQuiz && this.#QUIZ_LAST.has(bundle)) html = this.#quizMore({ bundle, tpl: templates?.multiChoiceQuiz, templates, renderInline, run });
+			// flip cards and slideshows read last (flipCard.more_cards, carousel.more_slides: a switch for each kind)
+			if (html === null && ["flipCard", "carousel"].includes(type) && this.#QUIZ_LAST.has(bundle)) html = this.#cardMore({ bundle, templates, renderInline, renderBlock, renderTable, renderButton, run });
+			// click drops, accordions and tabs read last (clickDrop.more_drops, more_panels: a switch for each kind)
+			if (html === null && ["clickDrop", "accordion", "tabs"].includes(type) && this.#QUIZ_LAST.has(bundle)) html = this.#dropMore({ bundle, templates, renderInline, renderBlock, renderButton, run });
+			// drop-down and typing quizzes read last (dropDown.more_quizzes: a switch for each kind)
+			if (html === null && ["dropDown", "typing"].includes(type) && this.#QUIZ_LAST.has(bundle)) html = this.#keyMore({ bundle, templates, renderInline, renderBlock, run });
+			// tick boxes read last (selectionBox.late_forms: a switch for each kind)
+			if (html === null && type === "selectionBox" && this.#QUIZ_LAST.has(bundle)) html = this.#tickLate({ bundle, templates, renderInline, run });
+			// quizzes read last (multiChoiceQuiz.late_quizzes: a switch for each kind)
+			if (html === null && ["multiChoiceQuiz", "radioQuiz", "memoryGame"].includes(type) && this.#QUIZ_LAST.has(bundle)) html = this.#quizLate({ bundle, templates, renderInline, run });
+			// flip cards read last (flipCard.late_cards: a switch for each kind)
+			if (html === null && type === "flipCard" && this.#QUIZ_LAST.has(bundle)) html = this.#cardLate({ bundle, templates, renderInline, renderBlock, run });
+			// click drops read last (clickDrop.late_drops: a switch for each kind)
+			if (html === null && type === "clickDrop" && this.#QUIZ_LAST.has(bundle)) html = this.#dropLate({ bundle, templates, renderInline, renderBlock, run });
+			// pop-ups read last (modal.late_popups: a switch for each kind)
+			if (html === null && type === "modal" && this.#QUIZ_LAST.has(bundle)) html = this.#popLate({ bundle, templates, renderInline, renderBlock, run });
+			// quizzes left after the last reader (multiChoiceQuiz.later_quizzes: a switch for each kind)
+			if (html === null && type === "multiChoiceQuiz" && this.#QUIZ_LAST.has(bundle)) html = this.#quizLater({ bundle, templates, renderInline });
+			// drag and drops read last (dragAndDrop.late_forms: a switch for each kind)
+			if (html === null && type === "dragAndDrop" && this.#QUIZ_LAST.has(bundle)) html = this.#dragLate({ bundle, templates, renderInline, renderBlock, run });
 			// each sentence's words typed apart, to put in order (reorder.tiles; env REOTILES_OFF)
 			if (html === null && type === "reorder") html = this.#reorderTiles({ bundle, tpl: templates?.reorder, templates, renderInline, run });
 			dispatchAgain = () => dispatch();
@@ -899,6 +1330,15 @@ class InteractiveBuilder {
 					const again = this.#trackMembers({ bundle, type, templates });
 					this.#ACC_LATER.add(bundle);
 					try { html = dispatchAgain(); } finally { this.#ACC_LATER.delete(bundle); again?.restore(); }
+					if (html) html = this.#withMembers({ bundle, type, html, renderBlock, renderImage, templates, track: again, run });
+					if (!html) this.#bundleRestore(bundle, first);
+				}
+				// flip cards whose first reading left something out: once more by the reader that takes every line (flipCard.keyed; env FLIPKEYED_OFF)
+				if (html === null && type === "flipCard" && templates?.flipCard?.keyed?.enabled && !(typeof process !== "undefined" && process.env && process.env[templates.flipCard.keyed.env])) {
+					const first = this.#bundleState(bundle);
+					this.#bundleRestore(bundle, before);
+					const again = this.#trackMembers({ bundle, type, templates });
+					try { html = this.#flipKeyed({ bundle, tpl: templates.flipCard, templates, renderInline, run }); if (html !== null) this.#redTaken(bundle, html); } finally { again?.restore(); }
 					if (html) html = this.#withMembers({ bundle, type, html, renderBlock, renderImage, templates, track: again, run });
 					if (!html) this.#bundleRestore(bundle, first);
 				}
@@ -2291,6 +2731,7 @@ class InteractiveBuilder {
 		};
 		const isRead = (m, k) => {
 			if (Number.isInteger(bundle._readEnd) && k > bundle._readEnd) return false;   // carousel.bare_image_slides
+			if (bundle._taken?.has(k)) return true;                                   // a picture asked for by its number stands in the set (reorder.keyed)
 			if (bundle._unread?.has(k)) return false;                                 // multiChoiceQuiz.read_lines
 			const read = Boolean(track.touched[k]) || (m.type === "table" && track.tablesRead() && tables.includes(m.block));
 			return read && (!rnOn || memberShown(m));
@@ -2360,7 +2801,7 @@ class InteractiveBuilder {
 		// WHAT STANDS BETWEEN THE BARE TAG AND THE FIRST ITEM IS THE WIDGET'S LEAD: the tag has no words of its own, so it is no
 		// place «inside» the widget; a paragraph, heading or picture there goes over it (_members_rule.lead_lines; env MEMBERSLEAD_OFF)
 		const ll = cfg.lead_lines;
-		if (ll && ll.enabled !== false && !penv[ll.env ?? "MEMBERSLEAD_OFF"] && cls[0]?.kind === "consumed" && members[0]?.type === "tag"
+		if (ll && ll.enabled !== false && !penv[ll.env ?? "MEMBERSLEAD_OFF"] && (cls[0]?.kind === "consumed" || (bundle._keyedLead && cls[0]?.kind === "skip")) && members[0]?.type === "tag"
 			&& members[0].parse?.primary?.directive === "INTERACTIVE" && !words(members[0].blackAfter ?? "") && cls.slice(1).some((c) => c.kind === "consumed")) {
 			cls[0] = { kind: "skip" };
 			// a picture typed over a request to make the buttons like it is the designer's pattern, never the page's (lead_lines.pattern_request)
@@ -2378,10 +2819,39 @@ class InteractiveBuilder {
 			}
 			for (let k = 1; k < cls.length && cls[k].kind !== "consumed"; k++) {
 				const m = members[k], tag = m?.type === "tag" ? String(m.parse?.primary?.tag ?? "") : "";
-				if (cls[k].kind === "decline" && headings.has(tag) && words(m.blackAfter ?? "") && !/https?:/.test(String(m.blackAfter))) cls[k] = { kind: "prose", text: String(m.blackAfter).replace(/\*\*/g, "").trim(), head: tag };
+				if ((cls[k].kind === "decline" || (bundle._keyedLead && cls[k].kind === "skip")) && headings.has(tag) && words(m.blackAfter ?? "") && !/https?:/.test(String(m.blackAfter))) cls[k] = { kind: "prose", text: String(m.blackAfter).replace(/\*\*/g, "").trim(), head: tag };
 			}
 		}
+		// the lesson going on after the cards: its headings and buttons stand under them (flipCard.keyed; env FLIPKEYED_OFF)
+		if (bundle._keyedTail && !cls.some((x, k) => x.kind === "image" && bundle._unread?.has(k))) for (const [k, x] of cls.entries()) {
+			const m = members[k], tag = m?.type === "tag" ? String(m.parse?.primary?.tag ?? "") : ""; if (x.kind !== "decline" || !bundle._unread?.has(k)) continue;
+			if (headings.has(tag) && words(m.blackAfter ?? "") && !/https?:/.test(String(m.blackAfter))) cls[k] = { kind: "prose", text: String(m.blackAfter).replace(/\*\*/g, "").trim(), head: tag };
+			else if (tag === "button") { bundle._afterButtons = [...(bundle._afterButtons ?? []), this.#peekMember(m)]; cls[k] = { kind: "skip" }; }
+		}
+		// a picture the writer wants on every card is the designer's, never a picture of the lesson (memoryGame.keyed; env MEMKEYED_OFF)
+		const mk = type === "memoryGame" ? DataService.Data.EmitTemplates.interactive_builders?.memoryGame?.keyed : null;
+		if (mk?.enabled && mk.card_picture && !penv[mk.env]) for (const [k, x] of cls.entries()) {
+			const say = String(`${members[k]?.text ?? ""} ${members[k]?.blackAfter ?? ""}`).replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?|\[IMAGE:[^\]]*\]/gu, " ").replace(/\s+/g, " ").trim();
+			if (!["image", "prose", "skip"].includes(x.kind) || !new RegExp(mk.card_picture, "i").test(say)) continue;
+			cls[k] = { kind: "skip" }; let n = k;
+			while (cls[n + 1]?.kind === "image" && members[n + 1]?.type !== "tag") cls[++n] = { kind: "skip" };
+			bundle.pictureAsks = [...(bundle.pictureAsks ?? []), say];
+		}
+		// …nor is the example the writer gives for a picture still to be drawn, typed after the help line (hint.title_own_line; env HELPTITLE_OFF)
+		const eg = type === "hint" ? DataService.Data.EmitTemplates.interactive_builders?.hint?.title_own_line : null;
+		if (eg?.example && !penv[eg.env ?? "HELPTITLE_OFF"]) for (const [k, x] of cls.entries()) if (x.kind === "image" && bundle._unread?.has(k) && new RegExp(eg.example, "i").test(String(members[k]?.text ?? "").replace(/\s+/g, " "))) {
+			const u = /https?:[^\s\]]+/.exec(String(members[k].blackAfter ?? ""))?.[0] ?? "";
+			cls[k] = { kind: "skip" }; bundle.pictureAsks = [...(bundle.pictureAsks ?? []), `${String(members[k].text).replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, " ").replace(/\s+/g, " ").trim()} ${u}`.trim()];
+		}
 		const declined = cls.filter((c) => c.kind === "decline");
+		// everything the build left out stands after its last item: the lesson going on, given back to the page (_members_rule.after_lines; env AFTERWIDGET_OFF)
+		const al = cfg.after_lines, last = cls.findLastIndex((c) => c.kind === "consumed");
+		if (declined.length && al?.enabled && !penv[al.env] && !this.nestedNow && !bundle._afterSlides && last > 0 && cls.findIndex((c) => c.kind === "decline") > last && !((al.table_is_content ?? []).includes(type) && members[last + 1]?.type === "table") && !members.slice(last + 1).some((m) => (al.part_tags ?? []).includes(m?.parse?.primary?.tag) || new RegExp(al.not_after, "iu").test(String(m?.text ?? "")))) {
+			bundle._afterSlides = members.slice(last + 1);
+			const kept = this.#withMembersRead({ bundle, type, html, renderBlock, renderImage, cfg, track, run });
+			if (kept === null) bundle._afterSlides = null;
+			return kept;
+		}
 		if (declined.length) {
 			run?.AddNote?.("info", "InteractiveBuilder", `Members rule: ${type} #${bundle.index} declined — ${declined.map((c) => c.why).join("; ")} (the hand-off box keeps every member).`);
 			return null;
@@ -4740,6 +5210,8 @@ class InteractiveBuilder {
 		const titleTags = (tpl.title_tags ?? ["title bar"]);
 		let title = null;
 		const bodyLines = [];
+		let helpTail = -1;   // «Need help?» and its tip are complete: the picture lines after them are the page's (hint.title_own_line)
+		const tl = tpl.title_own_line, helpOn = !!tl?.enabled && !(typeof process !== "undefined" && process.env && process.env[tl.env]);
 		let tipCount = 0;   // the tip typed after the tag (tip_after_tag): the lines after it follow the hint
 
 		const openerTitle = (m) => {
@@ -4774,6 +5246,7 @@ class InteractiveBuilder {
 				continue;
 			}
 			if (tag && titleTags.includes(tag)) { if (title === null) title = text; continue; }
+			if (tag === "image" && helpOn && bodyLines.length === (title === null ? 2 : 1) && new RegExp(tl.pattern, "i").test(title ?? bodyLines[0]) && bundle.memberItems.indexOf(m) > 0) { helpTail = bundle.memberItems.indexOf(m); break; }
 			if (["image", "video", "audio"].includes(tag)) return null;
 			if (m.type === "tag"
 				&& (m.parse?.class === "instruction" || m.parse?.class === "noise" || m.parse?.instructionFragment)) continue;
@@ -4782,6 +5255,9 @@ class InteractiveBuilder {
 			return null;                                               // any other tag → not this form
 		}
 
+		// the title typed on a line of its own after the tag, no [Title] tag (hint.title_own_line; env HELPTITLE_OFF)
+		if (title === null && helpOn && bodyLines.length > 1 && new RegExp(tl.pattern, "i").test(bodyLines[0])) title = bodyLines.shift();
+		if (helpTail > 0) { bundle._keyedTail = true; bundle._unread = new Set(bundle.memberItems.map((x, i) => i).filter((i) => i >= helpTail)); }
 		if (title === null) return null;                               // the writer tagged no title
 		if (!title) title = tpl.default_title ?? "";                   // tagged but empty
 		if (!title) return null;
@@ -4943,6 +5419,918 @@ class InteractiveBuilder {
 		if (open) return null;
 		if (rows.length < (cfg.min_rows ?? 2)) return null;
 		return [hsTpl.open, ...rows.map((r) => Utils.FillTemplate(hsTpl.row, { front: inline(r.q), back: inline(r.a) })), hsTpl.close].join("\n");
+	}
+
+	/** A list of statements, each with the words that pop out for it: a quiz where the writer marked each one, a hint under each where not (modal.statements; env POPSAYS_OFF). */
+	static #popSays(args) {
+		const { bundle, tpl, templates, renderInline } = args, c = tpl?.statements, q = templates?.multiChoiceQuiz, h = templates?.hint;
+		if (!c || c.enabled === false || !q || !h || (typeof process !== "undefined" && process.env && process.env[c.env ?? "POPSAYS_OFF"])) return null;
+		const inline = renderInline ?? ((s) => s), re = (k) => new RegExp(c[k], "iu"), list = (bundle?.memberItems ?? []).filter(Boolean), rows = [], notes = [];
+		const bare = (t) => String(t ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").trim();
+		if (list.filter((m) => m.type === "tag" && re("pop").test(bare(m.text))).length < c.min || list.some((m) => m.type === "table")) return null;
+		let cur = null, title = null, tail = "";
+		for (const [i, m] of list.entries()) {
+			const says = bare(m.text), w = String(m.blackAfter ?? "").trim();
+			if (m.type === "black") {
+				if (!/[\p{L}\p{N}]/u.test(says)) continue;
+				if (/\u{1f534}/u.test(String(m.text))) return null;
+				if (/^\*\*.+\*\*$/.test(says)) { if (cur && !cur.words && !cur.opts.length) return null; title = says; cur = null; continue; }
+				if (/^[•●○◦]/.test(says)) { if (!cur || cur.words && !cur.opts.length) return null; cur.opts.push({ t: says.replace(/^[•●○◦]\s*/, "") }); continue; }
+				if (cur && !cur.words) return null;
+				rows.push(cur = { t: says, opts: [], title, words: "" }); title = null; continue;
+			}
+			if (m.type !== "tag" || /\u{1f534}/u.test(w)) return null;
+			const g = re("pop").exec(says);
+			if (!g) { if (!rows.length && !w && re("ask").test(says)) { notes.push(says); continue; } if (!/[\p{L}\p{N}]/u.test(says + w)) continue;
+				// the lesson goes on after the last statement
+				if (cur?.words && list.slice(i).every((x) => !re("pop").test(bare(x.text)))) { tail = this.SplitPage(list.slice(i), args); if (tail === null) return null; tail = "\n" + tail; break; }
+				return null; }
+			if (!cur || !w || (cur.words && !cur.opts.length)) return null;
+			cur.words = cur.words ? cur.words + " " + w : w;
+			const mark = (g[1] ?? "").trim();
+			if (cur.opts.length) { if (!/^correct$/i.test(mark)) return null; cur.opts.at(-1).right = true; } else cur.mark = mark;
+		}
+		if (rows.length < c.min || rows.some((r) => !r.words)) return null;
+		const marks = [...new Set(rows.map((r) => (r.mark ?? "").toLowerCase()))].filter(Boolean), chosen = rows.every((r) => r.opts.length > 1 && r.opts.some((o) => o.right));
+		if (!chosen && rows.some((r) => r.opts.length)) return null;
+		if (chosen || marks.length) {
+			if (!chosen && (rows.some((r) => !r.mark) || marks.length > 3)) return null;
+			const names = [...new Set(rows.map((r) => r.mark))].filter((x, i, a) => a.findIndex((y) => (y ?? "").toLowerCase() === (x ?? "").toLowerCase()) === i).sort((a, b) => re("negative").test(a) - re("negative").test(b));
+			// one mark on every statement would give the answer away
+			if (!chosen && names.length < 2) return null;
+			this.#lastFormsNotes(bundle, notes);
+			return [Utils.FillTemplate(q.group_open, { autocheck: "" }), ...rows.map((r) => [q.question_open, Utils.FillTemplate(q.question_text, { text: inline(r.t) }), q.options_open,
+				...(chosen ? r.opts : names.map((t) => ({ t, right: t.toLowerCase() === r.mark.toLowerCase() }))).map((o) => Utils.FillTemplate(o.right ? q.option_correct : q.option, { text: inline(o.t) })), q.options_close, q.question_close].join("\n")),
+				this.#quizExplained(rows.map((r) => inline(r.words)), q, false)].join("\n") + tail;
+		}
+		this.#lastFormsNotes(bundle, notes);
+		return rows.map((r) => [...(r.title ? ["<p>" + inline(r.title) + "</p>"] : []), Utils.FillTemplate(h.link, { title: inline(r.t) }), h.drop_open, "<p>" + inline(r.words) + "</p>", h.drop_close].join("\n")).join("\n") + tail;
+	}
+
+	/** «Dropdown» asked for where nothing is chosen (dropDown.last_forms; env DDNLASTFORMS_OFF): titles that open over their words are an accordion, one title over its table an accordion of one, a list of choices for one line a drop-down. */
+	static #dropLastForms({ bundle, tpl, templates, renderInline, renderBlock, renderTable, run }) {
+		const c = tpl?.last_forms, ac = templates?.accordion;
+		if (!c || c.enabled === false || !ac?.row || typeof renderBlock !== "function" || (typeof process !== "undefined" && process.env && process.env[c.env ?? "DDNLASTFORMS_OFF"]) || (bundle.extraTypes ?? []).some((x) => x !== bundle.type)) return null;
+		const M = bundle.memberItems ?? [], all = M.map((m) => this.#peekMember(m) ?? m), inline = renderInline ?? ((s) => s), re = (k) => new RegExp(c[k], "iu"), has = (t) => /[\p{L}\p{N}]/u.test(t);
+		const says = (m) => this.#cellText(String(m?.text ?? "")).replace(/\u{1f534}/gu, "").trim(), first = all[0], head = String(first?.blackAfter ?? "").trim(), bare = (t) => String(t).replace(/\*\*/g, "").replace(/\s*:\s*$/, "").trim(), panel = (h, b) => Utils.FillTemplate(ac.row, { head: inline(bare(h)), content: b });
+		const done = (html, end) => { if (end < all.length) { bundle._keyedTail = true; bundle._unread = new Set(M.map((m, i) => i).filter((i) => i >= end)); } M.slice(0, end).forEach((m) => { void m?.text; void m?.blackAfter; void m?.block?.rows; void m?.rows; }); bundle.realisedTables = true; return html; };
+		if (first?.type === "table") {
+			// «Define the decision: [drop down menu]» over the choices
+			const r = (first.block ?? first).rows ?? []; if (all.length > 1 || r.length !== 1 || r[0].length !== 1) return null;
+			const L = this.#cellText(String(r[0][0]?.text ?? r[0][0] ?? "").replace(/\[\/?RED TEXT\]/g, "")).replace(/\u{1f534}/gu, " ").split(/\s+\/\s+|\n/).map((x) => x.replace(/\s+/g, " ").trim()).filter(has), at = re("menu").exec(L[0] ?? "");
+			if (!at || L.length < 3 || !L.slice(1).every((x) => /^[•▪●]\s/.test(x) && !/\[|https?:/.test(x)) || !has(L[0].slice(0, at.index)) || has(L[0].slice(at.index + at[0].length))) return null;
+			const opts = L.slice(1).map((x) => Utils.FillTemplate(tpl.option, { option: inline(x.replace(/^[•▪●]\s*/, "")) }));
+			return done([Utils.FillTemplate(tpl.container_open, { autocheck: "" }), tpl.row_open, tpl.question_open, Utils.FillTemplate(tpl.question_text, { text: inline(L[0].slice(0, at.index).trim()) }), Utils.FillTemplate(tpl.unit, { answer: "", placeholder: tpl.placeholder_text, options: opts.join("\n") }), tpl.question_close, tpl.row_close, tpl.container_close].join("\n"), 1);
+		}
+		if (first?.type !== "tag" || !re("opener").test(says(first)) || this.#hasRedText(head) || /https?:/.test(head)) return null;
+		if (head) {
+			const t = all[1]?.type === "table" ? all[1].block ?? all[1] : null; if (!t || head.split(/\s+/).length > c.title_words || (t.rows ?? []).length < 2 || typeof renderTable !== "function") return null;
+			const body = renderTable(M[1]); if (!body) return null;
+			return done([ac.open, panel(head, [].concat(body).join("\n")), ac.close].join("\n"), 2);
+		}
+		const lines = []; for (const m of all.slice(1)) { if (m.type !== "black" || this.#hasRedText(m.text) || /https?:/.test(String(m.text))) return null; lines.push(...String(m.text).split("\n").map((x) => x.trim()).filter(has)); }
+		const isT = (l) => /:\W*$/.test(l) && !/^[•▪●]/.test(l) && bare(l).split(/\s+/).length <= c.title_words, sets = [];
+		if (!lines.length || !isT(lines[0])) return null;
+		for (const l of lines) { if (isT(l)) { if (sets.length && !sets.at(-1).w.length) return null; sets.push({ t: l, w: [] }); } else sets.at(-1).w.push(l); }
+		if (sets.length < 2 || !sets.at(-1).w.length) return null;
+		return done([ac.open, ...sets.map((s) => panel(s.t, [].concat(renderBlock(s.w.join("\n"))).join("\n"))), ac.close].join("\n"), all.length);
+	}
+
+	/**
+	 * TYPING TASKS NO OTHER READER TAKES: a table of questions with nothing beside them but a box, or a chart to fill in (typing.open_table;
+	 * env TYPOPENTABLE_OFF); sentences whose missing words are marked where they stand (.marked_words; env TYPMARKWORD_OFF); one prompt, its box
+	 * and the model answer under it (.model_box; env TYPMODELBOX_OFF); questions each followed by its marked answer, a picture between or beside
+	 * them perhaps (.answered; env TYPANSWERED_OFF). Anything short of that keeps the hand-off box.
+	 */
+	static #typingMore(args) {
+		const { bundle, tpl, templates, renderInline, run } = args, sc = templates?.selfCheck, ma = tpl?.model_answers, F = tpl?.table_form?.question_rows, ic = templates?.dragAndDrop?.images; if (!sc?.row || !ma || !F || !ic) return null;
+		if ((bundle.extraTypes ?? []).some((x) => x !== bundle.type)) return null;
+		const on = (c) => c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env]), inline = renderInline ?? ((s) => s), fill = (t, v) => Utils.FillTemplate(t, v);
+		const items = bundle.memberItems ?? [], ms = items.map((m) => this.#peekMember(m)), RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
+		const sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), flat = (s) => sq(String(s ?? "").replace(RED, " $1 ")), bare = (s) => sq(String(s ?? "").replace(RED, " ")), has = (t) => /[\p{L}\p{N}]/u.test(String(t ?? "")), nb = (s) => s.replace(/^[\s\[]+|[\s\]]+$/g, "");
+		const cell = (x) => String(typeof x === "string" ? x : x?.text ?? ""), rowsOf = (m) => ((m.block ?? m).rows ?? []).map((r) => (r ?? []).map(cell)), linked = /https?:|\[LINK|\[IMAGE/, bul = /^\s*(?:[•●▪‣◦]|\*(?!\*))\s*/u, num = /^\W*?(?:Q\s*)?(\d{1,2})\s*[.):]\s*/iu;
+		const lines = (t) => String(t ?? "").split(/\s+\/\s+(?!or\b)|\n/).map(sq).filter((x) => x), tagOf = (m) => (m?.type === "tag" ? m.parse?.primary?.tag ?? "" : ""), after = (m) => sq(m?.blackAfter), marks = (m) => (m?.block?.marks ?? m?.marks ?? []).filter((k) => k?.kind === "green" || k?.kind === "hl");
+		const first = ms[0]; if (!first) return null;
+		const notes = [], lead = [], top = [], auto = (t) => (tpl.autocheck_words ?? []).some((w) => t.toLowerCase().includes(w));
+		const pic = (y) => { const u = /https?:[^\s\]\u{1f534}]+/u.exec(y)?.[0], f = u ? this.#accImageFilename(u, ic, ic) : null; return f ? this.#ddImage({ url: u, filename: f, label: "" }, ic, run) : ""; };
+		const done = (html, end) => {
+			const a = notes.map((x) => sq(x.replace(/[[\]]+/g, " "))).filter(has); if (a.length) bundle._asksAfter = [...new Set(a)];
+			this.#redTaken(bundle, html); for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true;
+			if (end < ms.length) bundle._unread = new Set(ms.map((m, k) => k).filter((k) => k >= end));
+			return [...lead.map((t) => "<p>" + inline(t) + "</p>"), ...top, html].join("\n");
+		};
+		const esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;"), half = { "½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3" };
+		const alts = (s) => [...new Set(sq(s.replace(/\*+/g, "").replace(/[½¼¾⅓⅔]/g, (x) => half[x])).split(/\s+or\s+/i).map((x) => x.trim()).filter(Boolean))], input = (A) => fill(tpl.input, { answer: esc([...new Set(A.flatMap((x) => (/^\$?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(x) ? [x, x.replace(/,/g, "")] : [x])))].join("||")) });
+		const open = (t) => fill(F.open, { autocheck: auto(t) ? tpl.autocheck_class : "" }), close = [F.close, tpl.buttons, tpl.group_close].join("\n"), beside = (p, t) => (p ? '<div class="row">\n<div class="col-md-4 col-12 paddingR">\n' + p + '\n</div>\n<div class="col-md-8 col-12 paddingL">\n' + t + "\n</div>\n</div>" : t);
+		const box = fill(sc.row, { question: "" }).replace(/^\s*<p class="sCQuestion"><\/p>\s*/, ""), answers = (A) => { const out = []; let li = []; const shut = () => { if (li.length) out.push("<ul>", ...li, "</ul>"); li = []; }; for (const x of A) { if (bul.test(x)) li.push("<li>" + inline(x.replace(bul, "")) + "</li>"); else { shut(); out.push("<p>" + inline(x) + "</p>"); } } shut(); return [ma.answer_open, ...out, ma.answer_close].join("\n"); };
+		const ask = first.type === "tag" ? nb(flat(first.text)) : "", asked = first.type === "tag" && first.parse?.primary?.directive === "INTERACTIVE", tis = ms.map((m, k) => k).filter((k) => ms[k]?.type === "table"), typed = /\btyp(?:e|ing)\b/i;
+
+		const ot = tpl.open_table;
+		if (on(ot) && asked && typed.test(ask) && tis.length === 1 && !new RegExp(ot.refuse, "i").test(ask)) {
+			const ti = tis[0], rows = rowsOf(ms[ti]).filter((r) => r.some((x) => sq(x))); let ok = true;
+			for (const m of ms.slice(1, ti)) {
+				if (!m) continue;
+				if (tagOf(m) === "body" && !/https?:|\u{1f534}/u.test(after(m))) { if (has(after(m))) lead.push(after(m)); continue; }
+				if (m.type === "tag") { const u = /https?:\S+/.exec(m.blackAfter ?? "")?.[0]; if (!u && after(m).split(" ").length > 8) { ok = false; break; } const v = u ?? (m.block?.links ?? [])[0]?.target; notes.push(nb(flat(m.text)) + (v ? " " + v : "")); continue; }
+				if (/https?:/.test(m.text ?? "") || /^\W*in the folder here\W*$/i.test(m.text ?? "")) { notes.push(sq(m.text).replace(/\*+/g, "")); continue; } if (has(m.text)) { ok = false; break; }
+			}
+			const isBox = (x) => new RegExp(ot.box, "i").test(flat(x)) && !has(flat(x).replace(new RegExp(ot.box, "gi"), " "));
+			if (ok && rows.length > 1 && rows.every((r) => r.length === 2 && has(r[0]) && !/https?:|\u{1f534}/u.test(r[0]) && isBox(r[1]))) {
+				const empty = tpl.input.replace(' answer="{answer}"', "");
+				return done([open(""), ...rows.map((r) => '<div class="row">\n<p>' + inline(sq(r[0]).replace(bul, "")) + '</p>\n<div class="col-12 typingCol">\n' + empty + "\n</div>\n</div>"), F.close, tpl.group_close].join("\n"), ti + 1);
+			}
+			const w = rows[0]?.length ?? 0;
+			if (ok && w > 1 && rows.length > 2 && rows[0].every((x) => has(x) && !/https?:|\u{1f534}/u.test(x)) && rows.slice(1).every((r) => r.length === w && has(r[0]) && !/https?:|\u{1f534}/u.test(r[0]) && r.slice(1).every((x) => !sq(x)))) {
+				const td = (x) => inline(sq(x).replace(bul, "").replace(/^\*\*(.*)\*\*$/, "$1"));
+				return done([sc.open, '<div class="table-responsive">', '<table class="table table-fixed">', "<tr>", ...rows[0].map((x) => "<th>" + td(x) + "</th>"), "</tr>", ...rows.slice(1).flatMap((r) => ["<tr>", "<td>" + td(r[0]) + "</td>", ...r.slice(1).map(() => "<td>\n" + box + "\n</td>"), "</tr>"]), "</table>", "</div>", sc.close].join("\n"), ti + 1);
+			}
+			notes.length = lead.length = 0;
+		}
+
+		const mw = tpl.marked_words;
+		if (on(mw) && asked && /\btype\s+the\s+answers?\b/i.test(ask) && !new RegExp(mw.refuse, "i").test(ask)) {
+			const COR = /\u{1f534}\[RED TEXT\]\s*\[?\s*correct\s*\]?\s*\[\/RED TEXT\]\u{1f534}/giu, put = [];
+			const gap = (a) => { put.push(a); return " \uE0D2" + (put.length - 1) + "\uE0D3 "; }, show = (t) => sq(t).replace(/\uE0D3 (?=[.,;:!?])/g, "\uE0D3"), out = (t) => inline(show(t)).replace(/\uE0D2(\d+)\uE0D3/g, (m, i) => input([put[+i]]));
+			// every «[correct]» has the marked word right after it
+			const solve = (t, M) => { let bad = false, n = 0; const s = t.replace(new RegExp(COR.source + "([^\\u{1f534}]*)", "giu"), (m, rest) => { const w = M.map((k) => sq(k.text)).filter((x) => x && sq(rest).startsWith(x)).sort((a, b) => b.length - a.length)[0]; if (!w || w.split(" ").length > 4) { bad = true; return m; } n++; return gap(w) + sq(rest).slice(w.length) + " "; }); return bad || !n || /\u{1f534}|https?:/u.test(s) ? null : s; };
+			if (tis.length && ms.slice(1).every((m) => !m || m.type === "table" || (m.type === "tag" && /^\W*slide\b/i.test(flat(m.text)) && !has(after(m))) || !has(m.text ?? m.blackAfter))) {
+				const R = tis.flatMap((k) => rowsOf(ms[k]).map((r, i) => ({ r, M: ((ms[k].block ?? ms[k]).cellMarks ?? [])[i] ?? [] })));
+				const Q = R.map(({ r, M }) => (r.length === 2 && !has(bare(r[0]).replace(/\[LINK:[^\]]*\]|https?:\S+/g, "")) && pic(r[0]) ? { p: pic(r[0]), s: solve(r[1], M[1] ?? []) } : { s: null }));
+				if (Q.length > 2 && Q.every((q) => q.s)) { if (ask.split(" ").length > 8) notes.push(ask); return done([open(ask), ...Q.map((q) => beside(q.p, fill(tpl.row, { text: out(q.s) }))), close].join("\n"), ms.length); }
+			} else if (!tis.length) {
+				const Q = []; let bad = false, stop = ms.length;
+				for (let k = 1; k < ms.length; k++) {
+					const m = ms[k]; if (!m) continue;
+					const isC = tagOf(m) === "correct" && /^\W*correct\W*$/i.test(flat(m.text));
+					if (isC) { if (!Q.length) { bad = true; break; } Q.at(-1).t += " \u{1f534}[RED TEXT] [correct] [/RED TEXT]\u{1f534}" + (m.blackAfter ?? ""); Q.at(-1).M.push(...marks(m)); continue; }
+					if (m.type === "black" && num.test(m.text ?? "")) { Q.push({ t: String(m.text).replace(num, ""), M: [...marks(m)] }); continue; }
+					// the missing word itself in red, the rest of its sentence after it
+					const w = m.type === "tag" && !tagOf(m) ? nb(flat(m.text)) : ""; if (w && /^[\p{L}’'-]+$/u.test(w) && /^\p{L}.*[.?!]$/u.test(after(m)) && (Q.length === 0 || Q[0].red)) { Q.push({ red: true, s: gap(w) + after(m) }); continue; }
+					if (!has(m.text ?? "") && !has(after(m))) continue;
+					if (Q.length > 2) { stop = k; break; } bad = true; break;
+				}
+				for (const q of Q) if (!q.red) q.s = solve(q.t, q.M);
+				if (!bad && Q.length > 2 && Q.every((q) => q.s)) return done([open(ask), ...(Q[0].red ? Q.map((q) => fill(tpl.row, { text: out(q.s) })) : [tpl.numbered_list.open, ...Q.map((q) => fill(tpl.numbered_list.item, { row: fill(tpl.row, { text: out(q.s) }) })), tpl.numbered_list.close]), close].join("\n"), stop);
+			}
+		}
+
+		const mb = tpl.model_box;
+		if (on(mb)) {
+			const ANS = new RegExp(mb.answer, "i"), plain = (t) => !linked.test(t) && !/[\[\]\u{1f534}]/u.test(t);
+			// the whole of it in one cell: the request, a picture, the prompt, then the answer the writer highlighted
+			if (first.type === "table" && tis.length === 1 && ms.length === 1) {
+				const rows = rowsOf(first), M = (first.block ?? first).cellMarks?.[0]?.[0] ?? [];
+				if (rows.length === 1 && rows[0].length === 1) {
+					const L = lines(rows[0][0]), a = M.length === 1 ? sq(M[0].text) : "", rq = nb(flat(L[0] ?? ""));
+					if (L.length > 2 && !bare(L[0]) && /^typing\s+self[-\s]?check$/i.test(rq) && a.split(" ").length > 6 && sq(L.at(-1).replace(/^\*(?!\*)|(?<!\*)\*$/g, "")) === a) {
+						const mid = L.slice(1, -1), P = mid[0] && /^image\b/i.test(nb(flat(mid[0]).replace(/https?:.*$/, ""))) ? pic(mid.shift()) : "";
+						if (mid.length && mid.every((x) => plain(x) && has(x))) { const q = mid.map((x) => inline(x)).join("<br />"); if (P) top.push(P); return done([fill(sc.open, {}), fill(sc.row, { question: q }), answers([a]), sc.close].join("\n"), 1); }
+					}
+				}
+			}
+			if (asked && new RegExp(mb.request, "i").test(ask) && !new RegExp(mb.refuse, "i").test(ask)) {
+				const groups = []; let cur = { lead: [], q: [], a: [], box: false }, ok = true, stop = ms.length, mode = "q";
+				if (has(after(first))) { if (plain(after(first))) cur.lead.push(after(first)); else ok = false; }
+				const shut = () => { groups.push(cur); cur = { lead: [], q: [], a: [], box: false }; mode = "q"; };
+				for (let k = 1; ok && k < ms.length; k++) {
+					const m = ms[k]; if (!m) continue; const t = m.type === "tag" ? after(m) : sq(m.text), l = m.type === "tag" ? nb(flat(m.text)) : "", g = tagOf(m);
+					if (m.type === "table") {
+						const R = rowsOf(m).flat(); if (R.length > 2 || (cur.a.length && mode === "a")) { ok = false; break; }
+						for (const x of R) { const L = lines(x), h = nb(flat(L[0] ?? "")); if (/^(?:insert\s+)?(?:typing|text)\s+box$/i.test(h) && L.length === 1) { cur.box = true; continue; } if (!L.length) { cur.box = true; continue; } if (!ANS.test(h) || bare(L[0])) { ok = false; break; }
+							const A = L.slice(1).map((y) => sq(y.replace(RED, (z, r) => (/^\W*hover\b/i.test(r) ? " (" + nb(sq(r)).replace(/^hover\s*(?:trigger)?\s*:\s*/i, "") + ")" : "\u{1f534}")))); if (!A.length || !A.every(plain)) { ok = false; break; } cur.a.push(...A); cur.box = true; }
+						if (ok && cur.a.length) { stop = k + 1; break; } continue;
+					}
+					if (m.type === "tag" && /^type\s+(?:your\s+)?answers?\s+here$/i.test(l) && !t) { const p = cur.lead.pop(); if (!p || cur.a.length) { ok = false; break; } cur.q.push(p); continue; }
+					if (m.type === "tag" && ((ANS.test(l) && (g !== "button" || ANS.test(t))) || (g === "button" && ANS.test(t) && !cur.a.length))) {
+						if (cur.a.length) { ok = false; break; } mode = "a"; if (g !== "button") { const own = sq(l.replace(/^[^\]]*\]/, "")); if (/\]/.test(l) && own.split(" ").length > 6) cur.a.push(own); else if (/\]/.test(l) && has(own)) { ok = false; break; } if (l.split(" ").length > 8) notes.push(sq(l.split("]")[0])); if (t) cur.a.push(t); } continue;
+					}
+					if (m.type === "tag" && g !== "body") { if (groups.length || cur.a.length) { stop = k; break; } if (t || linked.test(l)) { ok = false; break; } if (l.split(" ").length > 2) notes.push(l); continue; }
+					if (!has(t)) continue; if (!plain(t)) { if (cur.a.length) { stop = k; break; } ok = false; break; }
+					if (mode === "a") { const green = marks(m).some((x) => sq(x.text) && t.includes(sq(x.text))); if (green || (!cur.a.length && !(ms.some((x) => marks(x).length)))) { cur.a.push(t); continue; } if (cur.q.length) { shut(); cur.lead.push(t); continue; } stop = k; break; }
+					cur.lead.push(t);
+				}
+				if (cur.a.length || cur.q.length || (cur.box && !groups.length)) groups.push(cur); else if (cur.lead.length) ok = false;
+				if (ok && groups.length && groups.every((x) => x.a.length)) {
+					const out = []; for (const x of groups) { if (!x.q.length && x.lead.length === 1) x.q.push(x.lead.pop()); let li = []; const flush = () => { if (li.length) out.push("<ul>", ...li, "</ul>"); li = []; };
+						for (const y of x.lead) { if (bul.test(y) || (/^\d{1,2}[.)]\s/.test(y) && !/:$/.test(y))) li.push("<li>" + inline(y.replace(bul, "").replace(/^\d{1,2}[.)]\s*/, "")) + "</li>"); else { flush(); out.push("<p>" + inline(y.replace(/^\d{1,2}[.)]\s*/, "")) + "</p>"); } } flush();
+						out.push(sc.open, ...(x.q.length ? x.q.map((y) => fill(sc.row, { question: inline(y) })) : [box]), answers(x.a), sc.close); }
+					bundle._shownToo = ms.slice(1, stop).filter((m) => tagOf(m) === "button" && ANS.test(after(m))).map(after).join("\n");   // the answers show by themselves: no button is owed
+					return done(out.join("\n"), stop);
+				}
+				notes.length = lead.length = 0;
+			}
+		}
+
+		const an = tpl.answered;
+		if (on(an) && asked && typed.test(ask) && !new RegExp(an.refuse, "i").test(ask)) {
+			const row = (q, A) => fill(F.row, { question: q, input: input(A) });
+			if (tis.length === 1) {
+				const ti = tis[0]; let rows = rowsOf(ms[ti]).filter((r) => r.some((x) => sq(x))), ok = true, bad = false;
+				for (const m of ms.slice(1, ti)) { if (!m) continue; const t = m.type === "tag" ? after(m) : sq(m.text); if (tagOf(m) === "body" || m.type === "black") { if (linked.test(t) || /\u{1f534}/u.test(t)) { ok = false; break; } if (has(t)) lead.push(t); continue; } const u = /https?:\S+/.exec(m.blackAfter ?? "")?.[0]; if (!u) { ok = false; break; } notes.push(nb(flat(m.text)) + " " + u); }
+				// one cell a question: «(Question 1) Move north two squares. / Where are you now? / [Type answer] hill / [Autocheck] Well done.»
+				if (ok && rows.length > 2 && rows.every((r) => r.length === 1)) {
+					const Q = rows.map((r) => { const t = r[0], a = /\[RED TEXT\]\s*\[\s*type\s+(?:the\s+)?answer\s*\]\s*([^\[\]]*?)\s*\[\/RED TEXT\]/iu.exec(t), i = a ? t.indexOf(a[0]) : -1; const q = i > 0 ? lines(t.slice(0, i).replace(RED, (m, y) => (/^\W*question\s*\d+\W*$/i.test(y) ? " " : m)).replace(/\u{1f534}\s*$/u, "")) : [], rest = i > 0 ? bare(t.slice(i + a[0].length).replace(/^\u{1f534}/u, "")) : ""; return q.length && q.every(plain0) && a[1].split(" ").length < 5 && has(a[1]) ? { q, a: a[1], rest: rest.replace(/^[\s/]+/, "") } : null; });
+					if (Q.every(Boolean)) { Q.forEach((x, i) => { if (has(x.rest)) notes.push("shown when question " + (i + 1) + " is right: " + x.rest); }); return done([open(ask), ...Q.map((x) => row(x.q.map((y) => inline(y)).join("<br />"), [x.a])), close].join("\n"), ti + 1); }
+				}
+				// question ║ answer, a column of nothing but one picture beside them
+				if (ok) {
+					let w = rows[0]?.length ?? 0;
+					if (w === 3) { const full = rows.map((r) => r[2]).filter((x) => sq(x)); if (full.length === 1 && /https?:/.test(full[0]) && /\bimage\b/i.test(flat(full[0]))) { const p = pic(full[0]); if (p) top.push(p); else notes.push(nb(flat(full[0]).replace(/\[LINK:\s*/, ""))); rows = rows.map((r) => r.slice(0, 2)); w = 2; } }
+					const A = rows.map((r) => (r.length === 2 ? alts(nb(this.#hasRedText(r[1]) ? (bare(r[1]) ? "" : flat(r[1])) : sq(r[1]))) : []));
+					if (w === 2 && rows.length > 2 && rows.every((r, i) => r.length === 2 && has(r[0]) && plain0(r[0]) && !linked.test(r[1]) && A[i].length && A[i].every((x) => has(x) && x.split(" ").length <= 6)) && !/^\W*(?:questions?|answers?)\W*$/i.test(sq(rows[0][1]))) return done([open(ask), ...rows.map((r, i) => row(inline(sq(r[0]).replace(bul, "")), A[i])), close].join("\n"), ti + 1);
+				}
+				notes.length = lead.length = top.length = 0;
+			} else if (!tis.length) {
+				const Q = []; let bad = false, stop = ms.length;
+				for (let k = 1; k < ms.length; k++) {
+					const m = ms[k]; if (!m) continue; const l = m.type === "tag" ? nb(flat(m.text)) : "", t = m.type === "tag" ? sq(m.blackAfter) : sq(m.text), q = Q.at(-1);
+					const n = m.type === "tag" ? /^Q\s*(\d{1,2})$/i.exec(l) : num.exec(t);
+					if (n && +n[1] === Q.length + 1 && has(m.type === "tag" ? t : t.replace(num, ""))) { Q.push({ q: m.type === "tag" ? t : t.replace(num, ""), a: [], p: "" }); continue; }
+					if (!q) { if (m.type === "black" && has(t) && !linked.test(t)) { lead.push(t); continue; } if (tagOf(m) === "body" && !linked.test(t)) { if (has(t)) lead.push(t); continue; } bad = true; break; }
+					if ((tagOf(m) === "image" || /^\[image\]/i.test(t)) && !q.p && !q.a.length) { q.p = pic(String(m.blackAfter ?? m.text ?? "") + " " + String((m.block?.links ?? [])[0]?.target ?? "")); if (!q.p) { bad = true; break; } if (m.type === "black") bundle._shownToo = (bundle._shownToo ?? "") + "\n" + t; continue; }
+					if (m.type === "tag" && /^dev\b/i.test(l)) { notes.push("question " + Q.length + ": " + l.replace(/^dev\W*/i, "")); continue; }
+					const ca = /^(.*?)\s*\[?\s*correct\s+answers?\s*:?\s*(.*)$/i.exec(l);
+					if (m.type === "tag" && ca && !t) { const v = nb(ca[1] || ca[2]); if (v) q.a.push(v); else if (!q.a.length) { bad = true; break; } continue; }
+					if (m.type === "tag" && !tagOf(m) && !t && l && !linked.test(l)) { q.a.push(l); continue; }
+					if (Q.length > 1 && q.a.length) { stop = k; break; } bad = true; break;
+				}
+				if (!bad && Q.length > 2) {
+					if (Q.every((x) => x.a.length === 1 && x.a[0].split(" ").length <= 5)) return done([open(ask), tpl.numbered_list.open, ...Q.map((x) => fill(tpl.numbered_list.item, { row: beside(x.p, row(inline(x.q), alts(x.a[0]))) })), tpl.numbered_list.close, close].join("\n"), stop);
+					// whole sentences: each question, its box, and what the writer would accept
+					if (Q.slice(0, -1).every((x) => x.a.length) && !Q.some((x) => x.p)) { if (!Q.at(-1).a.length) notes.push("no answer is given for question " + Q.length); return done(Q.map((x, i) => [sc.open, fill(sc.row, { question: (i + 1) + ". " + inline(x.q) }), ...(x.a.length ? [answers(x.a.length > 1 ? x.a.map((y) => "• " + y) : x.a)] : []), sc.close].join("\n")).join("\n"), stop); }
+				}
+			}
+		}
+		return null;
+		function plain0(t) { return !linked.test(t) && !/[\u{1f534}]/u.test(t); }
+	}
+
+	/** Open questions with a box to type in, read last (typing.last_forms; env TYPLASTFORMS_OFF): questions alone, sentence starters, a box under the question on the page, one list of possible answers for them all. */
+	static #typingLastForms({ bundle, tpl, scTpl, renderInline, renderBlock, run }) {
+		const c = tpl?.last_forms, ma = tpl?.model_answers;
+		if (!c || c.enabled === false || !scTpl?.row || !ma || typeof renderBlock !== "function" || (typeof process !== "undefined" && process.env && process.env[c.env ?? "TYPLASTFORMS_OFF"]) || (bundle?.extraTypes ?? []).some((x) => x !== bundle.type)) return null;
+		const M = bundle?.memberItems ?? [], all = M.map((m) => this.#peekMember(m) ?? m), inline = renderInline ?? ((s) => s), re = (k) => new RegExp(c[k], "iu"), has = (t) => /[\p{L}\p{N}]/u.test(t), num = /^\s*(?:\d{1,2}[.)]|Q\d{1,2}[.:)]?|[•▪●])\s+/iu;
+		const says = (m) => this.#cellText(String(m?.text ?? "")).replace(/\u{1f534}/gu, "").trim(), flat = (x) => this.#cellText(String(x?.text ?? x ?? "").replace(/\[\/?RED TEXT\]/g, "")).replace(/\u{1f534}/gu, " ").trim(), lines = (t) => String(t ?? "").split(/\s+\/\s+(?!or\b)|\n/).map((x) => x.replace(/\s+/g, " ").trim()).filter(has);
+		let first = all[0], start = 1, cellLines = [];
+		const one = (m) => { const r = ((m.block ?? m).rows ?? []).filter((x) => x.length); return r.length === 1 && r[0].length === 1 ? r[0][0] : null; };
+		const lead = [], qs = [], answers = [], notes = []; let mode = "ask", stop = all.length, box = false;
+		// the request typed in the first line of a one-cell table
+		if (first?.type === "table") {
+			const t = one(first); if (t === null) return null;
+			const L = lines(flat(t)); if (L.length < 2 || !/^\[/.test(L[0]) || L.slice(1).some((x) => /\[|https?:/.test(x))) return null;
+			first = { type: "tag", text: L[0], blackAfter: "" }; cellLines = L.slice(1);
+		}
+		const ask = says(first).replace(/^[\s\[]+|[\s\]]+$/g, "");
+		if (first?.type !== "tag" || !re("request").test(ask) || re("refuse").test(ask)) return null;
+		const add = (t) => { for (const l of lines(t)) { if (mode === "answer") answers.push(l); else if (/(?:\?|…|\.{3})\W*$/.test(l) || re("prompt").test(l.replace(num, ""))) { if (!/^\W{0,3}[\p{L}\d]/u.test(l) || re("elsewhere").test(l)) return false; qs.push(l); } else if (num.test(l)) return false; else if (!qs.length) lead.push(l); else return false; } return true; };
+		if (has(String(first.blackAfter ?? "")) && !add(first.blackAfter)) return null;
+		for (const l of cellLines) { if (re("answer_line").test(l)) { mode = "answer"; const w = l.replace(re("answer_line"), "").replace(/^\W*?(?=[\p{L}\p{N}“"‘*])/u, "").replace(/\)$/, ""); if (has(w)) answers.push(w); continue; } if (!add(l)) return null; }
+		for (let k = start; k < all.length; k++) {
+			const m = all[k], l = m.type === "tag" ? says(m).replace(/^[\s\[]+|[\s\]]+$/g, "") : "", w = String(m.type === "tag" ? m.blackAfter ?? "" : m.text ?? "").trim(), g = m.type === "tag" ? m.parse?.primary?.tag ?? "" : "";
+			if (m.type === "nested" || (m.type !== "table" && (this.#hasRedText(w) || /https?:/.test(w)))) return null;
+			if (m.type === "table") {
+				const t = one(m); if (t === null) return null; const L = lines(flat(t));
+				if (!L.length) { if (box || answers.length) return null; box = true; if (k + 1 < all.length) { stop = k + 1; break; } continue; }
+				if (L.some((x) => /\[|https?:/.test(x))) return null;
+				if (re("answer_line").test(L[0])) { mode = "answer"; const w0 = L[0].replace(re("answer_line"), "").replace(/^\W+/, ""); answers.push(...(has(w0) ? [w0] : []), ...L.slice(1)); box = true; stop = k + 1; break; }
+				if (mode === "answer") { answers.push(...L); stop = k + 1; break; }
+				if (qs.length || !L.every((x) => /(?:…|\.{3}|\?)\W*$/.test(x))) return null; qs.push(...L); stop = k + 1; break;
+			}
+			if (m.type === "black") { if (!has(w)) continue; if (!add(w)) return null; continue; }
+			if (re("answer_tag").test(l) || (g === "button" && re("answer_button").test(w))) { if (mode === "answer") return null; mode = "answer"; if (g !== "button" && has(w)) answers.push(...lines(w)); else if (g !== "button") { const own = l.replace(re("answer_tag"), "").replace(/^[\s\]:–-]+/, ""); if (own.split(/\s+/).length > 4) answers.push(own); } continue; }
+			if (re("box_tag").test(l) && !has(w)) { box = true; continue; }
+			if (g === "body") { if (has(w) && !add(w)) return null; continue; }
+			if (g === "button" && /^\W*(?:reset|undo|check(?:\s+answers?)?)\W*$/i.test(w)) continue;
+			if ((g === "" || g === "-") && !has(w) && l.split(/\s+/).length > 2) { notes.push(l); continue; }
+			return null;
+		}
+		const clean = (q) => q.replace(num, "").replace(/\*\*/g, "").trim();
+		// one closing line of the lead is the question itself
+		if (!qs.length && lead.length === 1 && !box) { if (re("elsewhere").test(lead[0])) return null; qs.push(lead.pop()); }
+		if (!qs.length && !(box || answers.length || (!lead.length && re("self").test(ask) && all.length === 1 && !cellLines.length && c.bare))) return null;
+		if (qs.length > c.max_questions || answers.some((a) => /\[[^\]]*\]/.test(a)) || (answers.length && qs.length > 1 && answers.length !== qs.length)) return null;
+		if (ask.split(/\s+/).length > 6) notes.push(ask);
+		const row = Utils.FillTemplate(scTpl.row, { question: "\u0000" }), boxOnly = row.replace(/^\s*<p class="sCQuestion">\u0000<\/p>\s*/, ""), out = [];
+		const shown = (list) => [ma.answer_open, [].concat(renderBlock(list.join("\n"))).join("\n"), "</div>"].join("\n");
+		if (lead.length) out.push([].concat(renderBlock(lead.join("\n"))).join("\n"));
+		out.push(scTpl.open);
+		if (!qs.length) out.push(boxOnly);
+		qs.forEach((q, i) => { out.push(row.replace("\u0000", () => inline(clean(q)))); if (qs.length > 1 && answers.length) out.push(shown([answers[i]])); });
+		if (qs.length < 2 && answers.length) out.push(shown(answers));
+		out.push(scTpl.close);
+		// a second empty box after the lines it asks about
+		if (stop < all.length && all.slice(stop).some((m) => m.type !== "black")) {
+			const rest = all.slice(stop), at = rest.findIndex((m) => m.type !== "black"), t2 = rest[at + 1];
+			if (at < 1 || at + 2 !== rest.length || !re("request").test(says(rest[at])) || re("refuse").test(says(rest[at])) || t2?.type !== "table" || one(t2) === null || has(flat(one(t2)))) return null;
+			out.push([].concat(renderBlock(rest.slice(0, at).map((m) => String(m.text ?? "").trim()).filter(has).join("\n"))).join("\n"), scTpl.open, boxOnly, scTpl.close); stop = all.length;
+		}
+		if (stop < all.length) { bundle._keyedTail = true; bundle._unread = new Set(M.map((m, i) => i).filter((i) => i >= stop)); }
+		M.slice(0, stop).forEach((m) => { void m?.text; void m?.blackAfter; void m?.block?.rows; void m?.rows; });
+		for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true;
+		if (notes.length) this.#lastFormsNotes(bundle, notes);
+		return out.join("\n");
+	}
+
+	/** Click-to-reveals typed line by line, read last (clickDrop.last_lines; env CDLASTLINES_OFF): each opens with its own numbered tag, its picture or its button, and what follows is behind it. */
+	static #clickDropLastLines({ bundle, tpl, templates, renderInline, renderBlock, renderButton, run }) {
+		const c = tpl?.last_lines, lf = tpl?.last_forms, pt = tpl?.picture_table, sc = templates?.modal?.modal_sets;
+		if (!c || c.enabled === false || !lf || !pt || !sc || typeof renderBlock !== "function" || (typeof process !== "undefined" && process.env && process.env[c.env ?? "CDLASTLINES_OFF"]) || (bundle.extraTypes ?? []).some((x) => x !== bundle.type)) return null;
+		const M = bundle.memberItems ?? [], re = (k) => new RegExp(c[k], "iu"), inline = renderInline ?? ((s) => s), all = M.map((m) => this.#peekMember(m) ?? m), URL = /https?:\/\/[^\s"<>)\]\u{1f534}]+/u;
+		const says = (m) => this.#cellText(String(m?.text ?? "")).replace(/\u{1f534}/gu, "").trim(), after = (m) => String(m?.blackAfter ?? "").trim(), tagOf = (m) => (m?.type === "tag" ? m.parse?.primary?.tag ?? "" : ""), has = (t) => /[\p{L}\p{N}]/u.test(t), nw = (t) => String(t).split(/\s+/).filter(Boolean).length, lab = (m) => says(m).replace(/^[\s\[]+|[\s\]]+$/g, "");
+		const items = [], notes = []; let x = null, head = "", stop = all.length, k = 0;
+		const start = (no = "") => { x = { no, title: "", pic: null, panel: [] }; items.push(x); return x; };
+		// the picture a tile asks for: its address, its file's name, or the writer's request
+		const picture = (t, ask) => { const u = URL.exec(t)?.[0], f = u ? this.#accImageFilename(u, sc, sc) : null, own = t.replace(u ?? "\u0000", "").trim();
+			// a file the writer named, or the one thing a request asks for, is the picture's own name
+			const named = !u && (/^[^.?!/\\]{1,40}\.(?:png|jpe?g|webp|gif)$/i.exec(own)?.[0] ?? (/:\s*([\p{L} ]{2,30})$/u.exec(ask)?.[1] ?? "").trim());
+			if (named) { bundle._shownToo = (bundle._shownToo ?? "") + " " + own; if (ask) notes.push("Picture: " + ask); return { file: named.replace(/\s+/g, "_").replace(/^([^.]+)$/, "$1.jpg"), url: "" }; }
+			if (!f && (u || own || ask)) notes.push(["Picture", [ask, own, f ? "" : u].filter(Boolean).join(" ")].join(": ")); return { file: f || "photo", url: u ?? "" }; };
+		if (all[0]?.type !== "tag" || !re("opener").test(lab(all[0]))) return null;
+		if (!re("start").test(lab(all[0]))) {
+			const ask = lab(all[0]).replace(re("opener"), "").replace(/^[\s\]\[.:–-]+/, ""); if (after(all[0])) return null; if (nw(ask) > 2) notes.push(ask); k = 1;
+			const t = all[1]?.type === "table" ? all[1].block ?? all[1] : null;
+			if (t) {
+				// a picture and its words on each row
+				const cell = (v) => this.#cellText(String(v?.text ?? v ?? "").replace(/\[\/?RED TEXT\]/g, "")).replace(/\u{1f534}/gu, " ").trim(), rows = (t.rows ?? []).map((r) => r.map(cell)).filter((r) => r.some(has));
+				if (rows.length < 2 || rows.some((r) => r.length !== 2 || !/^\[\s*image\s*\]\s*\S/i.test(r[0]) || !/^\[\s*body\s*\]\s*\p{L}/iu.test(r[1]) || /\[|https?:/.test(r[1].slice(6)) || nw(r[0]) > 6)) return null;
+				for (const r of rows) { start().pic = picture(r[0].replace(/^\[\s*image\s*\]\s*/i, ""), ""); x.panel.push(r[1].replace(/^\[\s*body\s*\]\s*/i, "")); }
+				stop = k = 2;
+			}
+		}
+		for (; k < all.length && stop === all.length; k++) {
+			const m = all[k], l = m.type === "tag" ? lab(m) : "", w = m.type === "tag" ? after(m) : String(m.text ?? "").trim(), g = tagOf(m);
+			if (!has(l + w)) continue;
+			if (m.type === "table" || m.type === "nested" || this.#hasRedText(w)) return null;
+			if (m.type === "black") { if (!x) return null; if (!x.panel.length && x.pic && /^\S[^.?!]{0,40}\.(?:png|jpe?g|webp)$/i.test(w)) { x.pic = picture(w, ""); continue; } x.panel.push(w); continue; }
+			if (re("end").test(l)) { stop = k + 1; break; }
+			const s = re("start").exec(l), no = s?.[1] ?? "", kind = (s?.[2] ?? "").toLowerCase();
+			if (s && !re("inside").test(l)) {
+				if (/image|picture/.test(kind)) { const p = picture(w, l.replace(s[0], "").replace(/^[\s\]\[.:–-]+/, "")); if (x && no && x.no === no && !x.pic) { x.panel.push(p); continue; } start(no).pic = p; }
+				else { if (!has(w) || nw(w) > c.title_words || (x && no && x.no === no)) return null; start(no).title = w; if (l.length > s[0].length + 3) notes.push(l); }
+				if (head) { x.title = head; head = ""; }
+				continue;
+			}
+			if (re("body").test(l) || g === "body" || /^\d+\W*$/.test(l)) { if (!x) return null; if (has(w)) x.panel.push(w); continue; }
+			if (/^h[1-6]$/.test(g)) { if (!x) { if (head || !w) return null; head = w; continue; } if (x.pic && !x.title && !x.panel.length && has(w)) { x.title = w; continue; } if (!x.panel.length) return null; stop = k; break; }
+			if (g === "image") { const p = picture(w, /^image\W*$/i.test(l) ? "" : l.replace(/^image\W*/i, "")); if (!x) { if (!p.url) return null; start().pic = p; if (head) { x.title = head; head = ""; } } else x.panel.push(p); continue; }
+			if (g === "button") { if (!x || !x.panel.length) return null; const h = has(w) ? renderButton?.(m) : null; if (!h) return null; x.panel.push({ html: h }); continue; }
+			if ((g === "" || g === "-") && !URL.test(w) && nw(w) < 3 && nw(l) > 1) { if (x && !x.panel.length && x.pic?.file === "photo" && !x.pic.url && /\.(?:png|jpe?g|webp)\W*$/i.test(l)) { x.pic = picture(l, ""); continue; } if (x && !x.panel.length && x.pic || /^link\b/i.test(l)) { notes.push((l + " " + w).trim()); continue; } }
+			return null;
+		}
+		if (head || !items.length || (items.length < 2 && !items[0].pic?.url) || items.some((i) => !i.panel.length || (!i.title && !i.pic) || !i.panel.some((p) => typeof p === "string"))) return null;
+		const pics = items.filter((i) => i.pic).length; if (pics && pics < items.length) return null;
+		const files = items.map((i) => i.pic?.file).filter((f) => f && f !== "photo"); if (new Set(files).size < files.length) return null;
+		const triggers = [], contents = [], one = (t) => t.replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+		for (const i of items) {
+			const cap = i.title ? Utils.FillTemplate(lf.caption, { caption: inline(one(i.title)) }) : "", out = []; let buf = [];
+			const flush = () => { if (buf.length) { out.push([].concat(renderBlock(buf.join("\n"))).join("\n")); buf = []; } };
+			triggers.push(i.pic ? cap + this.#cdPictureTrigger(i.pic.file === "photo" ? "photo.jpg" : i.pic.file, i.pic.url, tpl, pt, run) : Utils.FillTemplate(tpl.button, { label: inline(one(i.title)) }));
+			for (const p of i.panel) { if (typeof p === "string") { buf.push(p); continue; } flush(); out.push(p.html ?? this.#assetImage(p.file, templates.clickDrop, run)); }
+			flush(); contents.push(Utils.FillTemplate(tpl.content, { content: out.join("\n") }));
+		}
+		if (stop < all.length) { bundle._keyedTail = true; bundle._unread = new Set(M.map((m, i) => i).filter((i) => i >= stop)); }
+		M.slice(0, stop).forEach((m) => { void m?.text; void m?.blackAfter; void m?.block?.rows; void m?.rows; });
+		bundle.realisedTables = true; this.#lastFormsNotes(bundle, notes);
+		const wrap = this.#cdWrap(tpl);
+		return [wrap.open, pics ? this.#cdPictureRow(triggers, pt) : triggers.join("\n"), ...contents, wrap.close].filter(Boolean).join("\n");
+	}
+
+	/** A slideshow read last (carousel.last_forms; env CARLASTFORMS_OFF): its own slides stop at the first table, or they are a pasted picture beside its caption, or the videos named on its tag. */
+	static #carouselLastForms(args) {
+		const { bundle, tpl, templates, renderBlock, run } = args, c = tpl?.last_forms, sc = templates?.modal?.modal_sets;
+		if (!c || c.enabled === false || !sc || typeof renderBlock !== "function" || (typeof process !== "undefined" && process.env && process.env[c.env ?? "CARLASTFORMS_OFF"]) || (bundle.extraTypes ?? []).some((x) => x !== bundle.type)) return null;
+		const M = bundle.memberItems ?? [], peek = (m) => this.#peekMember(m) ?? m, re = (k) => new RegExp(c[k], "iu"), str = (x) => String(typeof x === "string" ? x : x?.text ?? "");
+		const says = (m) => this.#cellText(String(m?.text ?? "")).replace(/\u{1f534}/gu, "").trim(), isT = (m) => m?.type === "table", full = (m) => ((peek(m).block ?? peek(m)).rows ?? []).some((r) => r.some((x) => /[\p{L}\p{N}]/u.test(str(x))));
+		if (peek(M[0])?.type !== "tag" || !re("opener").test(says(peek(M[0]))) || re("refuse").test(says(peek(M[0])))) return null;
+		const k = M.findIndex((m) => isT(peek(m))), rest = (n) => { if (n < M.length) { bundle._keyedTail = true; bundle._unread = new Set(M.map((x, i) => i).filter((i) => i >= n)); } M.slice(0, n).forEach((m) => { void m?.text; void m?.blackAfter; void m?.block?.rows; void m?.rows; }); };
+		if (k < 1) return null;
+		// a task typed after the slides has no box of its own yet: keep both with the developer
+		const task = (n) => M.slice(n).map(peek).some((m) => m.type === "tag" && re("task").test(says(m)));
+		// what follows the slides asked for something else, and that kept the whole box unread
+		for (const n of [k + 1, k]) {
+			if (n >= M.length || (n === k + 1 && !full(M[k])) || task(n)) continue;
+			const first = M.slice(1, k).map(peek), intro = n === k + 1 && first.length && first.every((m) => (m.type === "black" || m.parse?.primary?.tag === "body") && !/https?:|\[(?!body)/i.test(says(m) + (m.blackAfter ?? ""))) ? first.map((m) => (m.type === "black" ? says(m) : String(m.blackAfter ?? "").trim())).filter(Boolean) : [];
+			const fake = { ...bundle, memberItems: intro.length ? [M[0], M[k]] : M.slice(0, n), _unread: undefined }; let html = this.#carouselMediaRun({ bundle: fake, tpl, run });
+			if (html !== null && !fake._unread?.size) {
+				if (intro.length) html = [].concat(renderBlock(intro.join("\n"))).join("\n") + "\n" + html; if (fake.instructions) bundle.instructions = fake.instructions; rest(n); return html; }
+		}
+		const lead = M.slice(1, k).map(peek);
+		if (lead.some((m) => m.type !== "black" || /[\p{L}\p{N}]/u.test(says(m)))) return null;
+		const asked = String(peek(M[0]).blackAfter ?? "").trim(), notes = [], slides = [], vt = DataService.Data.EmitTemplates.video;
+		const cap = (t) => { const h = [].concat(renderBlock(t.split(/\s+\/\s+|\n/).map((x) => x.trim()).filter(Boolean).join("\n"))).join("\n"); return h ? `\n<div class="carousel-caption">\n${h}\n</div>` : ""; };
+		let n = k;
+		const vids = [...asked.matchAll(/https?:\/\/[^\s"<>)\]]+/g)].map((m) => new RegExp(tpl.media_run.video_id, "i").exec(m[0])?.[1]);
+		if (vids.length > 1 && vids.every(Boolean) && !/[\p{L}]{3}/u.test(asked.replace(/https?:\/\/\S+/g, ""))) {
+			const words = ((peek(M[k]).block ?? peek(M[k])).rows ?? []).map((r) => r.map((x) => this.#cellText(str(x)).trim()).filter(Boolean).join(" ")), own = words.filter(Boolean).length === vids.length ? words.filter(Boolean) : null;
+			if (!own && full(M[k])) return null;
+			vids.forEach((v, i) => slides.push(`<div class="item video">\n${Utils.FillTemplate(vt.youtube, { videoId: v, params: "" })}${own ? cap(own[i]) : ""}\n</div>`)); n = k + 1;
+		} else if (!asked && !/video/i.test(says(peek(M[0])))) {
+			for (; n < M.length && isT(peek(M[n])); n++) {
+				const b = peek(M[n]).block ?? peek(M[n]), rows = (b.rows ?? []).filter((r) => r.some((x) => /[\p{L}\p{N}]/u.test(str(x)))), here = [];
+				if (n === k && rows.length > 2 && rows[0].length === 2 && re("head").test(rows[0].map((x) => this.#cellText(str(x)).replace(/\*/g, "").trim()).join("|"))) rows.shift();
+				let ok = rows.length > 0;
+				for (const r of rows) {
+					const [a, w] = [str(r[0]), str(r[1])], red = /\[RED TEXT\]/, name = this.#cellText(a).replace(/[*_]|\[LINK:[^\]]*\]|\u{1f534}|\[IMAGE[^\]]*\]/gu, " ").replace(/\s+/g, " ").trim(), words = this.#cellText(w).replace(/\u{1f534}/gu, "").trim();
+					if (r.length !== 2 || /https?:/.test(w) || (red.test(a) && /\[(?!LINK|IMAGE)/.test(name)) || /\[/.test(words) || !/[\p{L}]/u.test(words) || name.split(" ").length > c.name_words) { ok = false; break; }
+					const lk = []; for (const l of b.links ?? []) if (lk.at(-1)?.target === l.target) lk.at(-1).text += l.text; else lk.push({ target: l.target, text: String(l.text ?? "") });
+					const t = name && lk.find((l) => l.text.trim() && name.includes(l.text.replace(/\s+/g, " ").trim()) && /istock|shutterstock/i.test(String(l.target)))?.target, u = /https?:\/\/[^\s"<>)\]]+/.exec(a)?.[0] ?? t, f = u ? this.#accImageFilename(u, sc, sc) : null;
+					if (!f) notes.push("Picture: " + (name || words.replace(/[*•]/g, " ").replace(/\s+/g, " ").trim().split(/(?<=[.:])\s/)[0].slice(0, 80)));
+					here.push(`<div class="item image">\n${this.#assetImage(f || "photo", templates.clickDrop, run)}${cap(words)}\n</div>`);
+				}
+				if (!ok) break;
+				slides.push(...here);
+			}
+		}
+		if (slides.length < 2 || task(n)) return null;
+		if (notes.length) this.#lastFormsNotes(bundle, notes);
+		bundle.realisedTables = true; rest(n);
+		return [tpl.open, ...slides, tpl.close].join("\n");
+	}
+
+	/**
+	 * DRAG AND DROPS NO OTHER READER TAKES (dragAndDrop.more_sorts): things typed under the column they belong in, the writer saying so
+	 * (.columns; env DRAGTYPEDCOLS_OFF); a sort the writer says has no right answer, its tiles below the headings or below a picture (.open; env
+	 * DRAGNOANSWER_OFF); rows typed matched, two or three to a row (.rows; env DRAGTYPEDROWS_OFF);
+	 * a picture and its words typed line after line (.lines; env DRAGTYPEDLINES_OFF). Else the hand-off box stays.
+	 */
+	static #dragMore({ bundle, tpl, renderInline, run }) {
+		const C = tpl?.more_sorts, k = tpl?.column, ic = tpl?.images; if (!C || !k || !ic) return null;
+		const env = (typeof process !== "undefined" && process.env) || {}, on = (c) => c && c.enabled !== false && !env[c.env], re = (s) => new RegExp(s, "iu"), fill = (t, v) => Utils.FillTemplate(t, v), inline = renderInline ?? ((s) => s);
+		const ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)), sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), low = (s) => sq(String(s ?? "").replace(/[*_]+/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")), has = (s) => /[\p{L}\p{N}]/u.test(String(s ?? ""));
+		const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu, unred = (s) => sq(String(s ?? "").replace(RED, " $1 ").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " "));
+		if (!ms.length || (bundle.extraTypes ?? []).some((x) => x !== bundle.type && !(x === "typing" && ms.every((m) => m?.type !== "tag" || !/typing/.test(m.parse?.primary?.tag ?? "") || /^\W*auto\s*-?check\W*$/i.test(unred(m.text)))))) return null;
+		const notes = [], req = re(C.request), label = re(C.label);
+		// a cell (or a line) as its things: the words, whether they are red, its one picture and that picture's name
+		const things = (raw, links) => {
+			let inRed = false; const out = [];
+			for (const part of String(typeof raw === "string" ? raw : raw?.text ?? "").replace(RED, (q, x) => "\u0002" + x + "\u0003").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ").split(/\s+\/\s+|\s+\/$|^\/\s+|\n/)) {
+				let r = "", b = "";
+				for (const seg of part.split(/([\u0002\u0003])/)) { if (seg === "\u0002") inRed = true; else if (seg === "\u0003") inRed = false; else { if (inRed) r += seg; else b += seg; } }
+				if (/\[IMAGE:/i.test(r + b)) return null;
+				const url = [...(r + " " + b).matchAll(/https?:\/\/[^\s\]"<>\u{1f534}]+/gu)].map((x) => x[0].replace(/[_*).,;]+$/, "")); if (new Set(url).size > 1) return null;
+				const cut = (s) => sq(s.replace(/\[LINK:[^\]]*\]/gi, " ").replace(/https?:\/\/[^\s\]"<>]+/g, " "));
+				const tags = [], strip = (s) => sq(cut(s).replace(/\[([^\][]*)\]/g, (q, x) => { tags.push(sq(x)); return " "; }).replace(/[[\]]/g, " ").replace(/\(\s*\)?\s*$/, ""));
+				const br = strip(r); let bb = strip(b), u = url[0] ?? "", name = "", cap = "";
+				if (!u) { const hit = (links ?? []).filter((l) => l && low(l.text) && low(l.text) === low(bb || br) && /^https?:/i.test(String(l.target ?? ""))); if (hit.length) { u = String(hit[0].target).trim(); name = bb || br; } else { const l = (links ?? []).find((l) => l && sq(l.text).length > 15 && /^https?:/i.test(String(l.target ?? "")) && bb.includes(sq(l.text))); if (l) { u = String(l.target).trim(); bb = sq(bb.replace(sq(l.text), " ")); cap = sq(l.text); } } }
+				const t = { tags, u, ok: tags.some((x) => /^correct\b/i.test(x)), img: tags.some((x) => /^(?:image|picture|photo)\b/i.test(x)), red: !has(bb) && has(br), t: name ? "" : bb, name: name || (u ? bb : "") };
+				if (has(bb) && has(br)) { if (req.test(br)) notes.push(br); else if (/^\W*(?:e\.?g|i\.?e)\b/i.test(br)) t.t = sq(cut(b + " " + r)); else notes.push(br); }
+				if (!has(bb) && has(br) && !name) t.t = br;
+				for (const x of tags) if (x.split(" ").length > 3) notes.push(x);
+				if (cap) { t.name = cap; t.t = /[.!?]["”’]?$/.test(bb) ? bb : ""; } else if (u && t.t && !name) { const l = (links ?? []).find((l) => l && String(l.target ?? "").trim() === u && has(l.text) && t.t.includes(sq(l.text))); if (l && low(l.text) !== low(t.t)) { t.name = sq(l.text); t.t = sq(t.t.replace(sq(l.text), " ")); } else { t.name = t.t.replace(/\s*[–—:(-]+\s*$/, ""); t.t = ""; } }
+				if (t.red && !t.u && req.test(t.t)) { notes.push(t.t); if (!t.ok) continue; t.t = ""; }
+				if (t.t || t.u || t.img) out.push(t);
+			}
+			return out;
+		};
+		const tables = [];
+		for (const [i, m] of ms.entries()) if (m?.type === "table") { const b = m.block ?? m, g = (b.rows ?? []).map((r) => (r ?? []).map((c) => things(c, b.links ?? m.links))); if (g.flat().some((c) => c === null)) return null; tables.push({ i, g, raw: b.rows }); }
+		const text = (m) => (m?.type === "tag" ? unred(m.text) + " " + sq(m.blackAfter) : m?.type === "table" ? unred((m.block?.rows ?? m.rows ?? []).flat().map((c) => (typeof c === "string" ? c : c?.text ?? "")).join(" / ")) : unred(m?.text)), said = [...ms.filter((m) => m?.type !== "table").map(text), ...(bundle.instructions ?? [])].join(" ¦ "), redSaid = said + " ¦ " + notes.join(" ¦ ");
+		if (re(C.refuse).test(said)) return null;
+		const im = (o, words) => { const f = this.#accImageFilename(o.u, ic, ic); return f && !re(C.not_pictures).test(o.u) ? this.#ddImage({ url: o.u, filename: f, label: "" }, ic, run) + (words && o.t ? "<p>" + say(o.t) + "</p>" : "") : ""; };
+		const hd = (s) => sq(s.replace(/\s*\/?\s*drag(?:gable)?\s+(?:and|&)\s+drop\b.*$/i, ""));
+		const say = (s) => inline(sq(s.replace(/^\s*text:\s+(?=\p{Lu})/iu, "").replace(/^\s*(?:[•▪●]|\d{1,2}\s*\\?[.)])\s*/u, "")).replace(/ ([.,;])(?=\s|$)/g, "$1"));
+		const attach = re(C.attach).test(redSaid), auto = (tpl.autocheck_words ?? ["auto check", "autocheck", "automark", "auto mark", "auto-check", "check answer"]).some((w) => redSaid.toLowerCase().includes(w)) ? " autoCheck" : "";
+		const body = (o) => (o.u ? im({ ...o, t: o.t || (attach ? o.name : "") }, true) : "<p>" + say(o.t) + "</p>"), key = (o) => (o.u || "") + "|" + low(o.t);
+		// a picture and the words typed under it are one thing
+		const join = (c) => { const out = []; for (const o of c) { const p = out.at(-1); if (p?.u && !p.t && !o.u && o.t && !p.shut) { p.t = o.t; p.shut = true; } else out.push({ ...o }); } return out; };
+		const lead = [], place = (upto, from = 0) => {                       // the words before the table: on the page, or for the developer
+			for (let i = from; i < upto; i++) { const m = ms[i]; if (!m || m.type === "table") continue;
+				if (m.type === "tag") { const tg = m.parse?.primary?.tag ?? "", a = sq(m.blackAfter); if (tg === "button") continue; const n = unred(m.text), link = /https?:|\[LINK/; if (tg === "audio" || tg === "video" || (link.test(a) || tg === "image") && !(has(n) && sq(n + " " + a).replace(/https?:\S+|\[LINK:[^\]]*\]/g, " ").split(/\s+/).length > 6)) return false; if (link.test(a)) { notes.push(n + " " + a); continue; } if (has(n.replace(/\[[^\]]*\]/g, "")) || n.split(" ").length > 5) notes.push(n); if (has(a)) lead.push(/^h[2-5]$/.test(tg) ? `<${tg}>${inline(a)}</${tg}>` : `<p>${inline(a)}</p>`); }
+				else if (m.type === "black") { const t = sq(m.text); if (/https?:|\[LINK|\[IMAGE|\[RED TEXT/.test(t)) return false; if (has(t)) lead.push(`<p>${inline(t)}</p>`); }
+				else if (m.type !== "red") return false; else if (has(unred(m.text))) notes.push(unred(m.text)); }
+			return true;
+		};
+		const buttons = (html, check) => (check ? html : html.replace(/\n?<div class="activityButton (?:checkAnswer|undo) hidden">[^<]*<\/div>/g, ""));
+		const done = (html, end) => {
+			const nx = tables.find((x) => x.i >= end); if (nx && /\b(?:drag|drop)/i.test(ms.slice(end, nx.i + 1).map(text).join(" "))) return null;                    // a second task: the readers that part them take it
+			while (end < ms.length) { const m = ms[end]; if (m?.type === "tag" && (m.parse?.primary?.tag === "button" && re(C.button).test(text(m)) || /^\W*(?:auto\s*-?check|correct\s+answers?)\W*$/i.test(text(m)))) end++; else if (m?.type === "black" && !has(m.text)) end++; else break; }
+			const seen = new Set((bundle.instructions ?? []).map(low)); bundle.instructions = [...(bundle.instructions ?? [])];
+			for (const n of new Set(notes.map((x) => sq(x.replace(/[[\]]+/g, " "))))) if (has(n) && !label.test(n) && !(attach && re(C.attach).test(n)) && ![...seen].some((s) => s.includes(low(n)))) { seen.add(low(n)); bundle.instructions.push(n); }
+			this.#redTaken(bundle, html); for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true; bundle._shownToo = notes.reduce((z, n) => z.split(sq(n)).join("\n"), ms.slice(0, end).map(text).join("\n"));   // on the page (what is not is in the notes)
+			for (let i = 0; i < end; i++) { void bundle.memberItems[i].text; void bundle.memberItems[i].blackAfter; void bundle.memberItems[i].rows; }
+			bundle._unread = new Set(ms.map((m, i) => i).filter((i) => i >= end));
+			return [...lead, html].join("\n");
+		};
+		const sort = (heads, cols, n, spots, check) => { const out = [k.open.replace('"dragAndDrop"', `"dragAndDrop${cols.flat().every((o) => o.u) ? " images" : ""}${check ? auto : ""}"`)], all = cols.flatMap((c, i) => c.map((o) => [body(o), n ?? i + 1])); if (all.some((x) => !x[0])) return null;
+			heads.forEach((h, i) => { out.push(fill(k.col_open, { heading: h.map((o) => say(hd(o.t))).join("</p><p>") })); for (let j = 0; j < (spots ?? cols[i].length); j++) out.push(fill(k.drop, { n: n ?? i + 1 })); out.push(k.col_close); });
+			out.push(k.mid, ...all.map(([h, x]) => `<div class="drag" option="${x}">${h}</div>`), k.drag_col_close, ...heads.slice(1).map(() => k.pad), k.close_inner, buttons(tpl.button_row?.html ?? "", check), k.close); return out.join("\n"); };
+		const full = (g) => g.filter((r) => r.some((c) => c.length)), headOk = (r) => r && r.length > 1 && r.every((c) => c.length && c.every((o) => !o.u && !o.img && has(o.t)) && c.map((o) => o.t).join(" ").split(" ").length <= C.head_words), dup = (a) => new Set(a.map(key)).size !== a.length;
+		const none = re(C.no_answer).test(redSaid), T = tables[0];
+
+		// 1. no right answer: the tiles go where the learner likes
+		if (on(C.open) && none && T) {
+			const g = full(T.g), heads = g[0], next = tables[1];
+			let items = [], end = T.i + 1;
+			if (headOk(heads) && heads.length <= C.max_columns && !re(C.fixed).test(redSaid)) {
+				const rest = g.slice(1);
+				if (rest.length) items = rest.flatMap((r) => r.flatMap(join)); else if (next && ms.slice(T.i + 1, next.i).every((m) => m?.type === "tag" && !has(m.blackAfter))) { items = full(next.g).flatMap((r) => r.flatMap(join)); for (let i = T.i + 1; i < next.i; i++) notes.push(unred(ms[i].text)); end = next.i + 1; }
+				else for (let i = T.i + 1; i < ms.length; i++) { const m = ms[i]; if (m?.type === "tag" && !items.length && !has(m.blackAfter)) { notes.push(unred(m.text)); continue; } if (m?.type !== "black") break; const c = things(m.text, m.block?.links ?? m.links); if (!c) return null; if (c.length !== 1) break; items.push(c[0]); end = i + 1; }
+				if (items.length >= C.min_items && !dup(items) && items.every((o) => o.u || has(o.t)) && new Set(items.map((o) => !!o.u)).size === 1 && !items.some((o) => o.ok) && place(T.i)) { const h = sort(heads, heads.map((x, i) => (i ? [] : items)), "any", Math.min(items.length, C.max_spots), false); if (h) return done(h, end); }
+				return null;
+			}
+		}
+		// one picture and the labels to put on it
+		if (on(C.open) && none && T && tables.length === 1) {
+			const all = T.g.flat().flat(), pics = all.filter((o) => o.u), own = ms.slice(0, T.i).map((m, i) => [i, m]).filter(([, m]) => m?.type === "tag" && m.parse?.primary?.tag === "image").map(([i, m]) => [i, things("[image] " + m.blackAfter, m.block?.links ?? m.links)?.find((o) => o.u)]).filter((x) => x[1]);
+			const base = pics.length === 1 ? pics[0] : !pics.length && own.length === 1 ? own[0][1] : null, items = all.filter((o) => !o.u && has(o.t));
+			if (base && items.length >= C.min_items && !dup(items) && items.every((o) => !o.red && !o.ok && !o.name)) {
+				const at = own.length ? own[0][0] : -1; if (!(at < 0 ? place(T.i) : place(at) && place(T.i, at + 1))) return null;
+				const p = im({ ...base, t: "" }); if (!p) return null;
+				return done([C.area_open, ...items.map((o) => `<div class="drag" option="1"><p>${say(o.t)}</p></div>`), C.area_mid, p, C.area_close].join("\n"), T.i + 1);
+			}
+		}
+		if (none && !re(C.rows.matching).test(redSaid)) return null;
+
+		// 2. the things typed under their columns, the writer saying so
+		const tc = C.columns, tr = C.rows, sorted = re(tc.said).test(redSaid), sorting = re(tc.sorting).test(redSaid);
+		if (on(tc) && T && !none) {
+			const plain = tables.filter((x) => x !== T), pickT = tables.length === 2 && full(T.g).every((r) => r.every((c) => c.every((o) => !o.red && !o.u))) ? tables[1] : T;
+			const go = (Tb, words) => {
+				let g = full(Tb.g).map((r) => [...r]); const w = Math.max(...g.map((r) => r.length)); if (g.length < 2 || w < 2 || w > C.max_columns + 2 || g.some((r) => r.length > w)) return null;
+				let bank = null; const last = g.at(-1); if (g.length > 2 && last[0].length && last.slice(1).every((c) => !c.length) && re(tc.bank).test(unred(String(Tb.raw.filter((r) => (r ?? []).some((c) => has(typeof c === "string" ? c : c?.text))).at(-1)?.[0]?.text ?? Tb.raw.filter((r) => (r ?? []).some((c) => has(typeof c === "string" ? c : c?.text))).at(-1)?.[0] ?? "")))) { bank = last[0].flatMap((o) => o.t.split(/\s*[*•]\s*/)).filter(has).map(low); g = g.slice(0, -1); }
+				let h = g[0]; const lens = h.map((c) => c.length); if (lens[0] > Math.max(...lens.slice(1))) { const n = Math.max(...lens.slice(1)); for (const o of h[0].slice(0, lens[0] - n)) { if (o.red || o.u) return null; lead.push("<p>" + inline(o.t) + "</p>"); } h = [h[0].slice(-n), ...h.slice(1)]; }
+				if (!headOk(h)) return null; const rows = g.slice(1), cols = h.map((x, i) => rows.flatMap((r) => join((r[i] ?? []).filter((o) => o.u || has(o.t))))), all = cols.flat(); if (cols.some((c) => !c.length) || all.length < C.min_items || dup(all) || all.some((o) => o.img && !o.u) || new Set(all.map((o) => !!o.u)).size > 1) return null;
+				if (rows.some((r) => r.length !== w) || re(C.prompts).test(all.map((o) => o.t).join(" ¦ "))) return null;
+				if (h[0].length > 1 && [h, ...rows].every((r) => r.every((c) => c.length === h[0].length))) return null;   // each cell a pair of its own
+				if (w === 2 && re(tr.matching).test(redSaid) && !sorting && cols[0].length === cols[1].length) return null;
+				const keys = all.map((o) => low(o.t)), allRed = all.every((o) => o.red) && h.flat().every((o) => !o.red), marked = all.every((o) => o.ok), listed = words && words.length === keys.length && words.every((x) => keys.includes(x)), banked = bank && bank.length === keys.length && bank.every((x) => keys.includes(x));
+				if ((words && !listed) || (bank && !banked)) return null;
+				const names = h.map((c) => low(c.map((o) => o.t).join(" "))), opp = names.length === 2 && names[0].split(" ").some((x) => x.length > 3 && names[1].includes(x)) && names[0] !== names[1], many = cols.some((c) => c.length !== rows.length) || rows.some((r) => r.some((c) => join(c).length > 1));
+				if (!(allRed || marked || listed || banked || (sorted && (sorting || many || opp)))) return null;
+				if (w === 2 && !(sorting || many || opp || listed || banked)) return null;
+				return [h, cols];
+			};
+			const lw = pickT !== T ? full(T.g).flat(2).map((o) => low(o.t)) : null, n0 = lead.length, r = go(pickT, lw);
+			if (r && (tables.length === 1 || pickT !== T || tables.every((x) => x === T || x.i > T.i))) { const own = lead.splice(n0); if (place(T.i)) { lead.push(...own); const x = sort(r[0], r[1], null, null, true); if (x) return done(x, pickT.i + 1); } return null; }
+			lead.length = n0;
+		}
+
+		// 3. rows typed matched
+		const named = T && full(T.g).length > 3 && full(T.g)[0].length === 2 && re(tr.heads).test(low((full(T.g)[0][1] ?? []).map((o) => o.t).join(" "))) && full(T.g).slice(1).every((r) => r.length === 2 && r.every((c) => c.length && !c.every((o) => o.red)));
+		if (on(tr) && T && (named || re(tr.said).test(redSaid) || T.g.slice(1).every((r) => r.at(-1)?.some((o) => o.ok)))) {
+			const first = tables.map((x) => full(x.g)[0]?.map((c) => low(c.map((o) => o.t).join(" "))).join("|")), out = []; let end = 0;
+			const n0 = lead.length;
+			for (const [q, Tb] of tables.entries()) {
+				if (q && (first[q] !== first[0] || ms.slice(end, Tb.i).some((m) => m?.type !== "tag" || has(m.blackAfter)))) break;
+				let g = full(Tb.g).map((r) => [...r]), w = Math.max(...g.map((r) => r.length)); if (g.some((r) => r.length !== w)) return null;
+				const keep = g[0].map((x, i) => i).filter((i) => g.some((r) => r[i].length)); g = g.map((r) => keep.map((i) => r[i])); w = keep.length; if (w < 2 || w > 4 || g.length < 2) return null;
+				// both lists typed in one row, a line for each pair
+				if (w === 2 && g.length === 2 && g[1][0].length > 2 && g[1][0].length === g[1][1].length && g[1].every((c) => c.every((o) => !o.u))) g = [g[0], ...g[1][0].map((o, i) => [[o], [g[1][1][i]]])];
+				// the second answer list typed in one cell, a line for each row
+				if (w === 2 && g[0][1].length === g.length && g.length > 2 && g.slice(1).every((r) => !r[1].length)) g = g.map((r, i) => [r[0], [g[0][1][i]]]);
+				// the title and the task typed above the first heading, in its cell
+				// a pair in every cell
+				const twos = !g.flat(2).some((o) => o.u) && w === 2 && g.length > 1 && g.every((r) => r.every((c) => c.length === 2)); if (twos) g = g.flat().map((c) => [[c[0]], [c[1]]]);
+				const lens = g[0].map((c) => c.length), top = []; if (g[0].slice(1).every((c) => c.length === 1 && /^\*\*/.test(c[0].t)) && lens[0] > 1 && /^\*\*/.test(g[0][0].at(-1).t)) { top.push(...g[0][0].slice(0, -1)); g[0] = [g[0][0].slice(-1), ...g[0].slice(1)]; }
+				if (top.some((o) => o.u || o.red)) return null;
+				// «Date ║ Event ║ Date ║ Event»
+				const nm = g[0].map((c) => low(c.map((o) => o.t).join(" "))); if (w === 4) { if (nm[0] !== nm[2] || nm[1] !== nm[3]) return null; g = [g[0].slice(0, 2), ...g.slice(1).map((r) => r.slice(0, 2)), ...g.slice(1).map((r) => r.slice(2))]; w = 2; }
+				const bold = Tb.raw.find((r) => (r ?? []).some((c) => has(typeof c === "string" ? c : c?.text))).filter((c) => has(typeof c === "string" ? c : c?.text)).every((c) => /\*\*|\[\s*H[2-6]\s*\]/i.test(typeof c === "string" ? c : c?.text ?? "")), wc = (c) => c.map((o) => o.t).join(" ").split(" ").length;
+				const titled = headOk(g[0]) && (bold || (tables.length > 1 && first[1] === first[0]) || (w === 2 && re(tr.heads).test(nm[1] ?? "")) || (w === 3 && nm.some((x) => re(tr.heads).test(x))));
+				if (!titled && !twos && w === 2 && g.slice(1).every((r) => wc(r[1]) > 2) && wc(g[0][1]) < 3) return null;   // a heading it does not know
+				if (!titled && !twos && g[0].some((c) => c.length === 1 && wc(c) < 4) && !g.slice(1).some((r) => r.some((c) => c.length === 1 && wc(c) < 4)) ) return null;
+				const heads = titled ? g[0] : null, rows = (titled ? g.slice(1) : g).map((r) => r.map(join)); if (rows.length < 2 || (rows.length < 3 && !heads) || rows.some((r) => r.some((c) => !c.length || c.some((o) => o.img && !o.u) || c.filter((o) => o.u).length > 1 || c.length > C.cell_lines))) return null;
+				if (Array.from({ length: w }, (x, i) => i).some((i) => new Set(rows.map((r) => r[i].some((o) => o.u))).size > 1)) return null;
+				const cell = (c) => { const u = c.find((o) => o.u), rest = c.filter((o) => !o.u); const p = u ? im({ ...u, t: "" }) : ""; if (u && !p) return null; return (rest[0] === c[0] ? "" : p) + rest.map((o) => "<p>" + say(o.t) + "</p>").join("") + (u?.t ? "<p>" + say(u.t) + "</p>" : "") + (rest[0] === c[0] ? p : ""); };
+				if (re(C.prompts).test(rows.flat(2).map((o) => o.t).join(" ¦ "))) return null; const H = rows.map((r) => r.map(cell)); if (H.flat().some((x) => !x)) return null;
+				if (new Set(H.map((r) => r[0])).size !== H.length || H.some((r) => r[0] === r[1])) return null;
+				if (w > 2 && (ms[Tb.i].block ?? ms[Tb.i]).cellMarks?.some((r) => (r ?? []).some((c) => c?.length))) return null;   // its colours are its key: the reader of coloured answers takes it
+				if (w === 2) {
+					const opt = H.map((r) => (none ? "any" : H.findIndex((y) => y[1] === r[1]) + 1)); if (!none && new Set(opt).size < 2) return null;
+					const picA = rows.every((r) => r[1].some((o) => o.u)), O = picA ? ic : tpl, bh = tpl.label_row?.bold_header; let o = (O.open ?? tpl.open).replace(/"dragAndDrop( images)?"/, (x, y) => `"dragAndDrop${y ?? ""}${auto}"`);
+					if (heads && bh?.heading_cell) { const nl = o.indexOf("\n"); o = `${o.slice(0, nl)}\n${fill(bh.heading_row, { cells: heads.map((c) => fill(bh.heading_cell, { text: inline(c.map((x) => x.t).join(" ").replace(/\*\*/g, "")) })).join("\n") })}${o.slice(nl)}`; }
+					const cl = [tpl.button_row.close_inner, buttons(tpl.button_row.html, !none), tpl.button_row.close_outer];
+					out.push(...top.map((x) => "<p>" + inline(x.t) + "</p>"), [o, ...H.map((r) => `<div class="question">${r[0]}</div>`), O.mid ?? tpl.mid, ...opt.map((n) => fill(tpl.drop, { n })), tpl.drag_open, ...H.map((r, i) => `<div class="drag" option="${opt[i]}">${r[1]}</div>`), ...cl].join("\n"));
+				} else {
+					if (none) return null; const ids = new Map(), id = (i, x) => { const y = i + "|" + x; if (!ids.has(y)) ids.set(y, ids.size + 1); return ids.get(y); }, names = heads ?? Array.from({ length: w }, () => []), red = names.map((x, i) => rows.every((r) => r[i].every((o) => o.red && !o.u))), moved = red.some(Boolean) ? red : names.map((x, i) => i > 0); if (moved.every(Boolean)) moved[0] = false;
+					const o = [k.open.replace('"dragAndDrop"', `"dragAndDrop${auto}"`)], drags = [];
+					names.forEach((h, i) => { o.push(fill(k.col_open, { heading: h.map((x) => say(hd(x.t))).join("</p><p>") }).replace(/\s*<p><\/p>/, "")); for (const r of H) { if (!moved[i]) o.push(`<div class="question">${r[i]}</div>`); else { o.push(fill(k.drop, { n: id(i, r[i]) })); drags.push(`<div class="drag" option="${id(i, r[i])}">${r[i]}</div>`); } } o.push(k.col_close); });
+					o.push(k.mid, ...drags, k.drag_col_close, ...names.slice(1).map(() => k.pad), k.close_inner, tpl.button_row?.html ?? "", k.close); out.push(...top.map((x) => "<p>" + inline(x.t) + "</p>"), o.join("\n"));
+				}
+				for (let i = end; q && i < Tb.i; i++) notes.push(unred(ms[i].text));
+				end = Tb.i + 1;
+			}
+			if (out.length && place(T.i)) return done(out.join("\n"), end);
+			lead.length = n0; return null;
+		}
+
+		// 4. a picture and its words, line after line
+		if (on(C.lines) && !T) {
+			const kind = (m) => { if (m?.type !== "tag") return null; const t = unred(m.text), tg = m.parse?.primary?.tag ?? ""; if (/^\W*(?:Q\s*\d+\s*)?image\b/i.test(t) || tg === "image") return "p"; if (/answer\W*$/i.test(t)) return "a"; if (/^\W*Q(?:uestion)?\s*\d+\W*$/i.test(t)) return "q"; if (/^\W*statement\W*$/i.test(t)) return "s"; return null; };
+			let i = 0; while (i < ms.length && !["q", "p", "s"].includes(kind(ms[i]))) i++; const start = i, groups = []; let sig = "";
+			for (; i < ms.length; i++) { const m = ms[i], x = kind(m); if (!x) { if (m?.type === "tag" && !has(unred(m.text)) && !has(m.blackAfter)) continue; break; } if (x === (groups.length ? groups[0].order[0] : x) && (!groups.length || x === groups[0].order[0])) groups.push({ order: [] }); const y = groups.at(-1), c = things((x === "p" ? "[image] " : "") + String(m.blackAfter ?? ""), m.block?.links ?? m.links); if (!c || c.length !== 1 || y[x]) return null; y[x] = c[0]; y.order.push(x); }
+			sig = groups[0]?.order.slice().sort().join("") ?? ""; if (groups.length < 3 || groups.some((y) => y.order.slice().sort().join("") !== sig) || !["ps", "apq", "pq"].includes(sig) || groups.some((y) => y.p && !y.p.u) || !place(start)) return null;
+			const q = groups.map((y) => (sig === "ps" ? body({ ...y.s, name: "" }) : (y.q ? "<p>" + say(y.q.t) + "</p>" : "") + (sig === "apq" ? im({ ...y.p, t: "" }) : ""))), a = groups.map((y) => (sig === "apq" ? "<p>" + say(y.a.t) + "</p>" : im({ ...y.p, t: "" }))); if ([...q, ...a].some((x) => !x) || groups.some((y) => !im(y.p)) || new Set(q).size !== q.length || new Set(a).size !== a.length) return null;
+			const O = sig === "apq" ? tpl : ic;
+			return done([(O.open ?? tpl.open).replace(/"dragAndDrop( images)?"/, (x, y) => `"dragAndDrop${y ?? ""}${auto}"`), ...q.map((x) => `<div class="question">${x}</div>`), O.mid ?? tpl.mid, ...q.map((x, n) => fill(tpl.drop, { n: n + 1 })), tpl.drag_open, ...a.map((x, n) => `<div class="drag" option="${n + 1}">${x}</div>`), tpl.button_row.close_inner, tpl.button_row.html, tpl.button_row.close_outer].join("\n"), i);
+		}
+		return null;
+	}
+
+	/** Drag and drops whose answers the writer gives in one more way: a mark on each row, a zone's list in its own cell, an answer line, a picture and its label (dragAndDrop.last_forms; env DDLASTFORMS_OFF). */
+	static #dragLastForms({ bundle, tpl, templates, renderInline, renderBlock, run }) {
+		const c = tpl?.last_forms, col = tpl?.column, sc = templates?.modal?.modal_sets;
+		if (!c || c.enabled === false || !col || !sc || typeof renderBlock !== "function" || (typeof process !== "undefined" && process.env && (process.env[c.env ?? "DDLASTFORMS_OFF"] || process.env.DRAGDROP_OFF))) return null;
+		const re = (k) => new RegExp(c[k], "iu"), inline = renderInline ?? ((s) => s), RED = /\u{1f534}?\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}?/gu, URL = /https?:\/\/[^\s"<>)\]\u{1f534}]+/u;
+		const src = (bundle?.memberItems ?? []).map((m) => this.#peekMember(m) ?? m).filter((m) => m && !(m.type === "black" && !String(m.text ?? "").trim())), notes = [], lead = [], tail = [], tables = [], loose = [];
+		const says = (m) => this.#cellText(String(m?.text ?? "")).replace(/\u{1f534}/gu, "").trim(), after = (m) => String(m?.blackAfter ?? "").trim(), tagOf = (m) => (m?.type === "tag" ? m.parse?.primary?.tag ?? "" : "");
+		const bare = (t) => String(t).replace(/\*\*|__|\*/g, "").replace(/\s+/g, " ").trim(), low = (t) => bare(t).toLowerCase().replace(/[’‘]/g, "'").replace(/^(?:[•▪]|\d{1,2}[.)])\s*/, "").replace(/[\s.,:;!?]+$/, ""), nw = (t) => bare(t).split(" ").filter(Boolean).length;
+		if (src[0]?.type !== "tag" || !re("opener").test(says(src[0])) || re("refuse").test(src.filter((m) => m.type === "tag").map(says).join(" "))) return null;
+		for (const [i, m] of src.entries()) {
+			if (m.type === "table") { tables.push(m); continue; }
+			if (m.type === "nested") return null;
+			const s = m.type === "tag" ? says(m) : "", w = m.type === "tag" ? after(m) : String(m.text ?? "").trim(), g = tagOf(m);
+			if (this.#hasRedText(w)) return null;
+			if (!i) { if (s.replace(/\[[^\]]*\]/g, "").trim() || nw(s) > 6) notes.push(s.replace(/^\[|\]$/g, "")); if (w) { if (URL.test(w)) return null; (/[.?!:]$/.test(w) ? lead : notes).push(w); } continue; }
+			if (g === "image" && !w && tables.length + src.filter((x) => x.type === "table").length) { notes.push(s.replace(/^\[|\]$/g, "")); continue; }
+			if (g === "image" || re("numbered").test(s)) { loose.push({ s, w, g }); continue; }
+			if (/auto\s*-?\s*check/i.test(s) && !w) { if (g && g !== "-" && !/typing|quiz/.test(g)) return null; bundle._ddAuto = true; continue; }
+			if (g === "button" || /^\W*(?:reset|undo|check(?:\s+answers?)?)\W*$/i.test(w)) { if (!re("own_buttons").test(w)) return null; continue; }
+			if (URL.test(w) && (g === "" || g === "-") && re("picture").test(s)) { notes.push((s + " " + w).trim()); continue; }
+			if (URL.test(w) || (m.type === "tag" && m.parse?.primary?.directive === "INTERACTIVE") || (m.type === "tag" && !["body", "", "-", "table"].includes(g))) return null;
+			if (s && g !== "body" && /\p{L}/u.test(s)) notes.push(s.replace(/^\[|\]$/g, ""));
+			if (w) (tables.length || loose.length ? tail : lead).push(w);
+		}
+		const said = src.map((m) => (m.type === "table" ? "" : says(m) + " " + after(m))).join(" ") + " " + (bundle.instructions ?? []).join(" ");
+		const links = tables.flatMap((t) => (t.block ?? t).links ?? []).filter((l) => /istockphoto|shutterstock|\.(?:jpe?g|png|svg)\b/i.test(String(l?.target ?? "")));
+		// a cell: its words, its picture, the writer's red words
+		const cell = (raw) => {
+			let s = String(typeof raw === "string" ? raw : raw?.text ?? "").replace(/^((?:\s|\u{1f534}|\[\/?RED TEXT\]|\[[^\]]*\])*)(\(correct [^)]{2,40}\))(?!\s*\[\/RED)/iu, "$1\u{1f534}[RED TEXT] $2 [/RED TEXT]\u{1f534}");
+			const mine = links.find((x) => x.text && bare(s.replace(RED, " ")) === bare(x.text)), u = URL.exec(s)?.[0] ?? mine?.target ?? "";
+			const reds = [...s.matchAll(RED)].map((m) => m[1].trim()).filter((x) => /[\p{L}\p{N}✓✔]/u.test(x));
+			// the words after the writer's own label for them («[caption text 1] Leach», «[Plant Property] Rich in vitamin C.»)
+			const parts = [...s.matchAll(/\u{1f534}?\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}?([^\u{1f534}]*)/gu)].filter((m) => re("label").test(m[1]) && !re("picture").test(m[1])), own = parts.length === 1 ? parts[0][2].replace(/[\s/]+/g, " ").trim() : "";
+			const t = s.replace(RED, "\n").replace(u || "\u0000", " ").replace(/\[LINK:[^\]]*\]|\[IMAGE[^\]]*\]/g, " "), lines = t.split(/\n|\s+\/\s+/).map((x) => x.replace(/^[\s/•▪]+|[\s/]+$/g, "")).filter((x) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(x) && !/^\W*media\s+item\W*\d+\W*$/i.test(x)), typed = lines.length ? "" : reds.filter((x) => !/[[\]]/.test(x)).join(" ").trim();
+			return { lines, t: lines.join(" "), reds, red: reds.join(" "), typed, url: u, own, ask: reds.find((x) => re("picture").test(x)) ?? "", bad: /https?:|\bstock\s+(?:photo|illustration|vector|image)\b|download\s+image\s+now/i.test(t), pic: !!u || reds.some((x) => re("picture").test(x)) };
+		};
+		const on = (o) => !!(o.t || o.pic), grids = tables.map((m) => ((m.block ?? m).rows ?? []).map((r) => (r ?? []).map(cell)).filter((r) => r.some((o) => on(o) || o.red)));
+		if (grids.flat(2).some((o) => o.bad)) return null;
+		const picture = (o) => { const n = o.url && !/\/view\b/.test(o.url) ? this.#accImageFilename(o.url, sc, sc) : null, ask = bare((o.ask ?? "").replace(/[[\]]/g, " ").replace(/^\s*(?:insert\s+)?(?:image|photo|picture)\s*\d*\b/i, "")); if (!n) notes.push("Picture: " + (o.name || (nw(ask) > 1 ? ask : "") || o.t || "to be found")); return this.#assetImage(n || "photo", templates.clickDrop, run); };
+		const paras = (ls) => ls.map((x) => "<p>" + inline(x) + "</p>").join("\n"), face = (o) => [o.audio ? c.audio : "", o.pic ? picture(o) : "", paras(o.lines ?? [])].filter(Boolean).join("\n");
+		const auto = /auto\s*-?\s*(?:check|mark|correct)/i.test(said) || bundle._ddAuto, btn = String(tpl.button_row?.html ?? ""), buttons = auto ? btn.replace(/<div class="activityButton (?:undo|checkAnswer)[^"]*">[^<]*<\/div>\n?/g, "") : btn;
+		const numberer = () => { const seen = new Map(); return (o) => { const k = low((o.pic ? o.lines ?? [] : (o.lines ?? []).map((x) => DocxExtractor.MathReplace(x))).join(" ")) + "|" + (o.url ?? "") + (o.lines?.length ? "" : o.name ?? ""); if (!seen.has(k)) seen.set(k, seen.size + 1); return seen.get(k); }; };
+		// a match: what stands still beside what is dragged to it
+		const match = (pairs, heads, spare = []) => {
+			if (pairs.length < c.min_pairs || pairs.some((p) => !on(p.l) && !p.l.audio || !on(p.r) || nw((p.r.lines ?? []).join(" ")) > c.tile_words)) return null;
+			const n = numberer(), put = pairs.map((p) => n(p.r)), pics = pairs.some((p) => p.r.pic);
+			if (new Set(put).size < Math.min(2, pairs.length)) return null;
+			const top = heads ? Utils.FillTemplate(c.heads, { a: inline(heads[0].t.replace(/\*\*/g, "")), b: inline(heads[1].t.replace(/\*\*/g, "")) }).split(re("role").test(heads[0].red) ? "\u0000" : "h4").join("p") : "";
+			return [(pics ? tpl.images.open : tpl.open).replace(/^(<div[^>]*>\n?)/, (x) => x + (top ? top + "\n" : "")).replace('class="dragAndDrop', () => 'class="dragAndDrop' + (auto ? " autoCheck" : "")), ...pairs.map((p) => '<div class="question">\n' + face(p.l) + "\n</div>"), pics ? tpl.images.mid : tpl.mid, ...put.map((x) => Utils.FillTemplate(tpl.drop, { n: x })), tpl.drag_open, ...pairs.map((p, i) => '<div class="drag" option="' + put[i] + '">\n' + face(p.r) + "\n</div>"), ...spare.map((o) => '<div class="drag" option="' + (new Set(put).size + 1) + '">\n' + face(o) + "\n</div>"), tpl.button_row.close_inner, buttons, tpl.button_row.close_outer].join("\n");
+		};
+		// a sort: a column for each heading
+		const sort = (heads, lists) => {
+			const flat = lists.flat();
+			if (heads.length < 2 || heads.length > 6 || flat.length < c.min_items || lists.some((x) => !x.length) || heads.some((h) => !on(h) || nw(h.t) > c.head_words) || new Set(heads.map((h) => low(h.t))).size < heads.length || new Set(flat.map((x) => low((x.lines ?? []).join(" ")) + (x.url ?? ""))).size < flat.length) return null;
+			const head = (h) => face(h);
+			return [auto ? col.open.replace('"dragAndDrop"', '"dragAndDrop autoCheck"') : col.open, ...heads.map((h, i) => ['<div class="ddColumn">', head(h), ...lists[i].map(() => Utils.FillTemplate(col.drop, { n: i + 1 })), col.col_close].join("\n")), col.mid, ...lists.flatMap((x, i) => x.map((o) => '<div class="drag" option="' + (i + 1) + '">' + (o.pic ? "\n" + face(o) + "\n" : paras(o.lines)) + "</div>")), col.drag_col_close, ...heads.slice(1).map(() => col.pad), col.close_inner, buttons, col.close].join("\n");
+		};
+		const plainPic = (o, name) => ({ ...o, lines: [], t: "", pic: true, name }), order = re("in_order").test(said + " " + grids.map((g) => g[0]?.map((o) => o.red + " " + o.t).join(" ")).join(" "));
+		const G = grids[0] ?? [], w = Math.max(0, ...G.map((r) => r.length)), one = grids.length === 1 && !loose.length;
+		let html = null, heads = null;
+		if (one && G.length && G.every((r) => r.length === w)) {
+			const right = (o) => re("correct").test(o.red), body = G.slice(1).map((r) => r.map((o) => (o.typed ? { ...o, lines: [o.typed], t: o.typed } : o))), keyOf = (o) => { const m = re("cell_key").exec(o.red); return m ? low(m[1]) : null; };
+			const names = G[0].map((o) => low(o.t));
+			if (w >= 2 && body.length > 1 && body.flat().filter(on).every((o) => names.includes(keyOf(o)))) {
+				// each cell names its own column
+				html = sort(G[0].map((o) => o), names.map((n) => body.flat().filter((o) => on(o) && keyOf(o) === n)));
+			} else if (w === 2 && G.filter((r) => right(r[1])).length >= G.length - 1 && G.slice(1).every((r) => right(r[1]) && !right(r[0]) && on(r[0]) && r[1].lines.length)) {
+				const from = right(G[0][1]) && on(G[0][0]) && !re("role").test(G[0][0].red) ? 0 : 1; if (from && G[0].every((o) => o.t)) heads = G[0];
+				const twice = (r) => { const n = r[1].reds.filter((x) => re("correct").test(x)).length; return n > 1 && r[1].lines.length === n && r[0].reds.filter((x) => re("picture").test(x)).length === n && !r[0].t && !r[0].url ? n : 0; };
+				html = match(G.slice(from).flatMap((r) => (twice(r) ? r[1].lines.map((t, i) => ({ l: { pic: true, ask: r[0].reds.filter((x) => re("picture").test(x))[i], lines: [], t: "" }, r: { lines: [t], t } })) : [{ l: r[0], r: { ...r[1], pic: !!r[1].url || re("picture").test(r[1].red) } }])), heads);
+
+			} else if (w === 2 && G.filter((r) => r[0].url).length > 2 && G.every((r) => (r[0].url || re("also").test(r[0].red)) && !r[0].t && r[1].t && !r[1].pic && !r[1].red)) html = match(G.filter((r) => r[0].url).map((r) => ({ l: r[0], r: r[1] })), null, G.filter((r) => !r[0].url).flatMap((r) => r[1].lines.map((t) => ({ lines: [t], t }))));
+			else if (w === 3 && G.length > 2 && G.every((r) => r.every((o) => o.t && !o.pic && !o.red) && low(r[1].t) === low(G[0][1].t)) && nw(G[0][1].t) < 3) html = match(G.map((r) => ({ l: { ...r[0], lines: [r[0].t + " " + r[1].t] }, r: r[2] })));
+			else if (w === 2 && G.length > 3 && order && !G[0][0].url && body.every((r) => !on(r[0]) && !r[0].red && r[1].t && !r[1].pic) && (re("sound").test(G[0][0].red) || re("picture").test(G[0][0].red))) { const audio = re("sound").test(G[0][0].red); html = match(body.map((r) => ({ l: audio ? { audio } : plainPic(r[0], bare(r[1].t)), r: r[1] }))); }
+			else if (w === 3 && body.length > 2 && !G[0].some((o) => o.pic) && G[0].slice(1).every((o) => o.t) && body.filter((r) => r[0].url).length * 2 > body.length && body.every((r) => !r[0].t && r[1].t && r[2].t && !r[1].pic && !r[2].pic)) html = match(body.map((r) => ({ l: { ...r[0], pic: true, lines: r[1].lines, t: r[1].t }, r: r[2] })));
+			else if (w >= 3 && G.length === 2 && order && G[0].every((o) => o.t && !o.pic) && G[1].every((o) => o.pic)) html = match(G[0].map((o, i) => ({ l: { ...o, lines: [o.lines.join(" ")] }, r: plainPic(G[1][i], G[1][i].t) })));
+			else {
+				const cells = G.flat().filter((o) => on(o) || o.red), kind = G.map((r) => (r.every((o) => o.pic) ? 1 : r.every((o) => o.t && !o.pic) ? 2 : 0));
+				// a row of pictures over (or under) the row of words that belong to them, set after set
+				if (w > 2 && kind.length > 1 && kind.length % 2 === 0 && kind.every((k, i) => k && k === kind[i % 2]) && kind[0] !== kind[1] && (order || G.every((r, i) => kind[i] === 1 || r.every((o) => /\banswer\b/i.test(o.red)))))
+					html = match(G.flatMap((r, i) => (i % 2 ? [] : r.map((o, j) => ({ l: { ...o, lines: [o.lines.join(" ")].filter(Boolean) }, r: kind[1] === 1 ? plainPic(G[i + 1][j], G[i + 1][j].t) : { ...G[i + 1][j] } })))));
+				else 				if (cells.length > 2 && cells.every((o) => o.pic && o.own)) html = match(cells.map((o) => ({ l: { ...o, lines: o.lines.filter((x) => low(x) !== low(o.own) && !low(o.own).includes(low(x))) }, r: { lines: [o.own], t: o.own } })));
+				else if (cells.length > 1 && cells.length < 7 && !cells.some((o) => o.pic || o.red) && cells.every((o) => o.lines.length > 2 && nw(o.lines[0]) <= 4 && !/[.!?]$/.test(o.lines[0])) && G.length < 4) html = sort(cells.map((o) => ({ lines: [o.lines[0].replace(/\*\*/g, "")], t: o.lines[0] })), cells.map((o) => o.lines.slice(1).map((x) => ({ lines: [x], t: x }))));
+			}
+		} else if (grids.length === 2 && !loose.length) {
+			const [A, K] = grids, a = A.flat().filter(on), k = K.flat().filter(on), kw = K[0]?.length ?? 0;
+			// the pool of answers, then the table with each in its place
+			if (A.length === 1 && a.length > 2 && !a.some((o) => o.pic || o.red) && K.length > 3 && K.every((r) => r.length === kw && r.every((o) => o.t && !o.pic)) && kw > 1 && kw < 4 && re("correct").test(K[0][kw - 1].red) && K.slice(1).every((r) => a.some((x) => low(x.t) === low(r[kw - 1].t)))) {
+				html = match(K.slice(1).map((r) => ({ l: { ...r[0], lines: r.slice(0, -1).map((o) => o.t) }, r: r[kw - 1] })), null, a.filter((x) => !K.slice(1).some((r) => low(r[kw - 1].t) === low(x.t))));
+			} else {
+			const eq = k.map((o) => /^(.{2,80}?)\s*[=:]\s*(.{2,40})$/.exec(bare(o.t)));
+			if (A.length === 1 && a.length > 1 && k.length > 2 && eq.every((x) => x && a.some((h) => low(h.t) === low(x[2])))) html = sort(a, a.map((h) => eq.filter((x) => low(x[2]) === low(h.t)).map((x) => ({ lines: [x[1]], t: x[1] }))));
+			else if (A.length === 1 && K.length === 1 && a.length > 2 && a.length === k.length && a.some((o) => o.pic) && !k.some((o) => o.pic || o.red) && a.every((o) => o.t && k.filter((x) => low(x.t) === low(o.t)).length === 1)) html = match(a.map((o) => ({ l: plainPic(o, bare(o.t)), r: k.find((x) => low(x.t) === low(o.t)) })));
+			}
+		} else if (!grids.length && loose.length > 5) {
+			// «[image 1] address», «[label 1] words»
+			const num = (x) => /\b(\d{1,2})\b(?=[^\d]*$)/.exec(x.s)?.[1], pics = loose.filter((x) => x.g === "image" && URL.test(x.w) && /^\W*(?:image|photo|picture)\s*\d+\W*$/i.test(x.s)), labels = loose.filter((x) => re("numbered").test(x.s) && x.g !== "image"), other = loose.filter((x) => !pics.includes(x) && !labels.includes(x));
+			if (other.some((x) => x.w) || pics.length !== labels.length || !pics.every((x) => labels.filter((y) => num(y) === num(x) && y.w && !URL.test(y.w)).length === 1)) return null;
+			for (const x of other) notes.push(x.s.replace(/^\[|\]$/g, ""));
+			html = match(pics.map((x) => { const t = labels.find((y) => num(y) === num(x)).w; return { l: { pic: true, url: URL.exec(x.w)[0], lines: [], t: "" }, r: { lines: [t], t } }; }));
+		}
+		if (html === null || /\[(?!<)[^\]<]*\]/.test(html.replace(/<!--[\s\S]*?-->/g, "").replace(/="[^"]*"/g, ""))) return null;
+		this.#lastFormsNotes(bundle, [...new Set(notes)]);
+		for (const m of bundle.memberItems ?? []) { void m?.text; void m?.blackAfter; void m?.block; void m?.rows; }
+		for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true;
+		const print = (g) => (g.length ? [].concat(renderBlock(g.join("\n"))).join("\n") : "");
+		return [print(lead), html, print(tail)].filter(Boolean).join("\n");
+	}
+
+	/** The scale a sentence of the writer's names: its points, and its numbers where it gives them (slider.last_forms.scales). */
+	static #scaleOf(text, c) {
+		const t = String(text ?? "").replace(/\s+/g, " ").trim(), clean = (x) => String(x).replace(/^[\s"“”'‘’([]+|[\s"“”'‘’)\]]+$/g, "").trim();
+		for (const s of c.scales) {
+			const g = new RegExp(s.p, s.exact_case ? "u" : "iu").exec(t);
+			if (!g) continue;
+			if (s.as === "num_ends") return { min: +g[1], max: +g[3], points: [clean(g[2]), clean(g[4])] };
+			if (s.as === "range_ends") return { min: +g[1], max: +g[2], points: [clean(g[3]), clean(g[4])] };
+			if (s.as === "range") return { min: +g[1], max: +g[2], points: Array.from({ length: +g[2] - +g[1] + 1 }, (_, i) => String(+g[1] + i)) };
+			const points = (s.as === "list" ? g[1].split(new RegExp(s.split, "u")) : g.slice(1)).map(clean).filter(Boolean);
+			if (points.length >= 2 && points.length <= 6 && points.every((x) => x.split(/\s+/).length <= c.max_point_words)) return { points };
+		}
+		return null;
+	}
+
+	/** A slider for each of the writer's statements, its scale named in a sentence (slider.last_forms; env SLDLASTFORMS_OFF). */
+	static #sliderLastForms(args) {
+		const { bundle, tpl, renderInline } = args, c = tpl?.last_forms;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "SLDLASTFORMS_OFF"])) return null;
+		const inline = renderInline ?? ((s) => s), re = (k) => new RegExp(c[k], "iu"), notes = [], parts = []; let page = [], held = [];
+		const bare = (t) => String(t ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").trim(), cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+		const list = (bundle?.memberItems ?? []).filter(Boolean).map((m) => ({ m, t: m.type === "tag" ? m.parse?.primary?.tag ?? "-" : m.type, says: bare(m.text), w: String(m.blackAfter ?? "").trim() }));
+		if (list.some((x) => re("not_scale").test(x.t === "slider" ? x.says : "")) || list.some((x) => /\u{1f534}/u.test(x.w) || c.other_kinds.includes(x.t))) return null;
+		// each label with the words it shows
+		const info = new Map(), labels = [];
+		list.forEach((x, i) => { if (/^\[\s*label\b/i.test(x.says) && list[i + 1]?.t === "answer") { const k = x.w.replace(/\([^)]*\)|:\s*$/g, "").replace(/\s*:\s*$/, "").trim(); labels.push(k); info.set(k, list[i + 1].w); x.gone = list[i + 1].gone = true; } });
+		const scale = labels.length >= 2 ? { points: labels } : list.filter((x) => x.t !== "black").map((x) => this.#scaleOf(x.says, c) ?? (x.t === "body" || x.t === "slider" ? this.#scaleOf(x.w, c) : null)).find(Boolean) ?? null;
+		if (!scale) return null;
+		const box = (s, q, pic = "") => { const min = s.min ?? 0, max = s.max ?? 100; return Utils.FillTemplate(c.container, { min, max, value: s.max === undefined ? 50 : min,
+			question: pic + (q ? Utils.FillTemplate(tpl.question, { text: inline(q) }) : ""), points: s.points.map((p) => Utils.FillTemplate(tpl.point, { text: info.has(p) ? Utils.FillTemplate(c.point_info, { text: inline(p), info: Utils.EscapeAttr ? Utils.EscapeAttr(info.get(p)) : info.get(p).replace(/"/g, "&quot;") }) : inline(p) })).join("\n") }); };
+		const flush = () => { if (held.length) { parts.push([tpl.open, ...held, tpl.close].join("\n")); held = []; } };
+		const out = () => { if (page.length) { flush(); parts.push(this.SplitPage(page, args)); page = []; } };
+		const known = new Set([...labels, ...info.values()].map((x) => x.replace(/\W+/gu, "").toLowerCase()));
+		let built = 0;
+		const add = (q, s, pic) => { out(); held.push(box(s ?? scale, q ? cap(q.replace(/^\s*[•·]\s*/, "")) : "", pic)); built++; };
+		for (let i = 0; i < list.length; i++) {
+			const { m, t, says, w, gone } = list[i], next = list[i + 1];
+			if (gone) continue;
+			if (t === "black") {
+				if (!/[\p{L}\p{N}]/u.test(says)) continue;
+				if (known.has(says.replace(/\W+/gu, "").toLowerCase())) continue;
+				if (/\u{1f534}/u.test(String(m.text))) return null;
+				if (re("statement").test(says)) { const own = next?.t === "-" ? this.#scaleOf(next.says, c) : null; if (own) next.gone = true; add(says, own); continue; }
+				page.push(m); continue;
+			}
+			// an address is no statement
+			if (t === "slider" && /^https?:/i.test(w)) return null;
+			if (t === "slider") {
+				const own = this.#scaleOf(says, c) ?? this.#scaleOf(w, c), asks = says.replace(/\[[^\]]*\]/g, "").trim();
+				if (w) { const s = next?.t === "-" ? this.#scaleOf(next.says, c) : null; if (s) next.gone = true; add(w, s ?? own); continue; }
+				if (own && !re("each_statement").test(says)) {
+					// the statement stands on the line before its slider
+					const last = page.at(-1); let q = "";
+					if (last?.type === "black") { page.pop(); q = bare(last.text); }
+					add(q, own); continue;
+				}
+				if (asks) notes.push(says); continue;
+			}
+			if (t === "table") {
+				const rows = (m.block ?? m).rows ?? [];
+				if (!rows.length || rows.some((r) => r.length !== 2 || !re("picture").test(bare(r[0])) || !/\p{L}/u.test(r[1]) || /\u{1f534}/u.test(r[1]))) return null;
+				for (const r of rows) { const pic = this.SplitPage([{ _page: true, type: "table", block: { ...(m.block ?? m), rows: [[r[0]]] } }], args); if (pic === null) return null; add(this.#cellText(r[1]).trim(), null, pic + "\n"); }
+				continue;
+			}
+			if (t === "correct") { notes.push(says.replace(/[[\]]/g, "").trim() + ": " + w); continue; }
+			if (t === "-" && !/[\p{L}]/u.test(says) && !w) continue;
+			if (t === "-" && (this.#scaleOf(says, c) || re("ask").test(says))) { if (!known.has(w.replace(/\W+/gu, "").toLowerCase()) && !labels.length) notes.push((says + " " + w).trim()); continue; }
+			page.push(m);
+		}
+		out(); flush();
+		const html = parts.join("\n");
+		if (!built || parts.includes(null) || !this.#hintLeakGuard(html.replace(/<p class="cv2-note"[\s\S]*?<\/p>|<!--[\s\S]*?-->/g, ""))) return null;
+		if (info.size) bundle._shownToo = [...info.values()].join("\n");
+		this.#lastFormsNotes(bundle, notes);
+		return html;
+	}
+
+	/** Rows read by the writer's own word for each side, in lines or in a table with more than two columns (hintSlider.last_forms; env HSLLASTFORMS_OFF). */
+	static #hintLastForms(args) {
+		const { bundle, tpl, renderInline } = args, c = tpl?.last_forms;
+		if (!c || c.enabled === false || bundle?.type !== "hintSlider" || (typeof process !== "undefined" && process.env && process.env[c.env ?? "HSLLASTFORMS_OFF"])) return null;
+		const inline = renderInline ?? ((s) => s), re = (k) => new RegExp(c[k], "iu"), notes = [];
+		const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu, plain = (t) => this.#cellText(String(t ?? "").replace(RED, "$1")).trim();
+		const bold = (t) => { const s = String(t).trim(); return (s.match(/\*\*/g) ?? []).length % 2 ? s.replace(/\*\*/g, "") : s; };
+		const page = (list) => (list.length ? this.SplitPage(list, args) : "");
+		const row = (r) => Utils.FillTemplate(tpl.row, { front: bold(r.f).split("\n").map(inline).join("</p><p>"), back: r.b.map((x) => inline(bold(x))).join("</p><p>") }).replace(/(<div class="frontInfo">)/, (m) => (r.sound ? m + Utils.FillTemplate(c.sound_note, { name: r.sound }) : m));
+		const slider = (rows) => [tpl.open, ...rows.map(row), tpl.close].join("\n");
+		const done = (parts) => { const html = parts.join("\n"); if (parts.includes(null) || !this.#hintLeakGuard(html.replace(/<p class="cv2-note"[\s\S]*?<\/p>|<!--[\s\S]*?-->/g, ""))) return null; this.#lastFormsNotes(bundle, notes); return html; };
+		const items = bundle.memberItems ?? [], tables = items.filter((m) => m?.type === "table");
+		const isOpen = (m) => m?.type === "tag" && m.parse?.primary?.tag === "hint slider";
+		if (tables.length) {
+			// a table, with nothing beside it but the slider's own tag
+			if (tables.length > 1 || items.some((m) => m && m.type !== "table" && !(isOpen(m) && !plain(m.blackAfter)))) return null;
+			const block = tables[0].block ?? tables[0], src = block.rows ?? [], rows = [], before = [];
+			const label = (t, k) => re(k).test(plain(t).replace(/[\[\]*\/]/g, "").trim());
+			// what the writer typed above the first row in the same cell is page text
+			let head = null, first = 0, own = null;
+			const r0 = src[0] ?? [], at = r0.findIndex((x) => re("opener").test(String(x)));
+			if (at >= 0 && !new RegExp("^\\W*" + c.opener, "iu").test(plain(r0[at]))) {
+				const cut = String(r0[at]).split(re("opener_red"));
+				if (cut.length !== 2) return null;
+				for (const x of [...r0.slice(0, at), cut[0]]) if (plain(x)) before.push({ _page: true, type: "table", block: { ...block, rows: [[x]] } });
+				own = [cut[1], ...r0.slice(at + 1)];
+			}
+			const lines = src.map((r, i) => (i === 0 && own ? own : r)), wide = Math.max(...lines.map((r) => r.length));
+			for (let i = 0; i < Math.min(lines.length, 3) && !head; i++) {
+				const f = lines[i].findIndex((x) => label(x, "front_head")), b = lines[i].findIndex((x) => label(x, "back_head"));
+				if (f >= 0 && b > f) { head = [f, b]; first = i + 1; }
+			}
+			// a picture typed beside the head row stands above the slider
+			if (head) for (const r of lines.slice(0, first)) for (const x of r) if (re("picture_cell").test(plain(x))) before.push({ _page: true, type: "table", block: { ...block, rows: [[x]] } });
+			if (wide < 3 && !head && !own) return null;
+			for (const r of lines.slice(first)) {
+				const said = r.map((x) => String(x)).filter((x) => plain(x) && !re("filler_cell").test(plain(x)));
+				const pick = head && !own ? [r[head[0]], r[head[1]]] : said;
+				if (pick.length !== 2 || !pick.every((x) => plain(x))) return null;
+				const side = (x) => { const g = this.#cellText(String(x).replace(RED, (m, w) => (re("side_mark").test(w.trim()) ? "" : m))).trim(); return /\u{1f534}/u.test(g) ? null : g; };
+				const f = side(pick[0]), b = side(pick[1]);
+				if (!f || !b) return null;
+				rows.push({ f, b: b.split(/\s*\n\s*|\s+\/\s+/) });
+			}
+			if (rows.length < 2) return null;
+			return done([...before.map((x) => page([x])), slider(rows)]);
+		}
+		// lines: the front, what stands between, the back
+		const groups = [], lead = [], after = []; let cur = null, side = null, set = null;
+		const open = (f) => { if (!set) groups.push(set = { rows: [] }); cur = { f: bold(f), b: [], mid: [] }; set.rows.push(cur); side = "f"; };
+		const back = (t) => { if (!cur) return false; side = "b"; if (t) cur.b.push(t); return true; };
+		let list = items.filter(Boolean).map((m) => ({ m, t: m.type === "tag" ? m.parse?.primary?.tag ?? "-" : m.type, says: String(m.text ?? "").replace(/^\s*\u{1f534}?\[RED TEXT\]|\[\/RED TEXT\].*$/gu, "").trim(), w: String(m.blackAfter ?? "").trim() }));
+		// numbered lines under «[hint sliders #1-3]»: the number shows, its words are hidden
+		const numbered = re("numbered_opener").exec(list[0]?.says ?? "");
+		if (numbered) {
+			const n = Number(numbered[1]), got = list.slice(1, n + 1).map((x) => (x.t === "black" ? /^\s*(\d+)[.)]\s*(\S.*)$/.exec(x.says) : null));
+			if (got.length !== n || got.some((g, i) => !g || Number(g[1]) !== i + 1)) return null;
+			groups.push({ rows: got.map((g) => ({ f: "**" + g[1] + "**", b: [g[2]], mid: [] })) });
+			list = list.slice(n + 1); cur = null; set = null;
+		}
+		let i = 0;
+		for (; i < list.length; i++) {
+			const { m, t, says, w } = list[i], next = list[i + 1];
+			if ((t === "format" || (t === "-" && !/[\p{L}\p{N}]/u.test(says))) && !w) continue;
+			// a row's sound: its name goes to the row, the words typed after it to the side they stand on
+			if (t === "info trigger" && cur && !cur.b.length && re("sound").test(says)) {
+				cur.sound = re("sound").exec(says)[0].replace(/\s+/g, " "); notes.push(cur.sound + ": " + cur.f.replace(/\*/g, ""));
+				if (new RegExp(c.numbered_side + "\\s*$", "iu").exec(says)?.[2]?.toLowerCase() === "back") back(w); else if (w && !re("file_name").test(w)) cur.f += " " + w;
+				continue;
+			}
+			if (/\u{1f534}/u.test(w)) return null;
+			const full = cur && cur.b.length;
+			if (t === "hint slider" && re("side_back").test(says)) { if (!cur || cur.b.length || !w) return null; back(w); continue; }
+			if (t === "hint slider") {
+				const two = new RegExp(c.one_line, "iu").exec(w.replace(/^\*(?!\*)([\s\S]*[^*])\*$/, "$1"));
+				const ans = re("answer_tag").exec(says + (/:$/.test(says) ? "" : " ")) ?? (re("answer_words").test(w) ? [0] : null);
+				if (ans && cur && !cur.b.length && !cur.mid.length) { lead.push(cur.f); cur.f = re("answer_words").exec(w)?.[1] ?? "Answer"; back(w.replace(re("answer_words"), "").trim()); continue; }
+				if (cur && !cur.b.length && cur.f) return null;
+				if (!w && !(re("side_front").test(says))) { set = null; cur = null; side = null; continue; }
+				open(w);
+				if (two) { cur.f = two[1].trim(); back(two[2].trim()); side = null; }
+				continue;
+			}
+			if (t === "front") { if (cur && !cur.b.length) return null; open(w); continue; }
+			if (t === "back" || (t === "-" && re("reveal").test(says))) { if (!cur && groups.at(-1)?.line) open(groups.pop().line); if (!cur || !cur.f) return null; if (full && t === "-") return null; back(w.replace(re("arrow"), "").trim()); continue; }
+			if (t === "black") {
+				if (!plain(says)) continue;
+				if (/\u{1f534}/u.test(says)) return null;
+				const line = says.replace(/^\s*[•·]\s*/, "").trim();
+				if (next?.t === "-" && re("reveal").test(next.says)) { if (cur && !cur.b.length && !cur.f) cur.f = line; else { if (cur && !cur.b.length) return null; open(line); } continue; }
+				if (cur && side === "f" && !cur.f) { cur.f = line; continue; }
+				if (cur && side === "f" && isOpen(list[i - 1]?.m) && !cur.b.length) { back(line); continue; }
+				if (cur && side === "b" && (!full || !/[\p{L}]$/u.test(line))) { back(line); continue; }
+				if (!cur && groups.length) { groups.push({ rows: [], line }); continue; }
+				if (full) break;
+				return null;
+			}
+			if (cur && side === "f" && cur.f && t === "image") { cur.mid.push(m); continue; }
+			if (full) break;
+			return null;
+		}
+		const all = groups.filter((g) => g.rows.length).flatMap((g) => g.rows);
+		if (!all.length || all.some((r) => !r.f || !r.b.filter(Boolean).length)) return null;
+		const rest = list.slice(i).map((x) => x.m), parts = lead.map((x) => "<p>" + inline(x) + "</p>");
+		// page text typed between two sliders keeps its place, and a second run of rows after it is a slider of its own
+		const later = [];
+		if (rest.length) {
+			const k = rest.findIndex(isOpen);
+			if (k >= 0) {
+				const sub = { ...bundle, memberItems: rest.slice(k), instructions: [] }, html = this.#hintSliderReveal({ bundle: sub, tpl, renderInline }) ?? this.#hintLastForms({ ...args, bundle: sub });
+				if (html === null) return null;
+				notes.push(...sub.instructions); later.push(page(rest.slice(0, k)), html);
+			} else later.push(page(rest));
+		}
+		for (const g of groups) { let run = []; if (g.line) parts.push("<p>" + inline(g.line) + "</p>");
+			for (const r of g.rows) { r.b = r.b.filter(Boolean); if (r.mid.length) { if (run.length) parts.push(slider(run)); run = []; parts.push(page(r.mid), slider([r])); } else run.push(r); }
+			if (run.length) parts.push(slider(run)); }
+		return done([...parts, ...later]);
 	}
 
 	/** hintSlider, one bullet a row: «• front [reveals] 🡪 back»; a row with an empty back takes the sub-bullets under it. */
@@ -8305,6 +9693,34 @@ class InteractiveBuilder {
 		return [Utils.FillTemplate(tpl.open, { layout: thought ? (tpl.text_only?.layout_thought ?? "thought") : (tpl.layout_attr ?? "speech") }), ...cols, tpl.close].join("\n");
 	}
 
+	/** The series character a bubble's own tag asks for («[ImageKaiPh3] [Speech Bubble]», «[Kea Image] [Speech bubble plus audio]»): { row, name, phase } or null. Data text_only.named_character; env SBNAMEDPIC_OFF. */
+	static #sbNamed(text, tpl, run) {
+		const c = tpl?.text_only?.named_character;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "SBNAMEDPIC_OFF"])) return null;
+		const code = String(run?.moduleCode ?? "").toUpperCase(), t = String(text ?? "").replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, " ");
+		for (const row of c.rows) {
+			if (!row.code_prefixes.some((p) => code.startsWith(p))) continue;
+			const m = new RegExp(row.pattern, "iu").exec(t); if (!m) continue;
+			const g = m.groups ?? {}, name = g.name ?? g.name2 ?? "";
+			let phase = g.phase ?? g.phase2 ?? "";
+			if (/\{page_phase\}/.test(row.src)) { const raw = SkeletonBuilder.ResolveTemplatePhase(run, { quiet: true }), at = DataService.Data.EmitTemplates.skeleton?.template_attr_map?.[raw] ?? raw ?? ""; phase = DataService.Data.EmitTemplates.elements?.central_image?.catalogue?.phase_by_template?.[at] ?? ""; if (!phase) return null; }
+			return { row, name: name.charAt(0).toUpperCase() + name.slice(1).toLowerCase(), phase: String(phase) };
+		}
+		return null;
+	}
+
+	/** The rows of bubbles whose tags name a series character (#sbNamed): two speakers in one strip, longer talk by faces, a single bubble with its picture at its side. */
+	static #sbNamedRows(texts, who, layout, run) {
+		const c = who[0].row, F = Utils.FillTemplate, pic = (w, src) => F(w.row.img, { src: F(src ?? w.row.src, { name: w.name, phase: w.phase, page_phase: w.phase }) }), out = [];
+		if (c.pair && texts.length === 2 && who[0].name !== who[1].name) out.push(F(c.pair, { layout, a: pic(who[0]), b: pic(who[1]), one: texts[0], two: texts[1] }));
+		else if (c.talk && texts.length > 1) texts.forEach((t, i) => out.push(F(who[i].name === who[0].name ? c.talk.first : c.talk.other, { layout, image: pic(who[i], c.talk.src), text: t })));
+		else texts.forEach((t, i) => out.push(F(c.single, { layout, image: pic(who[i]), text: t })));
+		// the note is given once a module for each character
+		const done = (run._sbNamedNoted ??= new Set());
+		for (const w of who) { const k = c.pattern + w.name; if (c.todo && !done.has(k)) { done.add(k); out.push(NotesAndComments.redFlag(F(c.todo, { name: w.name }), run, "todo")); } }
+		return out.join("\n");
+	}
+
 	static #speechBubbleTextOnly({ bundle, tpl, renderInline, run }) {
 		const cfg = tpl?.text_only;
 		if (!cfg || cfg.enabled === false || !bundle) return null;
@@ -8340,6 +9756,7 @@ class InteractiveBuilder {
 		const bubbles = [];
 		let curB = null, thought = false, ownWords = false, hoverOpen = false;
 		const taken = new Set(), left = new Set();   // the hover members' red text, taken by a bubble or left (#sbHoverNotes)
+		const who = []; let wait = this.#sbNamed(bundle.prevItemText, tpl, run);
 		for (const m of bundle.memberItems ?? []) {
 			if (!m) continue;
 			if (m.type === "table" || m.type === "nested") return null;
@@ -8356,11 +9773,14 @@ class InteractiveBuilder {
 				if (thoughtRe.test(String(m.text ?? ""))) thought = true;
 				curB = [];
 				bubbles.push(curB);
+				who.push(this.#sbNamed(m.text, tpl, run) ?? wait); wait = null;
 				const t = cleanP(m.blackAfter);
 				if (t) curB.push(t);
 				ownWords = !!t; hoverOpen = false;
 				continue;
 			}
+			// the next speaker's picture on a line of its own, above its bubble
+			{ const pk = this.#peekMember(m), n = String(pk.blackAfter ?? "").trim() ? null : this.#sbNamed(pk.text, tpl, run); if (n) { void m.text; wait = n; hoverOpen = ownWords = false; continue; } }
 			if (!p && ["instruction", "noise"].includes(m.parse?.class)) {
 				// the bubble's hover translation marks its anchor; black words after the hover's closing bracket
 				// continue the paragraph after the span (speechBubble.hover_translation; env SBHOVER_OFF)
@@ -8403,6 +9823,12 @@ class InteractiveBuilder {
 		// Data text_only.placeholder_character (code_prefixes, picture_named_re); env SBPLACEHOLDER_OFF.
 		// the WJ cohort's Kea bubble (text_only.kea_character; env SBKEA_OFF) takes the character form first
 		// a series character the writer asks for on the line before the bubble (text_only.prev_line_character; env SBAVATAR_OFF)
+		const named = who.length === bubbles.length && who.every((w) => w && w.row === who[0].row);
+		if (named) {
+			const texts = bubbles.map((b) => { const L = b.flatMap((t) => String(t).split("\n").map((x) => x.trim()).filter((x) => /[\p{L}\p{N}]/u.test(x))), ps = L.map((t) => `<p>${inline(t)}</p>`).join("\n"); return L.length > 1 ? `<div>\n${ps}\n</div>` : ps; });
+			this.#sbHoverNotes(bundle, tpl, taken, left);
+			return this.#sbNamedRows(texts, who, layout, run);
+		}
 		const ph = this.#sbKea(bundle, tpl, run) ?? this.#sbPrevCharacter(bundle, tpl, run) ?? this.#sbPlaceholder(bundle, tpl, run);
 		const phOn = !!ph;
 		const rows = bubbles.map((b) => {
@@ -9164,7 +10590,12 @@ class InteractiveBuilder {
 		const atl = cfg.avatar_thought_layout;
 		const avThoughtOn = !!atl && atl.enabled !== false && !env[atl.env ?? "SBRICHTHOUGHT_OFF"];
 		let seen = 0, phUsed = null;   // the placeholder config when any bubble took it
-		for (const b of bubbles) {
+		// every bubble's own tag names its series character (#sbNamed): the picture stands beside its words here too
+		const nm = (bundle.memberItems ?? []).filter((m) => m?.type === "tag" && m.parse?.primary?.directive === "INTERACTIVE").map((m) => this.#sbNamed(m.text, tpl, run) ?? null);
+		if (nm.length === 1 && !nm[0] && bundle.prevItemText) nm[0] = this.#sbNamed(bundle.prevItemText, tpl, run);
+		const named = nm.length === bubbles.length && live.length === bubbles.length && nm.every((w) => w && w.row === nm[0].row) && !casts.length && bubbles.every((b) => !b.imgs.length) ? nm : null;
+		if (named && bubbles.every((b) => body(b))) out.push(this.#sbNamedRows(bubbles.map(body), named, tpl.layout_attr ?? "speech", run));
+		for (const b of out.length && named ? [] : bubbles) {
 			seen++;
 			if (!live.includes(b)) { flushCasts(seen); continue; }
 			const text = body(b);
@@ -9429,7 +10860,10 @@ class InteractiveBuilder {
 		if (bundle?.extraTypes?.length || typeof renderButton !== "function" || typeof renderBlock !== "function") return null;
 		const re = (k) => new RegExp(c[k], "i"), opens = re("opener"), ends = re("end"), format = re("format"), audio = re("audio"), deny = re("decline");
 		const list = this.#hoverJoin([...(bundle.openerItems ?? []), ...(bundle.memberItems ?? [])].filter((m, i, a) => m && a.indexOf(m) === i), templates), says = (m) => this.#cellText(String(m?.text ?? "")).trim();
-		const bubbles = [], notes = [];
+		// what is typed before the bubble's own end tag is the bubble's («[End speech bubble]», MXDI210 2C); the tag may stand just past the box
+		const near = bundle.page?.items ?? [], end = list.at(-1), at = near.findIndex((x) => x === end || (x.type === end?.type && String(x.text ?? "").trim().length > 12 && x.text === end.text)), past = at < 0 ? null : near.slice(at + 1).find((x) => x.type !== "black" || String(x.text ?? "").trim()), all = past?.type === "tag" ? [...list, past] : list;
+		const closed = (i) => { const x = all.slice(i + 1).find((y) => y.type === "tag" && (/\bspeech|\bthought/i.test(says(y)) || ends.test(says(y)))); return !!x && re("own_end").test(says(x)); };
+		const bubbles = [], notes = [], shut = new Set(list.filter((m, i) => m.type === "black" && closed(i)));
 		let cur = null;
 		let last = null;
 		for (const m of list) {
@@ -9454,7 +10888,7 @@ class InteractiveBuilder {
 			// a paragraph typed straight under the bubble's words is the bubble's too, until its closing quote or the end of a bare list
 			const plain = m.type === "black" && (prev?.type === "black" || prev === cur.m), quoted = /^\s*\*{0,2}[“"]/.test(cur.words[0] ?? ""), listed = /^\s*[•·]/.test(cur.words[0] ?? "");
 			const open = cur.words.length && (/:\s*$/.test(cur.words.at(-1)) || (/^\s*\*{0,2}[“"]/.test(cur.words[0]) && !/[”"]\*{0,2}\s*$/.test(cur.words.at(-1))));
-			if (m.type === "black" && !cur.tail.length && said && (!cur.words.length || open || (plain && !quoted && !listed) || (/^\s*[•·]/.test(said) && /^\s*[•·]|:\s*$/.test(cur.words.at(-1))))) { cur.words.push(said); continue; }
+			if (m.type === "black" && !cur.tail.length && said && (!cur.words.length || open || shut.has(m) || (plain && !quoted && !listed) || (/^\s*[•·]/.test(said) && /^\s*[•·]|:\s*$/.test(cur.words.at(-1))))) { cur.words.push(said); continue; }
 			if (said || m.type === "tag") cur.tail.push(m);
 		}
 		if (!bubbles.length) return null;
@@ -9467,6 +10901,7 @@ class InteractiveBuilder {
 			const h = this.#speechBubbleEntry({ bundle: one, tpl, renderInline, run });
 			if (!h) return null;
 			out.push(h);
+			if (/\bimage\b/i.test(says(b.m)) && closed(all.indexOf(b.m)) && !/<img\b/.test(h)) bundle.pictureAsks = [...(bundle.pictureAsks ?? []), says(b.m)];
 			if (audio.test(says(b.m)) && !/audio/i.test(h)) notes.push(says(b.m));   // the recording and the speaker asked for on the bubble's own tag
 			for (const m of b.tail) {
 				const said = String((m.type === "tag" ? m.blackAfter : m.text) ?? "").trim(), g = m.parse?.primary?.tag ?? "";
@@ -9959,6 +11394,14 @@ class InteractiveBuilder {
 		if (lf.set_title_max_words && said && !/\d/.test(String(sets[0].text ?? "")) && said.split(/\s+/).length <= lf.set_title_max_words && (bundle?.tables ?? []).some((t) => (t.rows?.[0] ?? []).length > 2)) return null;
 		const raw = this.#lastFormsRaw(bundle, lf);
 		if (!raw) return null;
+		// one numbered part whose own panel holds a further click-to-reveal, read apart from the rest of it, is no set of its own (last_forms.part_of_set; env CDPARTSET_OFF)
+		const ps = lf.part_of_set;
+		if (ps && ps.enabled !== false && raw.cards.length === 1 && !(typeof process !== "undefined" && process.env && process.env[ps.env ?? "CDPARTSET_OFF"])) {
+			const nos = sets.map((m) => Number(new RegExp(ps.number, "i").exec(this.#cellText(String(m.text ?? "")))?.[1] ?? 0));
+			const rest = Array.isArray(bundle.page?.items) && bundle.endIndex > 0 ? bundle.page.items.slice(bundle.endIndex, bundle.endIndex + (ps.look_ahead ?? 30)).filter((m) => m?.type === "tag").map((m) => this.#cellText(String(m.text ?? ""))) : [];
+			const next = rest.findIndex((t) => new RegExp(ps.number, "i").test(t)), inner = rest.slice(0, next < 0 ? rest.length : next).some((t) => new RegExp(ps.inner, "i").test(t));
+			if (nos.some((n) => n > 1) && !nos.includes(1) && inner) return null;
+		}
 		const notes = raw.notes, triggers = [], contents = [], files = new Map();
 		let pictures = 0;
 		for (const c of raw.cards) {
@@ -10054,6 +11497,9 @@ class InteractiveBuilder {
 		const lf = tpl?.last_forms, cfg = tpl?.general_cards;
 		if (!lf || lf.enabled === false || !cfg || (typeof process !== "undefined" && process.env && process.env[lf.env ?? "FLIPLASTFORMS_OFF"])) return null;
 		const inline = renderInline ?? ((s) => s);
+		// a first row of fewer cells than the rows under it names groups of cards, it is no part of any one card (last_forms.group_row)
+		const gr = lf.group_row, wide = (r) => (r ?? []).filter((x) => String(x ?? "").trim()).length;
+		if (gr?.enabled && !(typeof process !== "undefined" && process.env && process.env[gr.env]) && (bundle?.tables ?? []).some((t) => (t.rows ?? []).length > 2 && wide(t.rows[0]) > 1 && wide(t.rows[0]) < wide(t.rows[1]) && wide(t.rows[1]) === wide(t.rows[2]))) return null;
 		const raw = this.#lastFormsRaw(bundle, lf);
 		if (!raw) return null;
 		const notes = raw.notes, built = [];
@@ -11058,7 +12504,18 @@ class InteractiveBuilder {
 			for (const [i, items] of heads.entries()) {
 				const under = rows.slice(1).filter((r) => r.length === width).flatMap((r) => (has(r[i]) ? read(r[i], block) : [])), k = items.findIndex((m) => m.type === "black");
 				// a column with no words below is a picture and its caption beside the set
-				if (i && !under.length && rows.length > 1 && items.length > 1 && items[0].note) { tail.push(...items.filter((m) => !m.note)); for (const m of items) if (m.note && words(says(m)) > 1) notes.push(says(m).replace(/^\[|\]$/g, "")); continue; }
+				if (i && !under.length && rows.length > 1 && items.length > 1 && items[0].note) {
+					// a character and what it says is a speech bubble beside the set (tab_columns.side_bubble)
+					const sb = templates?.speechBubble, nt = sb?.no_table_image, at = c.side_bubble && nt ? items.findIndex((m) => m.note && new RegExp(c.side_bubble, "i").test(says(m))) : -1;
+					const urls = items.slice(0, at < 0 ? 0 : at).flatMap((m) => String((m.type === "black" ? m.text : m.blackAfter) ?? "").match(/https?:\/\/\S+/g) ?? []), said = at < 0 ? [] : items.slice(at + 1), fn = urls.length === 1 ? this.#istockFilename(urls[0], sb) : null;
+					if (fn && said.length && said.every((m) => m.type === "black")) {
+						const F = Utils.FillTemplate, ps = said.flatMap((m) => m.text.split("\n")).map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean);
+						tail.push({ type: "html", html: [F(nt.open ?? sb.open, { layout: sb.layout_attr ?? "speech" }), F(nt.text_col_left, { text: ps.map((x) => `<p>${(args.renderInline ?? ((y) => y))(x)}</p>`).join("\n") }), F(nt.image_col_right ?? nt.image_col, { image: this.#assetImage(fn, sb, args.run) }), nt.close ?? sb.close].join("\n") });
+						const who = items.slice(0, at).filter((m) => m.type === "black" || (m.note && words(says(m)) > 1)).map((m) => (m.type === "black" ? (/https?:/.test(m.text) ? "" : m.text) : says(m).replace(/^\[|\]$/g, ""))).join(" ").replace(/\s+/g, " ").trim();
+						if (who) notes.push("[Image] " + who);
+						continue;
+					}
+					tail.push(...items.filter((m) => !m.note)); for (const m of items) if (m.note && words(says(m)) > 1) notes.push(says(m).replace(/^\[|\]$/g, "")); continue; }
 				if (k < 0 || items.slice(0, k).some((m) => m.parse?.primary)) return null;
 				const lines = items[k].text.split("\n").map((x) => x.trim()).filter(Boolean), title = name(lines.shift().replace(/^\s*title\s*[–-]\s*/i, "")), rest = [...(lines.length ? [{ type: "black", text: lines.join("\n") }] : []), ...items.slice(k + 1)];
 				// a first row that holds more than the names needs each name marked or bold
@@ -11124,7 +12581,7 @@ class InteractiveBuilder {
 		const { bundle, templates, run } = args, c = templates?._numbered_panels?.accordion_parts, rc = templates?._accordion_rows, inline = args.renderInline ?? ((s) => s);
 		if (!c || c.enabled === false || !rc || (typeof process !== "undefined" && process.env && process.env[c.env ?? "ACCPARTS_OFF"])) return null;
 		const says = (m) => this.#cellText(String(m?.text ?? "")).trim(), words = (t) => String(t).replace(/[*_•]/g, " ").split(/\s+/).filter(Boolean).length, re = (k) => new RegExp(c[k], "iu"), has = (t) => /[\p{L}\p{N}]/u.test(t), RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
-		const src = [...(bundle?.openerItems ?? []), ...(bundle?.memberItems ?? [])].filter((m, i, a) => m && a.indexOf(m) === i), isAcc = (m) => m?.type === "tag" && m.parse?.primary?.tag === "accordion";
+		const src = this.#infoTriggerJoin([...(bundle?.openerItems ?? []), ...(bundle?.memberItems ?? [])].filter((m, i, a) => m && a.indexOf(m) === i), c), isAcc = (m) => m?.type === "tag" && m.parse?.primary?.tag === "accordion";
 		const name = (t) => String(t).replace(/\*\*|__/g, "").replace(/^\s*[•◦–-]\s*/, "").replace(/\s*:\s*$/, "").trim(), link = templates.clickDrop?.last_forms?.link_names, notes = [], lead = [], panels = []; let tail = [];
 		if (!isAcc(src[0]) || src.some((m) => m.type === "tag" && re("decline").test(says(m)))) return null;
 		const cells = (r) => (r ?? []).map((x) => String(typeof x === "string" ? x : x?.text ?? "")), first = (x) => /^\s*\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]/u.exec(x)?.[1].trim() ?? "";
@@ -11203,11 +12660,12 @@ class InteractiveBuilder {
 		if (!panels.length || panels.some((p) => !has(p.title) || words(p.title) > c.title_max_words || !p.items.length)) return null;
 		// a lone panel that runs on through the lesson's next headings has no end of its own
 		if (panels.length === 1 && panels[0].items.some((m) => m.type === "tag" && /^h[1-3]$/.test(m.parse?.primary?.tag ?? ""))) return null;
-		// a table's sound requests are its audio buttons; its other red words, and a request typed in brackets, are notes
+		// a table's sound requests are its audio buttons; its other red words, and a request typed in brackets, are notes; a word heard on hover is its own button
+		const hear = new RegExp(c.audio_hover, "giu");
 		const tidy = (m) => {
 			if (m.type === "black") { const t = String(m.text ?? "").replace(/\s*\[\s*insert\b[^\]\n]*\]/gi, (w) => { notes.push(w.trim().replace(/^\[|\]$/g, "")); return ""; }); return t === m.text ? m : { ...m, text: t }; }
 			if (m.type !== "table") return m;
-			const b = m.block ?? m, rows = (b.rows ?? []).map((r) => (r ?? []).map((x) => { const t = cells([x])[0], u = t.replace(RED, (w, x) => { if (/^\W*audio\b/i.test(x)) return /button|trigger/i.test(x) || !/trigger/i.test(t) ? "\uE0C7 " : " "; if (words(x) > 1) notes.push(x.replace(/[[\]]/g, " ").trim()); return " "; }).replace(/(?:\uE0C7[\s/]*){1,}/g, "\uE0C7 ").replace(/^\s*\/\s+/, ""); return u === t ? x : typeof x === "string" ? u.trim() : { ...x, text: u.trim() }; }));
+			const b = m.block ?? m, rows = (b.rows ?? []).map((r) => (r ?? []).map((x) => { const t = cells([x])[0], u = t.replace(hear, (w, a, x, b) => "\uE0C8" + (a ?? b).trim() + "\uE0C9").replace(RED, (w, x) => { if (/^\W*audio\b/i.test(x)) return /button|trigger/i.test(x) || !/trigger/i.test(t) ? "\uE0C7 " : " "; if (words(x) > 1) notes.push(x.replace(/[[\]]/g, " ").trim()); return " "; }).replace(/(?:\uE0C7[\s/]*){1,}/g, "\uE0C7 ").replace(/^\s*\/\s+/, "").replace(/(https?:\S+)(?:\s+\/)+\s+(?=https?:)/g, "$1 / "); return u === t ? x : typeof x === "string" ? u.trim() : { ...x, text: u.trim() }; }));
 			return { ...m, block: { ...b, rows } };
 		};
 		for (const p of panels) p.items = p.items.map(tidy);
@@ -11219,7 +12677,23 @@ class InteractiveBuilder {
 		for (const k of ["instructions", "_afterButtons", "pictureAsks", "nestedBuilt"]) if (fake[k] !== undefined) bundle[k] = fake[k];
 		this.#lastFormsNotes(bundle, notes);
 		for (const m of src) { void m.text; void m.blackAfter; void m.block; }
-		return html.replace(/\uE0C7/g, '<div class="audioButton" audioName=""></div>');
+		return html.replace(/\uE0C7/g, '<div class="audioButton" audioName=""></div>').replace(/\uE0C8([^\uE0C9]*)\uE0C9/g, '<span class="audioTrigger" audioName="">$1</span>');
+	}
+
+	/** «Hover over the Hanzi [HInfo trigger] [ Chinese characters ] to hear …»: the words in the brackets are the meaning of the word before the tag (part of accordion_parts; env ACCPARTS_OFF). */
+	static #infoTriggerJoin(list, c) {
+		const says = (m) => String(m?.text ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").trim(), out = [];
+		for (let i = 0; i < list.length; i++) {
+			const m = list[i], prev = out.at(-1), key = prev?.type === "black" ? "text" : prev?.type === "tag" ? "blackAfter" : "";
+			const before = key ? String(prev[key] ?? "").trimEnd() : "", word = (before.match(/\p{Script=Han}+$/u) ?? before.match(/[\p{L}\p{N}’'-]+$/u))?.[0];
+			if (m?.type !== "tag" || !word || !new RegExp(c.info_trigger, "i").test(says(m)) || this.#hasRedText(before)) { out.push(m); continue; }
+			let k = i, info = String(m.blackAfter ?? "").trim();
+			if (!info && says(list[k + 1]) === "[") info = String(list[++k].blackAfter ?? "").trim();
+			if (!info || info.includes("\n") || says(list[k + 1]) !== "]") { out.push(m); continue; }
+			out[out.length - 1] = { ...prev, [key]: before.slice(0, before.length - word.length).replace(/([a-z])$/i, "$1 ") + "\uE005" + word + "\uE006\uE000" + info + "\uE001 " + String(list[k + 1].blackAfter ?? "").trimStart() };
+			i = k + 1;
+		}
+		return out;
 	}
 
 	/** An accordion typed as a table, one row a panel (_accordion_rows; env ACCROWS_OFF): each row is handed on as a numbered panel. */
@@ -11410,6 +12884,9 @@ class InteractiveBuilder {
 					// a first row that opens on a blank cell the writer pasted a mark into is a row like the others, and its mark is named
 					const pasted = this.#blankFirst(m, h);
 					if (pasted) { h = pasted; notes.push(`The first cell of the table «${this.#cellText(String((m.block ?? m).rows?.[0]?.[1] ?? "")).slice(0, 60)}» holds a small picture in the Writers Template: put it in.`); }
+					// a list of examples typed one to a row has no heading row: its first example is a cell like the others
+					const one = (m.block ?? m).rows ?? [];
+					if (one.length > 2 && one.every((r) => r.length === 1) && !/\*\*|\u{1f534}/u.test(String(one[0][0]?.text ?? one[0][0] ?? ""))) h = h.replace(/<(\/?)th\b/g, "<$1td");
 					out.push(h);
 					continue;
 				}
@@ -11752,7 +13229,7 @@ class InteractiveBuilder {
 			if (m.type !== "black" && m.type !== "tag") return null;
 			if (m.type === "tag" && !isHead(g) && g !== "body") {
 				const el = !m.parse?.primary || m.parse.primary.directive === "INTERACTIVE" ? "" : renderButton?.(m);
-				if (g === "button" && /journal/i.test(String(m.blackAfter ?? "")) && words(m.blackAfter) > 6) { tail.push([].concat(renderBlock(String(m.blackAfter))).join("\n")); continue; }   // a sentence that sends the learner there
+				if (g === "button" && /journal/i.test(String(m.blackAfter ?? "")) && words(m.blackAfter) > 6) { tail.push([].concat(renderBlock(String(m.blackAfter))).join("\n") + (sl.journal_button ? "\n" + sl.journal_button : "")); continue; }   // a sentence that sends the learner there
 				if (g === "button" && /journal/i.test(String(m.blackAfter ?? ""))) continue;   // the page's own rule places the journal button
 				if (!el && !m.parse?.primary && !this.#hasRedText(String(m.blackAfter ?? ""))) {
 					notes.push(own(m));
@@ -11766,6 +13243,7 @@ class InteractiveBuilder {
 			if (!String(said ?? "").trim()) continue;
 			if (this.#hasRedText(said)) return null;
 			const html = [].concat(renderBlock(String(said))).join("\n");
+			if (sl.alert && new RegExp(sl.alert, "i").test(own(m)) && g === "body") { tail.push(Utils.FillTemplate(sl.alert_box, { text: html })); continue; }
 			tail.push(isHead(g) ? `<${/^h[1-6]$/.test(g) ? g : "h3"}>${(renderInline ?? ((s) => s))(this.#cellText(said).trim())}</${/^h[1-6]$/.test(g) ? g : "h3"}>` : html);
 		}
 		for (const r of pasted) r.placed = true;
@@ -13554,12 +15032,32 @@ class InteractiveBuilder {
 		// answer denies every later builder a look at the bundle.
 		const btn = this.#modalDocButton({ bundle, tpl });
 		if (btn) return btn;
+		const film = this.#modalFilm({ bundle, tpl, renderInline, run });
+		if (film) return film;
 		// The general TRIGGER + TKmodal set fallback, tried LAST so every modal the
 		// earlier forms build is unchanged, BY CONSTRUCTION.
 		const sets = this.#modalSets({ bundle, tpl, renderInline, renderBlock, renderNested, renderTable, renderImage, run });
 		if (sets) return sets;
 		// a pop-up with only its title and a note: the button, the note inside (modal.noted_title; env NOTEDTITLEBODY_OFF)
 		return this.#modalNotedTitle({ bundle, tpl, renderInline });
+	}
+
+	/** A pop-up whose whole content is one linked video: the writer's title on the button, the video in the pop-up (modal.one_video; env MODALFILM_OFF). */
+	static #modalFilm({ bundle, tpl, renderInline, run }) {
+		const cfg = tpl?.one_video, env = (typeof process !== "undefined" && process.env) || {};
+		if (!cfg?.enabled || env[cfg.env] || (bundle.tables ?? []).length || !(bundle.memberItems ?? []).length) return null;
+		const urls = new Set(), said = [];
+		for (const m of new Set([...(bundle.openerItems ?? []), ...bundle.memberItems])) {
+			if (m.type !== "tag" && m.type !== "black") return null;
+			if (m.type === "tag" && !new RegExp(cfg.tags, "i").test(m.parse?.primary?.tag ?? "")) return null;
+			const t = String((m.type === "tag" ? m.blackAfter : m.text) ?? "");
+			for (const l of m.block?.links ?? []) if (t.includes(l.target) || t.includes(l.text)) urls.add(l.target);
+			for (const u of t.match(/https?:\/\/[^\s\]]+/g) ?? []) urls.add(u);
+			const w = this.#cellText(t.replace(/\[LINK:[^\]]*\]/g, " ").replace(/https?:\/\/[^\s\]]+/g, " ").replace(/__/g, " ")).trim(); if (w) said.push(w);
+		}
+		const url = [...urls][0], id = /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|embed\/))([\w-]{11})/.exec(url ?? "")?.[1], yt = DataService.Data.EmitTemplates.video?.youtube, sc = tpl.modal_sets ?? {};
+		if (urls.size !== 1 || !id || !yt || said.length !== 1 || said[0].split(/\s+/).length > cfg.title_words) return null;
+		return [Utils.FillTemplate(sc.trigger_button ?? "<div class=\"button TKmodalButton\">{label}</div>", { label: (renderInline ?? ((x) => x))(said[0].replace(/\*+/g, "")) }), Utils.FillTemplate(sc.modal_open ?? "<div class=\"TKmodal\" size=\"{size}\">", { size: cfg.size }), Utils.FillTemplate(yt, { videoId: id, params: "" }), sc.modal_close ?? "</div>"].join("\n");
 	}
 
 	static #modalNotedTitle({ bundle, tpl, renderInline }) {
@@ -13653,9 +15151,11 @@ class InteractiveBuilder {
 		const isVideoUrl = (u) => /youtu\.?be|youtube|vimeo/i.test(String(u));
 		const uniq = [...new Set(urls.filter(Boolean).filter((u) => !(excludeVideo && isVideoUrl(u))))];
 		if (uniq.length !== 1) return null;
+		// the number at the end of a web address is no name for a button (one_video.lettered_label)
+		const lettered = !!tpl.one_video?.lettered_label && !(typeof process !== "undefined" && process.env && process.env[tpl.one_video.env]);
 		let label = labels.map((s) => s.replace(/\s+/g, " ").trim())
 			.find((s) => s && s.length <= (tpl.label_max_chars ?? 70)
-				&& !/^https?:/.test(s) && !/click the button|below/i.test(s));
+				&& !/^https?:/.test(s) && !/click the button|below/i.test(s) && (!lettered || /\p{L}/u.test(s)));
 		if (!label) label = tpl.default_label ?? "Go to resource";
 		// A CONTENT-CARRYING BUNDLE IS NOT A LINK BUTTON, whatever the content (not only a
 		// heading member). This path emits ONE anchored button and drops every other member,
@@ -14901,7 +16401,33 @@ class InteractiveBuilder {
 	 * @param {function} [args.renderImage] - renders a captured image exactly like the rest of the page
 	 * @returns {string|null} the built tabs HTML, or null to keep the orange placeholder
 	 */
+	/** The tab marks the writer typed, each on a member of its own (tabs.typed_marks; env TABHEADMARK_OFF): «[insert tabs] [tab 1]» in one run of red is the request and the first tab, «[Tab 1 heading]» is tab 1, and an empty [Body] under the last tab, where no tab has one, ends the set. */
+	static #tabMarks(bundle, c) {
+		const M = bundle?.memberItems ?? [], says = (m) => String(this.#peekMember(m).text ?? "").replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, "").trim(), tag = (m) => m?.type === "tag" ? this.#peekMember(m).parse?.primary?.tag : null;
+		const as = (m) => ({ type: "tag", text: m.text, get blackAfter() { return m.blackAfter; }, block: m.block, links: m.links, parse: { ...m.parse, primary: { ...m.parse?.primary, tag: "tab n" } } });
+		let out = M, n = 0;
+		if (tag(M[0]) === "tabs" && new RegExp(c.joined, "iu").test(says(M[0]))) { out = [{ type: "tag", text: M[0].text, blackAfter: "", block: M[0].block, parse: M[0].parse }, as(M[0]), ...M.slice(1)]; n++; }
+		if (!out.some((m) => /^tab(?: n)?$/.test(tag(m) ?? ""))) { const h = out.filter((m) => m.type === "tag" && new RegExp(c.heading, "iu").test(says(m))); if (h.length > 1) { out = out.map((m) => (h.includes(m) ? as(m) : m)); n++; } }
+		const at = out.findLastIndex((m) => m.parse?.primary?.tag === "tab n"), k = out.findLastIndex((m) => tag(m) === "body");
+		if (!this.nestedNow && !bundle._afterSlides && at > 0 && k > at + 1 && out.findIndex((m) => tag(m) === "body") === k && !String(this.#peekMember(out[k]).blackAfter ?? "").trim() && k < out.length - 1 && out.filter((m) => m.parse?.primary?.tag === "tab n").length > 1 && out.slice(k + 1).every((m) => m.type === "black")) { bundle._afterSlides = out.slice(k).map((m) => this.#peekMember(m)); out = out.slice(0, k); n++; }
+		return n ? out : null;
+	}
+
 	static #tabs(args) {
+		const tm = args.tpl?.typed_marks;
+		if (tm?.enabled && !(typeof process !== "undefined" && process.env && process.env[tm.env])) {
+			const own = args.bundle, all = own?.memberItems, had = own?._afterSlides, marks = this.#tabMarks(own, tm);
+			if (marks) {
+				let html = null;
+				try { own.memberItems = marks; html = this.#tabsOf(args); } finally { own.memberItems = all; }
+				if (html) return html;
+				own._afterSlides = had ?? null;
+			}
+		}
+		return this.#tabsOf(args);
+	}
+
+	static #tabsOf(args) {
 		// a go-to-journal [button] closing the set is the page's journal link, not a pane's note: every dialect builds
 		// without it, and a successful build hands it back to render after the set (tabs.button_after_set)
 		const bundle = args.bundle;
@@ -16884,7 +18410,20 @@ class InteractiveBuilder {
 		return { ...bundle, memberItems, tables: [{ ...t, ...now }] };
 	}
 
-	static #carousel({ bundle, tpl, renderInline, run, renderBlock }) {
+	/** A slide's words typed straight after its picture's address («https://…%2Cfilm**Stay quiet** while they speak.»): the address is the picture's, the words a line of their own under it (carousel.address_words; env SLIDEPICTEXT_OFF). */
+	static #carouselAddressWords(bundle, c) {
+		if (!c?.enabled || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		const M = bundle?.memberItems ?? [], re = new RegExp(c.line, "u"), pic = (m) => m?.type === "tag" && m.parse?.primary?.tag === "image", cut = M.map((m) => (pic(m) ? re.exec(String(this.#peekMember(m).blackAfter ?? "").trim()) : null));
+		if (cut.filter(Boolean).length < c.min_slides || cut.some((x, i) => !x && pic(M[i]))) return null;
+		return { ...bundle, memberItems: M.flatMap((m, i) => (cut[i] ? [{ type: "tag", text: m.text, get blackAfter() { return m.blackAfter ? cut[i][1] : ""; }, block: m.block, links: m.links, parse: m.parse }, { type: "black", text: cut[i][2], block: null }] : [m])) };
+	}
+
+	static #carousel(args) {
+		const own = this.#carouselAddressWords(args.bundle, args.tpl?.address_words), html = own ? this.#carouselOf({ ...args, bundle: own }) : null;
+		return html ?? this.#carouselOf(args);
+	}
+
+	static #carouselOf({ bundle, tpl, renderInline, run, renderBlock }) {
 		bundle = this.#carouselHeadedColumns(bundle, tpl) ?? bundle;
 		const members = bundle?.memberItems ?? [];
 		if (!members.length) return null;
@@ -21642,7 +23181,11 @@ class InteractiveBuilder {
 		const endsOn = rsOn && !!ends && ends.enabled !== false
 			&& !(typeof process !== "undefined" && process.env && process.env[ends.env ?? "DBXENDS_OFF"]);
 		if (endsOn) {
-			const nb = scan.nBefore > 0 ? scan.nBefore : 0;
+			let nb = scan.nBefore > 0 ? scan.nBefore : 0;
+			// a line after the marker that says what is to be uploaded there belongs with the button (document_link.upload_line)
+			const dl = cfg.document_link;
+			if (dl?.upload_line && dl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[dl.env ?? "DBXLINK_OFF"]))
+				while (nb < content.length && new RegExp(dl.upload_line, "i").test(content[nb].replace(/<[^>]+>/g, " "))) nb++;
 			bundle.uploadAfterText = content.slice(nb);
 			return [...content.slice(0, nb), btn, note].filter((x) => x !== "").join("\n");
 		}
@@ -21740,7 +23283,7 @@ class InteractiveBuilder {
 				}
 				continue;
 			}
-			if (tag && textTags.includes(tag)) { after(m); continue; }
+			if (tag && textTags.includes(tag)) { const n = toks.length; after(m); if (toks.length > n) toks.at(-1).tagged = true; continue; }
 			if (tag && noteTags.includes(tag)) {
 				const t = this.#cellText(m.text ?? "") + " " + this.#cellText(m.blackAfter ?? "");
 				if (t.trim()) notes.push(t.trim());
@@ -22220,6 +23763,11 @@ class InteractiveBuilder {
 	 */
 	static #ddParagraph(toks, tpl, inline, run, ac) {
 		if (toks.some((t) => t.kind === "table" || t.kind === "img" || t.kind === "delim")) return null;
+		// numbered sentences, then a paragraph under its own [body] with no choices in it: the lesson going on, under the quiz (dropDown.after_body; env DDAFTERBODY_OFF)
+		const ab = tpl.after_body, abOn = !!ab?.enabled && !(typeof process !== "undefined" && process.env && process.env[ab.env]);
+		const lastMark = toks.findLastIndex((t) => t.kind === "mark" || t.marks), cut = abOn ? toks.findIndex((t, i) => i > lastMark && t.tagged) : -1;
+		const rest = cut > 0 && toks.slice(0, cut).filter((t) => t.kind === "plain" && /^\s*\(?\d{1,3}[.)]\s+\S/.test(t.text)).length >= ab.min_items && toks.slice(cut).every((t) => t.kind === "plain" && !/^\s*(?:[•▪*-]\s|\(?\d{1,3}[.)])|\([^()]*[,/|][^()]*\)/.test(t.text)) ? toks.slice(cut) : [];
+		if (rest.length) toks = toks.slice(0, cut);
 		const { text, marks, starts } = this.#ddRebuild(toks, tpl);
 		if (!marks.length || !text.trim()) return null;
 		const groups = [];
@@ -22249,7 +23797,7 @@ class InteractiveBuilder {
 			lis.push(`${tpl.para_item_open}\n${parts.join("\n")}\n${tpl.para_item_close}`);
 		}
 		const open = Utils.FillTemplate(tpl.paragraph_open, { autocheck: ac ?? "" });
-		return [open, ...lis, tpl.paragraph_close].join("\n");
+		return [open, ...lis, tpl.paragraph_close, ...rest.map((t) => Utils.FillTemplate(tpl.question_text, { text: inline(this.#ddTidy(t.text)) }))].join("\n");
 	}
 
 	/**
@@ -23627,6 +25175,143 @@ class InteractiveBuilder {
 		return out.join("\n").replace(/(<(b|i|strong|em)>[^<]*<\/\2>|[\p{L}\p{N}’'-]+)\uE0B4([^\uE0B5]*)\uE0B5/gu, (m, w, x, d) => '<span class="infoTrigger" info="' + d.replace(/"/g, "&quot;") + '">' + w + "</span>").replace(/\uE0B4[^\uE0B5]*\uE0B5/g, "");
 	}
 
+	/**
+	 * DROP-DOWN TASKS WHOSE EVERY CHOICE FITS, or whose answers are plainly marked, where no reader before could: a question a row with its
+	 * choices beside it, a passage with its choices typed at each gap or in a table of columns, questions each with a list to tick — all said to
+	 * have no wrong answer (dropDown.open_choices; env OPENDROPS_OFF); numbered questions over «Options:» with «[correct]» after the right one
+	 * (.marked_options; env MARKEDDROPS_OFF); several numbered passages in one box, each under its own request with its own answers
+	 * (.gap_sets; env GAPSETS_OFF).
+	 */
+	static #dropForms(args) {
+		const { bundle, templates, renderInline, run } = args, dd = templates?.dropDown, L = dd?.list_layout, gk = dd?.gap_keys; if (!L || !gk) return null;
+		const on = (c) => c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env]), inline = renderInline ?? ((s) => s), RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
+		const items = bundle.memberItems ?? [], ms = items.map((m) => this.#peekMember(m)), flat = (s) => String(s ?? "").replace(RED, " $1 ").replace(/\s+/g, " ").trim(), bare = (s) => String(s ?? "").replace(RED, " ").replace(/\s+/g, " ").trim();
+		const has = (t) => /[\p{L}\p{N}]/u.test(String(t ?? "")), tagOf = (m) => (m?.type === "tag" ? m.parse?.primary?.tag ?? "" : ""), after = (m) => String(m?.blackAfter ?? "").replace(/\s+/g, " ").trim(), rowsOf = (m) => ((m.block ?? m).rows ?? []).map((r) => (r ?? []).map((x) => String(typeof x === "string" ? x : x?.text ?? "")));
+		if (ms[0]?.type !== "tag" || ms[0].parse?.primary?.directive !== "INTERACTIVE") return null;
+		const ask = flat(ms[0].text), notes = [], lead = [];
+		const unit = (O, a) => Utils.FillTemplate(dd.unit, { answer: a ?? O.map((x, i) => i + 1).join(" "), placeholder: dd.placeholder_text, options: O.map((x) => Utils.FillTemplate(dd.option, { option: inline(x) })).join("\n") });
+		const fits = (O) => O.length >= 2 && O.length <= 12 && new Set(O.map((x) => x.toLowerCase())).size === O.length && O.every((x) => has(x) || /^[<>=+−×÷-]$/.test(x)) && !O.some((x) => /https?:|\u{1f534}/u.test(x));
+		const done = (html, end) => {
+			const a = notes.map((x) => x.replace(/[[\]]+/g, " ").replace(/\s+/g, " ").trim()).filter(has); if (a.length) bundle._asksAfter = [...new Set(a)];
+			this.#redTaken(bundle, html); for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true;
+			if (end < ms.length) bundle._unread = new Set(ms.map((m, k) => k).filter((k) => k >= end));
+			return [...lead.map((t) => "<p>" + inline(t) + "</p>"), html].join("\n");
+		};
+		const list = (qs) => [Utils.FillTemplate(L.open, { autocheck: "" }), ...qs.map((q) => Utils.FillTemplate(L.item, { question: "<p>" + inline(q.t) + "</p>", unit: unit(q.o, q.a) })), L.close].join("\n");
+		const num = (t) => t.replace(/^\W*?(?:[•●▪]|\d{1,2}[.)])\s*/, "").trim();
+
+		const oc = dd.open_choices;
+		if (!args.sets && on(oc) && !new RegExp(oc.refuse, "i").test(ask)) {
+			const tell = (t) => { if (!new RegExp(oc.said, "i").test(t)) notes.push(t); }, early = [ask, ...ms.slice(1).filter((m) => m?.type === "tag").map((m) => flat(m.text)), ...ms.filter((m) => m?.type === "table").slice(0, 1).flatMap((m) => rowsOf(m)[0] ?? []).map(flat)].join(" ¦ "), free = new RegExp(oc.said, "i").test(early);
+			const ti = ms.findIndex((m) => m?.type === "table");
+			// a question a row, its choices beside it, or the same two in every row
+			if (ti > 0 && ms.slice(1, ti).every((m) => !m || (tagOf(m) === "body" && !/https?:/.test(after(m))) || (m.type === "black" && !has(m.text)))) {
+				const rows = rowsOf(ms[ti]), pair = /\b(yes)\s*\/\s*(no)\b/i.exec(ask), own = pair && rows.slice(1).every((r) => r.length === 2 && !flat(r[1]));
+				if (rows.length > 2 && rows.every((r) => r.length === 2) && !has(bare(rows[0].join(" "))) && (free || own)) {
+					const qs = rows.slice(1).map((r) => ({ t: num(bare(r[0])), o: own ? [pair[1], pair[2]] : bare(r[1]).split(/\s*\/\s*/).filter(has) }));
+					if (!rows.slice(1).some((r) => this.#hasRedText(r.join(" "))) && qs.every((q) => has(q.t) && fits(q.o))) { lead.push(...ms.slice(1, ti).filter((m) => tagOf(m) === "body").map(after).filter(has)); return done(list(qs), ti + 1); }
+				}
+			}
+			if (free) {
+				// a passage, each gap with its choices typed after it («[dropdown] unicorn, dragon, fawn was galloping …») or its column of them in a table
+				const gapRe = /\[\s*drop\s*-?\s*down\s*(\d{1,2})?\s*\]/gi, sets = new Map(), T = ti > 0 ? rowsOf(ms[ti]) : null, paras = []; let ok = true, end = ti > 0 ? ti + 1 : ms.length, inPara = false;
+				if (T) for (const [i, h] of (T[0] ?? []).entries()) { const n = /drop\s*-?\s*down\s*(\d{1,2})/i.exec(flat(h))?.[1], o = T.slice(1).map((r) => bare(r[i])).filter(has); if (!n || !fits(o)) ok = false; else sets.set(n, o); }
+				const cur = () => { if (!paras.length) paras.push([]); return paras.at(-1); }, say = (t) => { if (t) cur().push(t); };
+				const pick = (t, marks) => {
+					const m = (marks ?? []).filter((k) => k?.kind === "green" || k?.kind === "hl").map((k) => String(k.text).replace(/\s+/g, " ").trim()).find((k) => k && t.startsWith(k) && k.includes(","));
+					const g = m ?? /^[^,.]+(?:, [^,.]+)*, [^\s,.]+/.exec(t)?.[0]; if (!g) return null;
+					return { o: g.replace(/\.$/, "").split(/\s*,\s*/).filter(has), rest: (/\.$/.test(g) ? "." : "") + t.slice(g.length) };
+				};
+				let gaps = 0;
+				for (let k = 1; ok && k < (ti > 0 ? ti : ms.length); k++) {
+					const m = ms[k]; if (!m) continue;
+					const t = m.type === "tag" ? after(m) : String(m.text ?? "").replace(/\s+/g, " ").trim(), g = m.type === "tag" ? [...flat(m.text).matchAll(gapRe)] : [];
+					if (/https?:|\u{1f534}/u.test(t) || m.type === "table") { ok = false; break; }
+					if (g.length) {
+						if (!paras.length) { ok = false; break; } inPara = true;
+						if (T) { g.forEach((x, i) => { const o = sets.get(x[1]); if (!o) ok = false; else { if (i) say(","); cur().push({ o }); gaps++; } }); say(t); }
+						else { const p = g.length === 1 ? pick(t, m.block?.marks ?? m.marks) : null; if (!p || !fits(p.o)) { ok = false; break; } cur().push({ o: p.o }); gaps++; say(p.rest.trim()); }
+						continue;
+					}
+					if (m.type === "tag" && tagOf(m) !== "body") { if (has(t)) ok = false; else tell(flat(m.text)); continue; }
+					if (!has(t)) continue;
+					const next = ms.slice(k + 1).find((x) => x), starts = next?.type === "tag" && new RegExp(gapRe.source, "i").test(flat(next.text));
+					if (starts) { paras.push([m.type === "tag" ? t : t.replace(/^Q\s*(\d{1,2})\s*[:.]\s*/i, "$1. ")]); continue; }
+					if (inPara && !paras.at(-1).some((x) => typeof x === "object")) { ok = false; break; }
+					if (paras.length) { if (T) { ok = false; break; } end = k; break; }
+					lead.push(t);
+				}
+				if (ok && gaps >= 3 && paras.every((p) => p.some((x) => typeof x === "object"))) {
+					const body = paras.map((p) => [gk.para_open, ...p.map((x) => (typeof x === "object" ? dd.question_open + "\n" + unit(x.o) + "\n" + dd.question_close : "<p>" + (has(x) ? inline(x) : x) + "</p>")), gk.para_close].join("\n"));
+					return done([Utils.FillTemplate(gk.open, { autocheck: "" }), ...body, gk.close].join("\n"), end);
+				}
+				lead.length = 0; notes.length = 0;
+				// questions, each with a list to tick
+				const qs = []; let bad = false, stop = ms.length, pend = "";
+				for (let k = 1; k < ms.length; k++) {
+					const m = ms[k]; if (!m) continue;
+					const t = m.type === "tag" ? after(m) : String(m.text ?? "").replace(/^\s*\[\s*body\s*\]\s*/i, "").replace(/\s+/g, " ").trim();
+					if (/https?:|\u{1f534}/u.test(t) || m.type === "table") { if (qs.length) { stop = k; break; } bad = true; break; }
+					if (m.type === "tag" && tagOf(m) !== "body") { if (qs.length) { stop = k; break; } if (has(t)) { bad = true; break; } tell(flat(m.text)); continue; }
+					if (!has(t) || /^\W*\d{1,2}\s*[.)]?\W*$/.test(t)) continue;
+					if (/^[☐□○]\s*/u.test(t)) { if (!qs.length) { bad = true; break; } qs.at(-1).o.push(t.replace(/^[☐□○]\s*/u, "").trim()); continue; }
+					if (/^\W*\d{1,2}[.)]\s*\S/.test(t)) { qs.push({ t: num(t).replace(/^\*\*([^*]+)\*\*$/, "$1"), o: [] }); continue; }
+					if (qs.length) { stop = k; break; } lead.push(t);
+				}
+				if (!bad && qs.length > 1 && qs.every((q) => fits(q.o)) && qs.at(-1).o.length) return done(list(qs), stop);
+				lead.length = 0; notes.length = 0;
+			}
+		}
+
+		const mo = dd.marked_options;
+		if (!args.sets && on(mo) && ms.some((m) => m?.type === "tag" && /^\W*options?\W*$/i.test(flat(m.text)))) {
+			const qs = []; let stop = ms.length, bad = false, open = false;
+			for (let k = 1; k < ms.length; k++) {
+				const m = ms[k]; if (!m) continue;
+				const s = m.type === "tag" ? flat(m.text) : "", t = m.type === "tag" ? after(m) : String(m.text ?? "").replace(/\s+/g, " ").trim(), q = qs.at(-1);
+				if (/https?:|\u{1f534}/u.test(t) || m.type === "table") { bad = true; break; }
+				if (m.type === "tag") {
+					if (/^\W*options?\W*$/i.test(s) && !t) { if (!q || open) { bad = true; break; } open = true; continue; }
+					if (tagOf(m) === "correct" && !t && q?.o.length) { if (q.a) { bad = true; break; } q.a = q.o.length; continue; }
+					if (/^\W*Q\s*\d{1,2}\W*$/i.test(s) && t) { qs.push({ t, o: [] }); open = false; continue; }
+					if (qs.length && q.o.length > 1) { stop = k; break; } bad = true; break;
+				}
+				if (!t) continue;
+				if (/^\d{1,2}[.)]\s*\S/.test(t)) { qs.push({ t: num(t), o: [] }); open = false; continue; }
+				if (q && open) { q.o.push(t.replace(/\*\*/g, "").trim()); continue; }
+				bad = true; break;
+			}
+			if (!bad && qs.length > 1 && qs.every((q) => q.a && fits(q.o))) return done(list(qs), stop);
+		}
+
+		const gs = dd.gap_sets;
+		if (on(gs)) {
+			const at = ms.map((m, k) => k).filter((k) => ms[k]?.type === "tag" && ms[k].parse?.primary?.directive === "INTERACTIVE" && new RegExp(gs.opener, "i").test(flat(ms[k].text)));
+			if (at.length < 2 || at[0] !== 0 || (bundle.extraTypes ?? []).some((x) => x !== "dropDown")) return null;
+			const out = []; let end = ms.length;
+			for (const [i, a] of at.entries()) {
+				const seg = items.slice(a, at[i + 1] ?? items.length), S = ms.slice(a, at[i + 1] ?? ms.length), pics = seg.filter((m, k) => k && tagOf(S[k]) === "image");
+				const answers = S.findIndex((m) => m?.type === "tag" && /^\W*answers?\W*$/i.test(flat(m.text))); if (answers < 0) return null;
+				// a picture typed after the answers belongs to the next task, or to the page
+				const late = i < at.length - 1 ? pics.filter((m) => seg.indexOf(m) > answers) : [], early = pics.filter((m) => seg.indexOf(m) < answers);
+				// a number the writer left out or typed twice is told by its neighbours («Option shifted to the right» before «Option 2»; gaps 1, 1, 3)
+				const gapNo = (m) => (m?.type === "tag" ? Number(/^\W*option\s*(\d{1,2})\b/i.exec(flat(m.text))?.[1] ?? 0) : 0), fix = new Map(), renum = (k, n, from) => { fix.set(seg[k], { ...S[k], text: String(S[k].text).replace(from, "Option " + n + " ") }); notes.push("the writer's «" + flat(S[k].text) + "» is read as option " + n + ": please check"); };
+				if (S[answers + 1]?.type === "tag" && /^\W*option\s+(?!\d)/i.test(flat(S[answers + 1].text)) && gapNo(S[answers + 2]) === 2) renum(answers + 1, 1, /option\s+/i);
+				const G = S.map((m, k) => k).filter((k) => k && k < answers && gapNo(S[k])), K = S.map((m, k) => k).filter((k) => k > answers && gapNo(S[k])).map((k) => gapNo(S[k]));
+				for (let x = 1; x < G.length - 1; x++) { const n = gapNo(S[G[x]]); if (n === gapNo(S[G[x - 1]]) && gapNo(S[G[x + 1]]) === n + 2 && K.includes(n + 1) && !G.some((k) => gapNo(S[k]) === n + 1)) renum(G[x], n + 1, /option\s+\d{1,2}/i); }
+				const sub = { ...bundle, memberItems: seg.filter((m) => !early.includes(m) && !late.includes(m)).map((m) => fix.get(m) ?? m), extraTypes: [], tables: [], _unread: undefined };
+				const html = this.#dropGapKeys({ bundle: sub, tpl: { ...dd, gap_keys: { ...gk, min_gaps: 1 } }, renderInline, run: null }); if (html === null) return null;
+				if (i === at.length - 1 && sub._unread?.size) { const first = Math.min(...[...sub._unread].map((n) => ms.indexOf(this.#peekMember(sub.memberItems[n])))); end = first; } else if (sub._unread?.size) return null;
+				const show = (P) => { if (!P.length) return ""; const h = this.SplitPage(P, args); return h; };
+				const p = show(early), q = show(late); if (p === null || q === null) return null;
+				out.push(p, html, q);
+				const n = flat(ms[a].text).replace(/\[[^\]]*\]/g, " ").trim(); if (n.split(" ").length > 3) notes.push(n);
+			}
+			return done(out.filter(Boolean).join("\n"), end);
+		}
+		return null;
+	}
+
 	/** A PASSAGE WHOSE GAPS ARE NAMED BY NUMBER («Option 1», «[Dropdown 2]»), the answers or each gap's choices typed under it (dropDown.gap_keys; env GAPKEYS_OFF). */
 	static #dropGapKeys({ bundle, tpl, renderInline, run, story = null }) {
 		const c = tpl?.gap_keys;
@@ -23978,6 +25663,12 @@ class InteractiveBuilder {
 		return [...lead.map((x) => Utils.FillTemplate(T.lead, { text: inline(x) })), ...body].join("\n");
 	}
 
+	/** «100, 101» as one answer a gap, each with its other spellings (typing.pairs.gaps_in_question). */
+	static gapAnswers(a, gq) {
+		const ways = String(a).split("||").map((w) => w.split(new RegExp(gq.join)).filter(Boolean)), n = ways[0].length;
+		return ways[0].map((x, i) => [...new Set(ways.filter((w) => w.length === n).map((w) => w[i]))].join("||"));
+	}
+
 	/** Questions each with its answer, line by line or in two columns, no other typing form read (typing.pairs; env TYPPAIRS_OFF). */
 	static #typingPairs({ bundle, tpl, renderInline, run }) {
 		const c = tpl?.pairs, F = tpl?.table_form?.question_rows;
@@ -24005,6 +25696,13 @@ class InteractiveBuilder {
 		const row = (t, a) => {
 			if (!t) return '<div class="row">\n' + Utils.FillTemplate(tpl.input, { answer: a.replace(/&/g, "&amp;").replace(/"/g, "&quot;") }) + "\n</div>";
 			const n = num.exec(t);
+			const gq = c.gaps_in_question, body = n ? n[2] : t.replace(bullet, ""), gap = gq && gq.enabled !== false ? new RegExp(gq.gap, "g") : null;
+			const each = gap ? this.gapAnswers(a, gq) : [];
+			if (gap && each.length > 1 && (body.match(gap) ?? []).length === each.length) {
+				let g = 0;
+				const marked = inline(body.replace(gap, () => `\uE0B0${g++}\uE0B0`)).replace(/\uE0B0(\d+)\uE0B0/g, (w, x) => Utils.FillTemplate(tpl.input, { answer: Utils.EscapeAttr ? Utils.EscapeAttr(each[x]) : each[x].replace(/&/g, "&amp;").replace(/"/g, "&quot;") }));
+				return Utils.FillTemplate(gq.form, { question: marked });
+			}
 			const q = Utils.FillTemplate(F.row, { question: inline(n ? n[2] : t.replace(bullet, "")), input: Utils.FillTemplate(tpl.input, { answer: Utils.EscapeAttr ? Utils.EscapeAttr(a) : a.replace(/&/g, "&amp;").replace(/"/g, "&quot;") }) });
 			return n ? q.replace(/<p>([\s\S]*?)<\/p>/, (w, x) => `<ol start="${n[1]}"><li>${x}</li></ol>`) : q;
 		};
@@ -24350,7 +26048,7 @@ class InteractiveBuilder {
 			q.s = q.s.map((x) => bare(x).replace(/^(\**)\s*#\s*\d{1,2}[.):]?\s*/, "$1")); return good(q) ? q : null;
 		};
 		const raws = (r) => (r ?? []).map((x) => String(typeof x === "string" ? x : x?.text ?? ""));
-		const tables = src.filter((m) => m.type === "table"), link = templates.clickDrop?.last_forms?.link_names, inner = (raw, t) => this.#cellItems(raw, t.links ?? [], rc, link);
+		const tables = src.filter((m) => m.type === "table"), link = templates.clickDrop?.last_forms?.link_names, inner = (raw, t) => this.#cellItems(String(raw).replace(/((?:^|\n|\s\/\s)\s*)(?:•|[a-z]\.|(\d{1,2})\.)\s+(\*\*)?(?=\d{1,2}[.)]\s)((?:(?!\n|\s\/\s)[\s\S])*)((?:(?:\n|\s\/\s)\s*\d{1,2}\.\s(?:(?!\n|\s\/\s)[\s\S])*)*)/g, (w, a, n, b, said, rest) => a + (b ?? "") + said + (n ? rest.replace(/((?:\n|\s\/\s)\s*)(\d{1,2})(?=\.\s)/g, (x, y, k) => y + (Number(k) > Number(n) ? Number(k) - Number(n) : k)) : rest)), t.links ?? [], rc, link);
 		let qs = [], lead = [], tail = [], held = [];
 		const cells = tables.flatMap((m) => ((m.block ?? m).rows ?? []).flatMap((r) => raws(r).filter((x) => wordy(this.#cellText(x))).map((x) => ({ x, m })))), read = cells.map((y) => cellQ(y.x));
 		const a = read.findIndex(Boolean), z = read.findLastIndex(Boolean);
@@ -24427,19 +26125,23 @@ class InteractiveBuilder {
 	static #looseQuiz(quiz, tpl, renderInline) {
 		const c = tpl.loose_question_run, inline = renderInline ?? ((s) => s), lab = new RegExp(c.label_pattern, "i");
 		const numbered = quiz.questions.length > 1 && quiz.questions.every((x) => /^(?:\*\*)?\s*\d{1,2}[.)]/.test(x.stem[0]));
+		// feedback on the right choice alone would show which one it is: the hint stands on the question and stays hidden until it is answered (read_lines.pop_outs.right_only)
+		const ro = !(typeof process !== "undefined" && process.env && process.env.ANSPOPOUT_OFF) ? tpl.read_lines?.pop_outs?.right_only : null;
+		const told = (x) => !!ro && x.options.length > 1 && x.options.some((o) => o.fb) && x.options.every((o) => !!o.fb === !!o.correct);
+		const kept = quiz.questions.some(told) && quiz.questions.every((x) => told(x) || !x.options.some((o) => o.fb));
 		const qs = quiz.questions.map((x) => {
 			// a line that is only the question's label («Q1») is not the question
 			const stem = x.stem.length > 1 && lab.test(x.stem[0].replace(/\*\*/g, "").trim()) ? x.stem.slice(1) : x.stem;
 			let t = stem.join("\n").trim();
 			const whole = /^\*\*([^*]+)\*\*$/.exec(t); if (whole) t = whole[1].trim();
 			if (numbered || quiz.questions.length === 1) t = t.replace(/^(\*\*)?\s*\d{1,2}[.)]\s*/, "$1");
-			const told = (!(typeof process !== "undefined" && process.env && process.env.ANSPOPOUT_OFF)) && x.options.length > 1 && x.options.some((o) => o.fb) && x.options.every((o) => !!o.fb === !!o.correct);   // on the right choice alone it would show which one it is
-			return [tpl.question_open, Utils.FillTemplate(tpl.question_text, { text: t.split("\n").map((z) => inline(z.trim())).join("<br />") }), tpl.options_open,
-				...x.options.map((o) => Utils.FillTemplate(o.correct ? tpl.option_correct : tpl.option, { text: inline(o.text) + (o.fb && !told ? tpl.read_lines.pop_outs.mark : "") })), tpl.options_close,
-				...x.options.filter((o) => o.fb && !told).map((o) => Utils.FillTemplate(tpl.read_lines.pop_outs.panel, { text: inline(o.fb) })), tpl.question_close].join("\n");
+			const onQ = kept && told(x);
+			return [tpl.question_open, Utils.FillTemplate(tpl.question_text, { text: t.split("\n").map((z) => inline(z.trim())).join("<br />") + (onQ ? tpl.read_lines.pop_outs.mark : "") }), tpl.options_open,
+				...x.options.map((o) => Utils.FillTemplate(o.correct ? tpl.option_correct : tpl.option, { text: inline(o.text) + (o.fb && !onQ && !told(x) ? tpl.read_lines.pop_outs.mark : "") })), tpl.options_close,
+				...x.options.filter((o) => o.fb && (onQ || !told(x))).map((o) => Utils.FillTemplate(tpl.read_lines.pop_outs.panel, { text: inline(o.fb) })), tpl.question_close].join("\n");
 		});
 		const many = quiz.some || quiz.questions.some((x) => x.options.filter((o) => o.correct).length > 1);
-		const html = [Utils.FillTemplate(tpl.group_open, { autocheck: (many ? c.some_class : "") + (quiz.auto ? (tpl.autocheck_class ?? " autoCheck") : "") }), ...qs, tpl.group_close].join("\n");
+		const html = [Utils.FillTemplate(tpl.group_open, { autocheck: (many ? c.some_class : "") + (quiz.auto ? (tpl.autocheck_class ?? " autoCheck") : "") + (kept ? ro.quiz_class : "") }), ...qs, tpl.group_close].join("\n");
 		return this.#mcqLeakGuard(html) ? null : html;
 	}
 
@@ -25058,14 +26760,15 @@ class InteractiveBuilder {
 		}
 		const own = borrow?.emit(got, { inline, para, said, title, label }) ?? null;
 		if (own === null && borrow?.only) return null;
-		// a pop-out on the right choice alone would show which one it is: its words go to the designer (read_lines.pop_outs)
+		// a pop-out on the right choice alone would show which one it is: the hint stands on the question, hidden until it is answered (read_lines.pop_outs.right_only)
 		const told = (q, i) => (!(typeof process !== "undefined" && process.env && process.env.ANSPOPOUT_OFF)) && q.opts.length > 1 && q.opts.some((o) => o.fb) && q.opts.every((o, j) => !!o.fb === !!got.a[i][j]);
-		const says = own ? [] : got.qs.map((q, i) => (told(q, i) ? `question ${i + 1}: «${q.opts.filter((o) => o.fb).map((o) => String(o.fb).replace(/\*\*/g, "").trim()).join(" ")}»` : "")).filter(Boolean);
+		const ro = c.pop_outs?.right_only, kept = !own && !!ro && got.qs.some((q, i) => q.stem.length && told(q, i)) && got.qs.every((q, i) => (told(q, i) ? q.stem.length > 0 : !q.opts.some((o) => o.fb)));
+		const says = own || kept ? [] : got.qs.map((q, i) => (told(q, i) ? `question ${i + 1}: «${q.opts.filter((o) => o.fb).map((o) => String(o.fb).replace(/\*\*/g, "").trim()).join(" ")}»` : "")).filter(Boolean);
 		if (says.length) this.#lastFormsNotes(bundle, ["Show these words once the right answer is chosen: " + says.join("; ")]);
 		const html = own ?? [...(title ? [`<h3>${inline(title)}</h3>`] : []), ...got.lead.filter((l) => !label.test(l.txt)).map(para),
-			Utils.FillTemplate(tpl.group_open, { autocheck: (many ? tpl.loose_question_run?.some_class ?? " mcqSomeSelected" : "") + this.#mcqAutocheck(bundle, tpl) }),
-			...got.qs.map((q, i) => [over2(q.stem[0]) + tpl.question_open, ...(q.stem.length ? [Utils.FillTemplate(tpl.question_text, { text: q.stem.map((s) => (s.kind === "bullet" && q.stem.length > 1 ? "• " : "") + inline(whole(s.rest))).join("<br />") })] : []), tpl.options_open,
-				...q.opts.map((o, j) => Utils.FillTemplate(got.a[i][j] ? tpl.option_correct : tpl.option, { text: opt(o.rest) + (o.fb && !told(q, i) ? c.pop_outs.mark : "") })), tpl.options_close, ...q.opts.filter((o) => o.fb && !told(q, i)).map((o) => Utils.FillTemplate(c.pop_outs.panel, { text: inline(o.fb) })), tpl.question_close].join("\n")),
+			Utils.FillTemplate(tpl.group_open, { autocheck: (many ? tpl.loose_question_run?.some_class ?? " mcqSomeSelected" : "") + this.#mcqAutocheck(bundle, tpl) + (kept ? ro.quiz_class : "") }),
+			...got.qs.map((q, i) => [over2(q.stem[0]) + tpl.question_open, ...(q.stem.length ? [Utils.FillTemplate(tpl.question_text, { text: q.stem.map((s) => (s.kind === "bullet" && q.stem.length > 1 ? "• " : "") + inline(whole(s.rest))).join("<br />") + (kept && told(q, i) ? c.pop_outs.mark : "") })] : []), tpl.options_open,
+				...q.opts.map((o, j) => Utils.FillTemplate(got.a[i][j] ? tpl.option_correct : tpl.option, { text: opt(o.rest) + (o.fb && !told(q, i) ? c.pop_outs.mark : "") })), tpl.options_close, ...q.opts.filter((o) => o.fb && (kept || !told(q, i))).map((o) => Utils.FillTemplate(c.pop_outs.panel, { text: inline(o.fb) })), tpl.question_close].join("\n")),
 			tpl.group_close, ...got.tail.filter((l) => !label.test(l.txt)).map(para)].join("\n");
 		if (this.#mcqLeakGuard(html)) return no("a writer's bracket would show in it");
 		if (over !== null && !this.#mcqReadsBetter(over, html)) return null;
@@ -25167,25 +26870,27 @@ class InteractiveBuilder {
 			if (!i && typed) { over.push(...lead); lead.length = 0; }
 			out.push([tpl.question_open, ...(f ? [this.#assetImage(f, ft, run)] : []), ...lead, ...q.stem.map((t) => Utils.FillTemplate(tpl.question_text, { text: inline(t) })), tpl.options_open,
 				...q.opts.map((x) => Utils.FillTemplate(x.right ? tpl.option_correct : tpl.option, { text: inline(x.t) })), tpl.options_close,
-				...(q.right ? [Utils.FillTemplate(c.right_words, { text: inline(q.right) })] : []), tpl.question_close].join("\n"));
+				tpl.question_close].join("\n"));
 		}
-		const html = [...over, Utils.FillTemplate(tpl.group_open, { autocheck: (many ? tpl.loose_question_run?.some_class ?? " mcqSomeSelected" : "") + this.#mcqAutocheck(bundle, tpl) }), ...out, tpl.group_close].join("\n");
+		const html = [...over, Utils.FillTemplate(tpl.group_open, { autocheck: (many ? tpl.loose_question_run?.some_class ?? " mcqSomeSelected" : "") + this.#mcqAutocheck(bundle, tpl) }), ...out, this.#quizExplained(qs.map((q) => (q.right ? inline(q.right) : "")), tpl, !!this.#mcqAutocheck(bundle, tpl))].join("\n");
 		if (this.#mcqLeakGuard(html)) return null;
 		const w = qs.map((q, i) => (q.wrong ? `${i + 1}. ${plain(q.wrong)}` : "")).filter(Boolean);
 		return html + (w.length ? "\n" + Utils.FillTemplate(DataService.Data.EmitTemplates.red_flag.form, { text: Utils.EscapeHtml(Utils.FillTemplate(c.wrong_note, { text: w.join(" ¦ ") })) }) : "");
 	}
 
 	/** The members as lines, red words between \uE0D0 and \uE0D1; a table as { table }. */
-	static #redLines(members) {
-		const out = []; let block = null, buf = "";
-		const flush = () => { for (const l of buf.split(/\n/)) if (l.replace(/[\uE0D0\uE0D1\s]/g, "")) out.push(l.trim()); buf = ""; };
+	static #redLines(members, at = null, ind = null) {
+		const out = []; let block = null, buf = "", k = -1, end = -1;
+		const flush = () => { for (const l of buf.split(/\n/)) if (l.replace(/[\uE0D0\uE0D1\s]/g, "")) { out.push(l.trim()); at?.push(end); ind?.push(/^\s*/.exec(l)[0].length); } buf = ""; };
 		for (const m0 of members ?? []) {
+			k++;
 			const m = this.#peekMember(m0);   // a look, not a reading: the reader may still decline
 			if (!m) continue;
-			if (m.type === "table") { flush(); block = null; out.push({ table: m }); continue; }
+			if (m.type === "table") { flush(); block = null; out.push({ table: m }); at?.push(k); ind?.push(0); continue; }
 			if (!m.block || m.block !== block) flush();
 			block = m.block ?? null;
 			const red = (s) => "\uE0D0" + String(s ?? "").replace(/\s+/g, " ").trim() + "\uE0D1";
+			end = k;
 			buf += m.type === "tag" ? red(m.text) + String(m.blackAfter ?? "") : this.#redCell(m.text ?? m.block?.text ?? "");
 		}
 		flush();
@@ -25278,6 +26983,734 @@ class InteractiveBuilder {
 		return out.join("\n");
 	}
 
+	/** An empty board of named places and the tiles that go on it, typed above or below it (dragAndDrop.board; env DDBOARD_OFF): «Wairaka paddled.
+	 *  [Correct answer = impact]», «1. Clean water [Need] [Pop-out] Essential for survival.», or one line «Answers: Renewable = solar, wind. Non-renewable = …». */
+	static #dragBoard({ bundle, tpl, templates, renderInline, run }) {
+		const c = tpl?.board, k = tpl?.column, ic = templates?.dragAndDrop?.images;
+		if (!c?.enabled || !k || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		if ((bundle?.extraTypes ?? []).some((x) => x !== bundle.type) || (bundle?.tables ?? []).length !== 1) return null;
+		const re = (p, f = "iu") => new RegExp(p, f), inline = renderInline ?? ((s) => s), at = [], fill = (t, v) => Utils.FillTemplate(t, v);
+		// «allegory [Hover: a story where …]», «demand. [Hover info] [The amount of …]»: the words' own definition stays on them
+		const tip = (x) => (typeof x !== "string" ? x : x.replace(new RegExp("\\s*\uE0D0\\s*\\[\\s*" + c.hover + "[^:\\]\uE0D0\uE0D1]*:\\s*\uE0D1([^\uE0D0\uE0D1]+)\uE0D0\\s*\\]\\s*\uE0D1", "giu"), "\uE0B4$1\uE0B5").replace(new RegExp("\\s*\uE0D0\\s*\\[\\s*" + c.hover + "[^:\\]]*(?::\\s*|\\]\\s*(?:\uE0D1\\s*\uE0D0\\s*)?\\[\\s*)([^\\]\uE0D0\uE0D1]+)\\]\\s*\uE0D1", "giu"), "\uE0B4$1\uE0B5").replace(/\uE0B4\s*([^\uE0B5]*?)\s*\uE0B5/gu, "\uE0B4$1\uE0B5")), L = this.#redLines(bundle.memberItems, at).map(tip);
+		const flat = (s) => String(s ?? "").replace(/[\uE0D0\uE0D1]/g, "").replace(/\s+/g, " ").trim(), bare = (s) => String(s ?? "").replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(), low = (s) => Utils.Fold(String(s).replace(/\*/g, "")).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+		const g = L.findIndex((x) => x.table); if (g < 1) return null;
+		const raw = (L[g].table.block?.rows ?? L[g].table.rows ?? []).map((r) => r.map((y) => String((typeof y === "string" ? y : y?.text) ?? "")));
+		const cell = (y) => { const u = /https?:[^\s\]]+/.exec(y); return { t: flat(this.#redCell(y)).replace(/\[LINK:[^\]]*\]|https?:\S+/g, " ").replace(/\[[^\]]*\]/g, " ").replace(/\*\*/g, "").replace(/\s+/g, " ").replace(/^[\s/]+|[\s/:]+$/g, "").trim(), u: u?.[0].replace(/\u{1f534}.*$/u, "") ?? null }; };
+		const rows = raw.map((r) => r.map(cell)), w = rows[0]?.length ?? 0, none = (y) => !y.t && !y.u;
+		if (w < 2 || w > 5 || rows.some((r) => r.length !== w)) return null;
+		const cols = rows[0].every((y) => y.t) && rows.slice(1).flat().every(none), head = !cols && w === 2 && rows[0].every((y) => y.t) ? rows[0] : null, side = !cols && w === 2 && rows.slice(head ? 1 : 0).every((r) => r[0].t && none(r[1]));
+		if (!cols && !side) return null;
+		const P = cols ? rows[0] : rows.slice(head ? 1 : 0).map((r) => r[0]), names = P.map((y) => low(y.t)); if (P.length < 2 || new Set(names).size < P.length) return null;
+		const find = (s) => { const p = low(s); if (!p) return -1; const same = names.indexOf(p); if (same >= 0) return same; const near = names.flatMap((n, i) => (p.length > 3 && (n.includes(p) || p.includes(n)) ? [i] : [])); return near.length === 1 ? near[0] : -1; };
+		const own = (s) => s.replace(re(c.box_mark), " ").replace(/^\s*(?:[•▪●◦]\s*)?(?:(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]\s+)?/i, "").replace(/\s+/g, " ").trim();
+		const lead = [], tiles = [], notes = [], asks = [], shown = [], loose = []; let stop = -1;
+		for (const [i, x] of L.entries()) {
+			if (x.table || i === 0) { if (i === 0 && bare(x)) lead.push(bare(x)); continue; }
+			const s = flat(x); if (/\[IMAGE|\[LINK/.test(s) && i !== 0) return null;
+			let hit = null; for (const m of s.matchAll(/\[([^\[\]]*)\]/g)) { const n = find(m[1].replace(re(c.answer_prefix), "")); if (n >= 0 && own(s.slice(0, m.index)).length > 0) { hit = { n, a: m.index, b: m.index + m[0].length }; break; } }
+			if (hit) {
+				if (stop >= 0) return null;
+				const t = own(s.slice(0, hit.a)).replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim(), said = s.slice(hit.b).trim(); if (!t) return null;
+				tiles.push({ t, n: hit.n });
+				if (re(c.feedback).test(said) && said.replace(/\[[^\]]*\]/g, "").trim()) { asks.push(fill(c.feedback_note, { tile: t.replace(/[.\s]+$/, ""), text: said.replace(/\[[^\]]*\]/g, "").trim() })); shown.push(s, s.slice(hit.a)); } else if (said.replace(/\[[^\]]*\]/g, "").trim()) return null;
+				continue;
+			}
+			const key = re(c.key_line).exec(s);
+			if (key && !tiles.length) {
+				// «Answers: Renewable = solar, wind. Non-renewable = soil, metals.» or «Answers: 1 = M 2 = K»
+				const body = s.slice(key.index + key[0].length).trim(), num = [...body.matchAll(/(\d{1,2})\s*[=–-]\s*([A-Z])\b/g)];
+				if (num.length) {
+					const letter = (l) => { const n = P.flatMap((y, q) => (new RegExp("\\(" + l + "\\)\\s*$").test(y.t) ? [q] : [])); if (n.length === 1) return n[0]; const b = P.flatMap((y, q) => (y.t[0]?.toUpperCase() === l ? [q] : [])); return b.length === 1 ? b[0] : -1; };
+					const list = loose.filter((y) => /^\s*\d{1,2}[.)]/.test(y.s)); if (list.length !== num.length) return null;
+					for (const y of list) { const no = Number(/\d+/.exec(y.s)[0]), m = num.find((z) => Number(z[1]) === no), n = m ? letter(m[2]) : -1; if (n < 0) return null; tiles.push({ t: own(y.s), n }); loose.splice(loose.indexOf(y), 1); }
+				} else {
+					const cut = P.map((y, q) => ({ q, m: re("(?:^|[.;,]\\s*)" + y.t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\s*[=:]\\s*").exec(body) })); if (cut.some((y) => !y.m)) return null;
+					cut.sort((a, b) => a.m.index - b.m.index).forEach((y, q) => { for (const t of body.slice(y.m.index + y.m[0].length, cut[q + 1]?.m.index ?? body.length).split(/[,;]/)) { const v = t.replace(/[.\s]+$/, "").trim(); if (v) tiles.push({ t: v[0].toUpperCase() + v.slice(1), n: y.q }); } });
+				}
+				continue;
+			}
+			if (!bare(x) || re(c.label_line).test(s)) { if (/\[\s*(?:button|h[1-6]|body)/i.test(s) || re(c.label_line).test(s)) continue; notes.push(s); continue; }
+			if (tiles.length) { if (/\?|\[\s*cor\s*rect/i.test(s)) return null; if (stop < 0) stop = i; continue; }   // another question of the same request
+			loose.push({ s: bare(x), i });
+		}
+		if (tiles.length < c.min_tiles || new Set(tiles.map((y) => low(y.t))).size < tiles.length || new Set(tiles.map((y) => y.n)).size < P.length) return null;
+		if (loose.some((y) => /^\s*\d{1,2}[.)]/.test(y.s) && y.i > g)) return null;
+		lead.push(...loose.map((y) => y.s));
+		if (stop >= 0) bundle._unread = new Set(bundle.memberItems.map((x, i) => i).filter((i) => i > at[stop - 1]));
+		if (notes.length) bundle.instructions = [...(bundle.instructions ?? []), ...new Set(notes)];
+		if (asks.length) { bundle.pictureAsks = [...new Set([...(bundle.pictureAsks ?? []), ...asks])]; bundle._shownToo = shown.join("\n"); }
+		const say = (s) => inline(s.replace(/^(\*\*)([^*]+)\1$/, "$2")), pic = (y) => { if (!y.u || !ic) return ""; const f = this.#accImageFilename(y.u, ic, ic); return f ? "\n" + this.#ddImage({ url: y.u, filename: f, label: "" }, ic, run) : ""; }, br = tpl.button_row?.html ?? "", out = lead.map((t) => `<p>${inline(t)}</p>`);
+		const tips = (o) => o.join("\n").replace(/((?:<(b|i|strong|em)>[^<]*<\/\2>)|[\p{L}\p{N}’'-]+[.,]?)\s*\uE0B4([^\uE0B5]*)\uE0B5/gu, (m, x, y, d) => '<span class="infoTrigger" info="' + d.replace(/<[^>]+>/g, "").replace(/"/g, "&quot;") + '">' + x + "</span>");
+		if (side) {
+			if (tiles.length !== P.length) return null;
+			out.push(tpl.open, ...P.map((y) => fill(tpl.question, { label: say(y.t) })), tpl.mid, ...P.map((y, i) => fill(tpl.drop, { n: i + 1 })), tpl.drag_open, ...tiles.map((y) => fill(tpl.drag, { n: y.n + 1, answer: say(y.t) })), "</div>\n</div>\n</div>", br, "</div>");
+			return tips(out);
+		}
+		out.push(k.open);
+		P.forEach((y, i) => out.push(fill(k.col_open, { heading: say(y.t) }) + pic(y), ...tiles.filter((z) => z.n === i).map(() => fill(k.drop, { n: i + 1 })), k.col_close));
+		out.push(k.mid, ...tiles.map((z) => fill(k.drag, { n: z.n + 1, item: say(z.t) })), k.drag_col_close, ...Array.from({ length: P.length - 1 }, () => k.pad), k.close_inner, br, k.close);
+		return tips(out);
+	}
+
+	/** A drag and drop whose table carries its own answers, in the forms no other reader takes (dragAndDrop.keyed; env DDKEYED_OFF): answers in
+	 *  red beside a hint, a column headed «Correct», «… → [Correct: Line chart]» lines, gapped sentences over a list in the same order, a passage
+	 *  with its missing words in red over a word bank, «[correct] **word**» in each sentence, and rows sharing one label. */
+	static #dragKeyed({ bundle, tpl, renderInline }) {
+		const c = tpl?.keyed, k = tpl?.column, fib = tpl?.fib;
+		if (!c?.enabled || !k || !fib || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		if ((bundle?.extraTypes ?? []).some((x) => x !== bundle.type && !c.extra_types.includes(x))) return null;
+		const re = (p, f = "iu") => new RegExp(p, f), inline = renderInline ?? ((s) => s), at = [], L = this.#redLines(bundle.memberItems, at), fill = (t, v) => Utils.FillTemplate(t, v);
+		const bare = (s) => String(s ?? "").replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(), low = (s) => Utils.Fold(String(s).replace(/\*/g, "")).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+		const reds = (s) => [...String(s ?? "").matchAll(/\uE0D0([^\uE0D1]*)\uE0D1/g)].map((m) => m[1].trim()).filter(Boolean), clean = (s) => String(s).replace(/^\s*[•▪●◦]\s*/, "").replace(/^(\*\*)([^*]+)\1$/, "$2").replace(/\s+/g, " ").trim();
+		const T = L.filter((x) => x.table).map((x) => (x.table.block?.rows ?? x.table.rows ?? []).map((row) => row.map((y) => this.#redCell(String((typeof y === "string" ? y : y?.text) ?? ""))))), first = L.findIndex((x) => x.table), final = L.findLastIndex((x) => x.table);
+		if (!T.length || T.length > 2 || T.flat(2).some((y) => /\[IMAGE|\[LINK|https?:/.test(y))) return null;
+		// the lines round the table: the learner's words over it lead, the writer's red words are notes, the words under it are read after it
+		const lead = [], notes = [], asks = []; let stop = -1;
+		for (const [i, x] of L.entries()) {
+			if (x.table) continue;
+			if (/\[IMAGE|\[LINK|https?:/.test(x)) return null;
+			const b = bare(x), q = reds(x);
+			if (b && i < first && !re(c.button).test(q.join(" "))) { if (low(b)) lead.push(b); }
+			else if (b && i > first && i < final) return null;
+			else if (b && i > final && re(c.feedback).test(q.join(" "))) { asks.push(x.replace(/[\uE0D0\uE0D1]/g, " ").replace(/\s+/g, " ").trim()); continue; }
+			else if (b && i > final && !re(c.button).test(q.join(" "))) { stop = i; break; }
+			if (i && q.some((y) => !re(c.plain_mark).test(y))) notes.push(...q.filter((y) => !re(c.plain_mark).test(y)));
+		}
+		const said = L.filter((x) => !x.table).flatMap(reds).join(" ") + " " + T[0][0].flatMap(reds).join(" "), say = (s) => inline(clean(s)), br = tpl.button_row?.html ?? "", uniq = (a) => new Set(a.map(low)).size === a.length;
+		const close = (out, body) => { if (stop >= 0) bundle._unread = new Set(bundle.memberItems.map((x, i) => i).filter((i) => i > at[stop - 1])); if (notes.length) bundle.instructions = [...new Set([...(bundle.instructions ?? []), ...notes])]; if (asks.length) bundle.pictureAsks = [...new Set([...(bundle.pictureAsks ?? []), ...asks])]; return [...lead.map((t) => "<p>" + inline(t) + "</p>"), ...out, ...body].join("\n"); };
+		const match = (Q, A, spare = [], hints = [], top = []) => (Q.length < c.min_rows || Q.length !== A.length || !uniq(Q) || Q.some((y) => !low(y)) || A.some((y) => !low(y)) ? null : close(top, [tpl.open, ...Q.map((y) => fill(tpl.question, { label: say(y) })), tpl.mid, ...Q.map((y, i) => fill(tpl.drop, { n: A.findIndex((z) => low(z) === low(A[i])) + 1 })), tpl.drag_open, ...A.map((y, i) => fill(tpl.drag, { n: A.findIndex((z) => low(z) === low(y)) + 1, answer: say(y) + (hints[i] ? "</p><p>" + say(hints[i]) : "") })), ...spare.map((y, i) => fill(tpl.drag, { n: A.length + i + 1, answer: say(y) })), "</div>\n</div>\n</div>", br, "</div>"]));
+		// the words typed in the table's own first cell, over its column's name («[H3] Choosing charts / Match each scenario … / **Scenario**»)
+		const over = (s) => { const a = lines(s).map((y) => ({ b: bare(y), h: /\[\s*(h[2-6])\s*\]/i.exec(reds(y).join(" "))?.[1].toLowerCase() })).filter((y) => low(y.b) && !/^\*{0,2}\d{1,2}[A-Z]?\*{0,2}$/.test(y.b)); if (a.length && !a.at(-1).h && a.at(-1).b.replace(/\*/g, "").split(" ").length <= c.label_words) a.pop(); return a.map((y) => (y.h ? `<${y.h}>${say(y.b)}</${y.h}>` : `<p>${inline(y.b)}</p>`)); };
+		const gaps = (P, bank = null, list = false) => {
+			// P: paragraphs with each missing word between \uE0D2 and \uE0D3
+			const A = P.flatMap((y) => [...y.matchAll(/\uE0D2([^\uE0D3]*)\uE0D3/g)].map((m) => clean(m[1]))); if (A.length < c.min_rows || A.some((y) => !low(y) || y.split(" ").length > c.gap_words)) return null;
+			const no = (y) => A.findIndex((z) => low(z) === low(y)) + 1, tiles = bank ?? A; if (A.some((y) => !tiles.some((z) => low(z) === low(y)))) return null;
+			let far = A.length; return close([], [fill(fib.open, { autocheck: "" }), ...(list ? [fib.numbered_list.open] : []), ...P.map((y) => fill(list ? fib.numbered_list.item : fib.sentence, { text: inline(y.replace(/\uE0D2([^\uE0D3]*)\uE0D3/g, (m, w) => " \uE0D4" + no(clean(w)) + "\uE0D5 ").replace(/\s+/g, " ").replace(/\uE0D5 (?=[.,;:!?])/g, "\uE0D5").trim()).replace(/\uE0D4(\d+)\uE0D5/g, (m, n) => fill(fib.drop, { n })) })), ...(list ? [fib.numbered_list.close] : []), fib.mid, ...tiles.map((y) => fill(fib.drag, { n: no(y) || ++far, answer: say(y) })), fib.drags_close, fib.buttons, fib.close]);
+		};
+		const lines = (s) => String(s).split(/\n| \/ /).map((y) => y.trim()).filter((y) => y.replace(/[\uE0D0\uE0D1\s]/g, "")), rows = T[0], w = Math.max(...rows.map((y) => y.length));
+		if (T.length === 2) {
+			// «The hikers ______ through the valley.» one a row, then «trekked / strolled / …» in the same order, said to be the right one
+			const S = rows.flat().filter((y) => /_{3,}/.test(y)).map(bare), W = T[1].flat().flatMap(lines).map(bare).filter(Boolean);
+			return re(c.in_order).test(said + " " + L.filter((x) => !x.table).flatMap(reds).join(" ")) && rows.every((y) => y.length === 1) && rows.slice(1).every((y) => /_{3,}/.test(y[0])) && S.every((y) => y.match(/_{3,}/g).length === 1) && W.length === S.length && uniq(W) ? match(S, W) : null;
+		}
+		if (w === 1 || rows[0].length === 1) {
+			// «Ich spreche [correct] **Englisch** aber …»
+			const P = rows.flat(), mark = new RegExp("\uE0D0\\s*\\[\\s*correct\\s*\\]\\s*\uE0D1\\s*\\*\\*([^*]+?)\\s*\\*\\*", "giu");
+			if (w === 1 && P.length >= 2 && P.every((y) => y.search(mark) >= 0)) { const G = P.map((y) => y.replace(mark, "\uE0D2$1\uE0D3")); return G.some((y) => reds(y).length) ? null : gaps(G.map((y) => clean(y.replace(/\s+\/\s+/g, " "))), null, P.every((y) => /^\s*[•▪●◦]/.test(y))); }
+			// a passage with its missing words in red over a row of the words
+			if (rows.length === 2 && rows[0].length === 1 && rows[1].length >= c.min_rows && rows[1].every((y) => bare(y) && !reds(y).length)) {
+				const G = lines(rows[0][0]).map((y) => y.replace(/\uE0D0\s*\[?\s*([^\[\]\uE0D1]+?)\s*\]?\s*([.,;:!?]?)\s*\uE0D1/g, "\uE0D2$1\uE0D3$2")); return G.some((y) => reds(y).length) ? null : gaps(G, rows[1].map(bare));
+			}
+			return null;
+		}
+		// «Showing how your screen time changed over a week. → [Correct: Line chart]», one a line in a cell, the choices in another
+		const keyed = rows.flat().map((y) => lines(y).filter((z) => re("\uE0D0\\s*" + c.line_key).test(z))).filter((y) => y.length), one = rows.flat().find((y) => lines(y).filter((z) => re("\uE0D0\\s*" + c.line_key).test(z)).length >= c.min_rows);
+		if (one && keyed.length === 1) {
+			const Q = [], A = [];
+			for (const y of lines(one)) { const m = re("^(.*?)[\\s→:–-]*\uE0D0\\s*" + c.line_key + "\\s*([^\\]\uE0D1]+?)\\s*\\]?\\s*\uE0D1\\s*$").exec(y); if (m) { Q.push(bare(m[1])); A.push(m[2]); continue; } if (Q.length || bare(y)) return null; }
+			if (one === rows[0][0]) return null; const rest = rows.flat().filter((y) => y !== one).flatMap(lines).map(bare).filter(Boolean).map(clean), hit = rest.filter((y) => A.some((z) => low(z) === low(y))); if (new Set(hit.map(low)).size < new Set(A.map(low)).size) return null;
+			return match(Q, A, [], [], over(rows[0][0]));
+		}
+		if (rows.some((y) => y.length !== w)) return null;
+		const cell = (y, i) => ({ b: bare(y[i]), r: reds(y[i]) }), col = (i) => rows.slice(1).map((y) => cell(y, i));
+		// a column headed «Correct» in red, its answers in red, an empty column to fill and perhaps a list of the choices
+		const key = rows[0].findIndex((y) => /^\W*correct\b/i.test(reds(y).join(" ")) && !bare(y));
+		if (w > 2 && key > 0 && rows.length > c.min_rows && col(key).every((y) => !y.b && y.r.length === 1) && col(0).every((y) => y.b && !y.r.length)) {
+			const A = col(key).map((y) => y.r[0]), rest = rows[0].map((y, i) => i).filter((i) => i && i !== key).flatMap((i) => rows.slice(1).flatMap((y) => lines(y[i]))).map(bare).filter(Boolean), spare = rest.filter((y) => !A.some((z) => low(z) === low(y)));
+			if (rest.length && A.some((y) => !rest.some((z) => low(z) === low(y)))) return null;
+			return uniq(A) ? match(col(0).map((y) => y.b), A, [...new Set(spare)], [], over(rows[0][0])) : null;
+		}
+		if (w !== 2) return null;
+		// each answer in red beside its place, a hint typed after it («by the bridge. [Hint] where»)
+		const top = rows[0].some((y) => re(c.head).test(reds(y).join(" "))) ? 1 : 0, D = rows.slice(top), R = D.map((y) => ({ q: cell(y, 0), t: reds(y[1]).map((z) => z.replace(re(c.hint), " ").trim()).filter((z) => low(z)), h: bare(y[1]), tip: re(c.hint).test(reds(y[1]).join(" ")) }));
+		if (R.some((y) => y.t.some((z) => /^\[.*\]$/.test(z)))) return null;   // a request in brackets, not an answer
+		if (R.length >= c.min_rows && R.every((y) => y.q.b && !y.q.r.length && y.t.length && (!y.h || y.tip)) && re("correct").test(said) && uniq(R.map((y) => y.t.join(" ")))) return match(R.map((y) => y.q.b), R.map((y) => y.t.join(" ")), [], R.map((y) => y.h));
+		if (rows.flat().some((y) => reds(y).length)) return null;
+		// plain pairs whose request says the answers are in place, a second request (a pop-up of praise) beside it
+		if ((bundle.extraTypes ?? []).length && re(c.placed).test(said) && rows.every((y) => bare(y[0]) && bare(y[1])) && uniq(rows.map((y) => bare(y[1])))) return match(rows.map((y) => bare(y[0])), rows.map((y) => bare(y[1])));
+		// several rows under one label: the labels are the places
+		const P = []; for (const y of rows) { const a = bare(y[0]), b = bare(y[1]); if (!b || (!a && !P.length)) return null; if (a) P.push({ t: a, d: [] }); P.at(-1).d.push(b); }
+		if (P.length < 2 || P.length > 5 || P.some((y) => y.d.length < 2) || !re(c.placed).test(said) || !uniq(P.flatMap((y) => y.d))) return null;
+		return close([], [k.open, ...P.flatMap((y, i) => [fill(k.col_open, { heading: say(y.t) }), ...y.d.map(() => fill(k.drop, { n: i + 1 })), k.col_close]), k.mid, ...P.flatMap((y, i) => y.d.map((z) => fill(k.drag, { n: i + 1, item: say(z) }))), k.drag_col_close, ...Array.from({ length: P.length - 1 }, () => k.pad), k.close_inner, br, k.close]);
+	}
+
+	/** Typing quizzes whose answers the writer gave in the forms no other reader takes (typing.keyed; env TYPKEYED_OFF): a question column beside its
+	 *  answers (with side pictures, several right answers, or turned on its side), sentences with the missing word in red, «[blank] **gene** [correct]»,
+	 *  «____ [correct answer bay]», «Q ANSWER: A», «Q [typing] A», «3 [correct answer]» under its question, and a paragraph quiz's model answers. */
+	static #typingKeyed({ bundle, tpl, scTpl, templates, renderInline, run }) {
+		const c = tpl?.keyed, F = tpl?.table_form?.question_rows, ic = templates?.dragAndDrop?.images, ma = tpl?.model_answers;
+		if (!c?.enabled || !F || !ic || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		if ((bundle?.extraTypes ?? []).some((x) => x !== bundle.type)) return null;
+		const re = (k, f = "iu") => new RegExp(c[k], f), inline = renderInline ?? ((s) => s), at = [], L = this.#redLines(bundle.memberItems, at), fill = (t, v) => Utils.FillTemplate(t, v);
+		const bare = (s) => String(s ?? "").replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(), has = (s) => /[\p{L}\p{N}]/u.test(s), words = (s) => s.split(" ").length;
+		const reds = (s) => [...String(s ?? "").matchAll(/\uE0D0([^\uE0D1]*)\uE0D1/g)].map((m) => m[1].trim()).filter(Boolean), bul = /^\s*(?:[•●▪‣◦]|\*(?!\*))\s*/u, linked = /\[IMAGE|\[LINK|https?:/;
+		const said = String(L[0]?.table ? "" : reds(L[0]).join(" ")).toLowerCase();
+		if (!L.length || L[0].table || !re("request").test(said) || re("refuse").test(said)) return null;
+		const auto = (tpl.autocheck_words ?? []).some((w) => said.includes(w)), lead = bare(L[0]) ? [bare(L[0])] : [], asks = [], shown = [bare(L[0])];
+		const half = { "½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅕": "1/5", "⅙": "1/6", "⅛": "1/8" }, esc = (s) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+		const clean = (s) => s.replace(/\*+/g, "").replace(/[½¼¾⅓⅔⅕⅙⅛]/g, (x) => half[x]).replace(/\s+/g, " ").trim();
+		const alts = (s, all = false) => [...new Set(clean(s).split(all ? /[,.]\s+/ : /\s+or\s+|\s\/\s|(?<=\p{L})\s*\/\s*(?=\p{L})/iu).map((x) => x.trim()).filter(Boolean))];
+		const input = (A) => fill(tpl.input, { answer: esc([...new Set(A.flatMap((x) => /^\$?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(x) ? [x, x.replace(/,/g, "")] : [x]))].join("||")) }), good = (A) => A.length > 0 && A.every((x) => has(x) && words(x) <= c.answer_words);
+		const pic = (y) => { const u = /https?:[^\s\]\u{1f534}\uE0D1]+/u.exec(y)?.[0], f = u ? this.#accImageFilename(u, ic, ic) : null; return f ? this.#ddImage({ url: u, filename: f, label: "" }, ic, run) : ""; };
+		const done = (body, stop) => { if (stop < L.length) bundle._unread = new Set(bundle.memberItems.map((x, i) => i).filter((i) => i > at[stop - 1])); if (asks.length) bundle.pictureAsks = [...new Set([...(bundle.pictureAsks ?? []), ...asks])]; bundle._shownToo = shown.filter(Boolean).join("\n"); return [...lead.map((t) => "<p>" + inline(t) + "</p>"), ...body].join("\n"); };
+		const quiz = (rows, stop, top = [], numbered = false) => done([...top, fill(F.open, { autocheck: auto ? tpl.autocheck_class : "" }), ...(numbered ? [tpl.numbered_list.open, ...rows.map((y) => fill(tpl.numbered_list.item, { row: y })), tpl.numbered_list.close] : rows), F.close, tpl.buttons, tpl.group_close], stop);
+		const pair = (q, A) => fill(F.row, { question: q, input: input(A) }), gapRow = (t) => fill(tpl.row, { text: t.split("\uE0D4").map((y) => inline(y)).join("<br />").replace(/\uE0D2([^\uE0D3]*)\uE0D3/g, (m, a) => input(JSON.parse(decodeURIComponent(a)))) }), gap = (A) => " \uE0D2" + encodeURIComponent(JSON.stringify(A)) + "\uE0D3 ";
+		const tidy = (s) => s.replace(/\s+/g, " ").replace(/\uE0D3 (?=[.,;:!?])/g, "\uE0D3").trim();
+		const ti = L.findIndex((x) => x.table), tables = L.filter((x) => x.table).length;
+		if (ti > 0) {
+			let grid = ti; if (tables > 2 || (tables === 2 && !L[ti + 1]?.table)) return null;
+			const cells = (x) => (x.table.block?.rows ?? x.table.rows ?? []).map((row) => row.map((y) => this.#redCell(String((typeof y === "string" ? y : y?.text) ?? "")))), top = [];
+			for (const x of L.slice(1, ti)) { if (linked.test(x)) return null; const b = bare(x); if (b) lead.push(b); }
+			if (tables === 2) { const p = cells(L[ti]).flat(); if (p.length !== 1 || !pic(p[0]) || has(bare(p[0]).replace(/\[LINK:[^\]]*\]|https?:\S+/g, ""))) return null; top.push(pic(p[0])); grid = ti + 1; }
+			let rows = cells(L[grid]), w = rows[0]?.length ?? 0; if (rows.length < 2 || rows.some((y) => y.length !== w)) return null;
+			let stop = grid + 1; while (stop < L.length && !L[stop].table && !bare(L[stop]) && re("button").test(reds(L[stop]).join(" "))) stop++;
+			const words0 = (y) => bare(y).replace(/\[LINK:[^\]]*\]|https?:\S+/g, " ").replace(/\s+/g, " ").trim(), lines = (s) => String(s).split(/\n| \/ /).map((y) => y.trim()).filter((y) => has(bare(y)));
+			// turned on its side: «image ║ … ║ …», «Question ║ … ║ …», «Answer ║ … ║ …»
+			const side = rows.map((y) => (!bare(y[0]) && /^\W*(image|question|answer)s?\W*$/i.exec(reds(y[0]).join(" "))?.[1].toLowerCase()) || ""), qi = side.indexOf("question"), ai = side.indexOf("answer");
+			if (qi >= 0 && ai >= 0 && side.every(Boolean)) {
+				const n = rows[0].map((y, i) => i).slice(1), Q = n.map((i) => words0(rows[qi][i])), A = n.map((i) => alts(words0(rows[ai][i])));
+				if (Q.some((y) => !has(y)) || !A.every(good)) return null;
+				return quiz(n.map((i, k) => { const p = side.indexOf("image") >= 0 ? pic(rows[side.indexOf("image")][i]) : "", b = tidy(Q[k].replace(/_{3,}(?:\s*_{3,})*/, () => gap(A[k]))), body = /\uE0D2/.test(b) ? gapRow(b) : pair(inline(Q[k]), A[k]); return (p ? p + "\n" : "") + body; }), stop, top);
+			}
+			// a column that holds one picture and nothing else stands beside the quiz
+			for (let i = w - 1; i >= 0; i--) { const full = rows.map((y) => y[i]).filter((y) => y.replace(/[\uE0D0\uE0D1\s]/g, "")); if (w > 2 && full.length <= 1 && !full.some((y) => words0(y))) { if (full[0]) { const p = pic(full[0]); if (!p) return null; top.push(p); } rows = rows.map((y) => y.filter((z, j) => j !== i)); w--; } }
+			// sentences with their missing words in red, a picture beside each perhaps
+			const withPic = w === 2 && rows.every((y) => !words0(y[0]) && pic(y[0])), S = w === 1 ? rows.map((y) => y[0]) : withPic ? rows.map((y) => y[1]) : null;
+			if (S) {
+				if (S.length < 2 || S.some((y) => linked.test(y) || !bare(y) || !reds(y).length || reds(y).some((z) => /[\[\]]/.test(z) || !good(alts(z))))) return null;
+				return quiz(S.map((y, i) => { const t = gapRow(tidy(y.replace(bul, "").replace(/\uE0D0([^\uE0D1]*)\uE0D1/g, (m, a) => gap(alts(a))))); return withPic ? '<div class="row">\n<div class="col-md-4 col-12 paddingR">\n' + pic(rows[i][0]) + '\n</div>\n<div class="col-md-8 col-12 paddingL">\n' + t + "\n</div>\n</div>" : t; }), stop, top);
+			}
+			if (w !== 2) return null;
+			const label = (y) => (reds(y).join(" ") + " " + words0(y)).trim(), named = re("heading").test(label(rows[0][0])) || re("heading").test(label(rows[0][1])), all = /\ball\s+apply\b/i.test(label(rows[0][1])), cap = (y) => /^\p{Lu}/u.test(words0(y));
+			const head = named || (cap(rows[0][0]) && cap(rows[0][1]) && rows.slice(1).every((y) => /^\p{Ll}/u.test(words0(y[0])) && /^\p{Ll}/u.test(words0(y[1])))), D = rows.slice(head ? 1 : 0); if (head) shown.push(...rows[0].map(label));
+			const R = D.map((y) => ({ q: lines(String(y[0]).replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\[LINK:[^\]]*\]|https?:\S+/g, " ")).map((z) => z.replace(/\s+/g, " ").trim()), p: pic(y[0]), n: linked.test(y[0]), a: alts(reds(y[1]).length ? reds(y[1]).join(" ") : bare(y[1]), all), ok: !linked.test(y[1]) && !(reds(y[1]).length && bare(y[1])) }));
+			if (R.length < c.min_rows || R.some((y) => !y.q.length || !y.ok || (y.n && !y.p) || !good(y.a)) || D.some((y) => reds(y[0]).some((z) => !/^\W*image\W*$/i.test(z)))) return null;
+			return quiz(R.map((y) => { const q = y.q.slice(1).every((z) => bul.test(z)) && y.q.length > 1 ? inline(y.q[0].replace(bul, "")) + "</p>\n<ul>\n" + y.q.slice(1).map((z) => "<li>" + inline(z.replace(bul, "")) + "</li>").join("\n") + "\n</ul>" : y.q.map((z) => inline(z.replace(bul, ""))).join("<br />"), t = pair(q, y.a).replace(/<\/ul><\/p>/g, "</ul>"); return (y.p ? y.p + "\n" : "") + t; }), stop, top);
+		}
+		// LINES
+		const num = /^\s*(?:\uE0D0\s*\[\s*Q\s*\d+\s*\]\s*\uE0D1\s*)?(\d{1,2})[.)]?\s*(?=\S)/u, B = L.slice(1);
+		// a paragraph quiz: each numbered question with its model answer under it
+		if (re("paragraph").test(said) && scTpl?.row && ma) {
+			const Q = []; let stop = L.length;
+			for (const [i, x] of B.entries()) {
+				const b = bare(x); if (!has(b)) { if (linked.test(x)) { stop = i + 1; break; } continue; }
+				const n = /^\s*(\d{1,2})[.)]\s*/.exec(b) ?? /^\s*(\d{1,2})\s*(?=\p{Lu})/u.exec(b);
+				if (n && +n[1] === Q.length + 1) { Q.push({ q: b.slice(n[0].length), a: [] }); continue; }
+				if (!Q.length) { if (linked.test(x)) return null; lead.push(b); continue; }
+				if (linked.test(x) || /^merge\s+item/i.test(b) || (Q.at(-1).a.length && /^\*\*.*\*\*$/.test(b))) { stop = i + 1; break; }
+				Q.at(-1).a.push(b);
+			}
+			if (Q.length < c.min_rows || Q.some((y) => !y.a.length)) return null;
+			return done([scTpl.open, ...Q.map((y, i) => fill(scTpl.row, { question: (i + 1) + ". " + inline(y.q) })), ma.answer_open, "<ol>", ...Q.map((y) => "<li>" + y.a.map((z) => inline(z.replace(bul, ""))).join("<br />") + "</li>"), "</ol>", ma.answer_close, scTpl.close ?? "</div>"], stop);
+		}
+		const rows = []; let hold = [], n = 0, stop = L.length, nums = 0;
+		const text = (s) => s.replace(bul, "").replace(num, "");
+		for (const [i, x] of B.entries()) {
+			const q = reds(x), b = bare(x);
+			if (q.length && re("button").test(q.join(" ")) && words(b) <= 3) continue;
+			if (linked.test(x)) { if (!rows.length) return null; stop = i + 1; break; }
+			// «Both parents carry a [blank] **gene** [correct] for eye colour», «… falls into a **discrete class [or category]** [Correct].»
+			let g = x.replace(/\*\*\s*(answer\s*:)\s*/i, "$1 **").replace(/(?:\uE0D0\s*\[\s*blank\s*\]\s*\uE0D1\s*)?\*\*([^*]+?)\s*\*\*\s*\uE0D0\s*\[?\s*correct(?:\s+or\s+([^\]\uE0D1]+?))?\s*\]?\s*\uE0D1/giu, (m, a, z) => { const o = /^(.*?)\s*(\S+)\s*\[\s*or\s+([^\]]+)\]$/.exec(a); return gap([...new Set(o ? [o[1] + " " + o[2], o[1] + " " + o[3], o[1] + " " + o[2] + " or " + o[3]] : [clean(a), ...(z ? [clean(z)] : [])])].map((y) => y.trim())); });
+			// «Then headed down towards the ______. [correct answer bay]»
+			const k = /\uE0D0\s*\[?\s*correct\s+answers?\s*[:=]?\s*\uE0D1?\s*([^\]\uE0D0\uE0D1]+?)\s*\uE0D0?\s*\]?\s*\uE0D1/iu.exec(g); if (k && /_{3,}/.test(g) && (g.match(/_{3,}/g).length === 1)) g = g.replace(k[0], " ").replace(/\*{0,2}_{3,}\*{0,2}/, () => gap(alts(k[1])));
+			if (/\uE0D2/.test(g)) {
+				g = g.replace(/\uE0D0([^\uE0D1]*)\uE0D1/g, (m, a) => (/^\s*[–—]\s*$/.test(a) ? " " + a.trim() + " " : re("plain").test(a) ? " " : m)); if (reds(g).length) return null; const t = tidy(g.replace(/\*\*/g, " ")); const h = hold; hold = []; const l = h.at(-1);
+				if (l && num.test(l) && !num.test(t)) { rows.push(...h.slice(0, -1).map((y) => fill(tpl.row, { text: inline(y) })), gapRow(l + "\uE0D4" + t)); } else rows.push(...h.map((y, z) => (rows.length || n || (z === h.length - 1 && /,\W*$/.test(y)) ? fill(tpl.row, { text: inline(y) }) : (lead.push(y), ""))).filter(Boolean), gapRow(t)); n += t.split("\uE0D2").length - 1; continue;
+			}
+			// «125.675 (to 2dp) ANSWER: 125.68», «**你是老师。** [typing] ni shi laoshi ma?», «3 [correct answer]» under its question
+			const one = q.length === 1 ? /^\W*(?:correct\s+)?answers?\s*[:=]\s*(.+?)\]?$/i.exec(q[0]) : null, ty = /^(.*\S)\s*\uE0D0\s*\[\s*typing\s*\]\s*\uE0D1\s*(\S[^\uE0D0]*)$/u.exec(x), un = /^\s*(\S[^\uE0D0]*?)\s*\uE0D0\s*\[?\s*correct(?:\s+answer)?\s*\]?\s*\uE0D1\s*$/iu.exec(x);
+			let Qt = null, A = null; if (one && has(b)) { Qt = b; A = [clean(one[1])]; } else if (ty) { Qt = bare(ty[1]); A = [clean(ty[2])]; } else if (un && hold.length) { Qt = hold.pop(); A = alts(un[1]); }
+			if (Qt !== null) { if (!good(A) && !(ty && words(A[0]) <= c.typed_words)) return null; for (const y of hold) { if (rows.length) return null; lead.push(y); } hold = []; if (num.test(Qt)) nums++; rows.push(pair(inline(text(Qt)), A)); n++; continue; }
+			if (q.length && !has(b)) { if (/\bCS\s*:/i.test(q.join(" "))) asks.push(q.join(" ")); else if (!re("plain").test(q.join(" "))) return null; continue; }
+			if (q.some((y) => !re("plain").test(y) && !/^\[?\s*Q\s*\d+\s*\]?$/i.test(y))) return null;
+			if (has(b)) hold.push(b);
+		}
+		if (n < c.min_gaps) return null;
+		if (hold.length && !hold.every((y) => /^\**\s*word\s*bank/i.test(y))) return null;
+		lead.push(...hold);
+		return quiz(rows, stop, [], nums === rows.length);
+	}
+
+	/** A quiz with every question's right answer given, in the forms no other reader takes (multiChoiceQuiz.keyed; env QUIZKEYED_OFF): lists with
+	 *  «[correct]» / ✅ on the choices, «[Answer B]» under them, «sentence [Multichoice yes/no - correct answer YES]», a row for each question. */
+	static #quizKeyed({ bundle, tpl, templates, renderInline, run }) {
+		const c = tpl?.keyed, ic = templates?.dragAndDrop?.images;
+		if (!c?.enabled || !ic || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
+		const penvQ = (typeof process !== "undefined" && process.env) || {}, re = (k, f = "iu", o = c) => new RegExp(k === "answer_line" ? o.form : o[k], f), at = [], ind = [], L = this.#redLines(bundle.memberItems, at, ind), has = (s) => /[\p{L}\p{N}]/u.test(s), inline = renderInline ?? ((s) => s);
+		const bare = (s) => String(s ?? "").replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(), reds = (s) => [...String(s ?? "").matchAll(/\uE0D0([^\uE0D1]*)\uE0D1/g)].map((m) => m[1].trim()).filter(Boolean), linked = /\[IMAGE|\[LINK|https?:/;
+		const tick = /\u2705/u, right = (t) => re("right").test(t), wrong = (t) => re("wrong").test(t), asked = (t) => re("request").test(t) && !re("refuse").test(t);
+		if (L.length < 2 || L[0].table) return null;
+		const said = L.filter((x) => !x.table).flatMap(reds).filter(asked)[0]; if (!said || (!asked(reds(L[0]).join(" ")))) return null;
+		const auto = (tpl.autocheck_words ?? ["auto"]).some((w) => String(reds(L[0]).join(" ")).toLowerCase().includes(w)), lead = [], Q = [], asks = [], pics = []; let stop = L.length, cur = null;
+		// one choice: its words, and whether it is right (null = the writer's mark is neither)
+		const choice = (x) => { const q = reds(x).filter((y) => /[\p{L}\p{N}\u2705]/u.test(y)), t = bare(x), ok = tick.test(x) || q.some(right), no = q.some(wrong); if ((ok && no) || q.some((y) => !right(y) && !wrong(y) && !tick.test(y)) || linked.test(x)) return null; return { text: t.replace(/\u2705/gu, "").replace(/^\s*[•●▪]\s*/u, "").replace(/\(\s*\)?\s*$/, "").replace(/\s+/g, " ").trim(), correct: ok, no }; };
+		const ti = L.findIndex((x) => x.table);
+		if (ti > 0 && L.filter((x) => x.table).length === 1) {
+			for (const x of L.slice(0, ti)) { if (linked.test(x)) return null; const b = bare(x); if (b) lead.push(b); }
+			let rows = (L[ti].table.block?.rows ?? L[ti].table.rows ?? []).map((row) => row.map((y) => this.#redCell(String((typeof y === "string" ? y : y?.text) ?? "")))); const w = rows[0]?.length ?? 0;
+			if (w < 2 || rows.some((y) => y.length !== w)) return null;
+			if (rows[0].every((y) => !bare(y).replace(/[()\s]/g, ""))) rows = rows.slice(1);
+			for (const y of rows) {
+				const b = bare(y[0]), u = /https?:[^\s\]\u{1f534}\uE0D1]+/u.exec(y[0])?.[0]; let stem;
+				if (u) { const f = this.#accImageFilename(u, ic, ic); if (has(b.replace(/\[LINK:[^\]]*\]|https?:\S+/g, "").replace(/\d+(?:\.\d+)?\s*(?:min|sec)\b/gi, ""))) return null; pics.push({ u, f: f ?? "image" }); { const w0 = b.replace(/\[LINK:[^\]]*\]|https?:\S+|[•●▪]/gu, "").trim() || (/\d+(?:\.\d+)?\s*(?:min|sec)\b/i.exec(y[0])?.[0] ?? ""); if (w0) asks.push("[image] for question " + pics.length + ": " + w0); } stem = ["\uE0D5" + (pics.length - 1) + "\uE0D5"]; }
+				else { if (!has(b) || reds(y[0]).some((z) => !re("plain").test(z))) return null; stem = [b]; }
+				const parts = w > 2 ? y.slice(1).map((z) => z.replace(/\n| \/ /g, " ")) : String(y[1]).replace(/\(\s*\uE0D0\s*correct\s*\uE0D1\s*\)/giu, "\uE0D0correct\uE0D1").split(/\n| \/ /); let fb = ""; const opts = [];
+				for (const z of parts) { if (!has(z)) continue; const q = reds(z); if (!has(bare(z)) && q.every((m) => re("plain").test(m))) continue; if (w === 2 && opts.length > 1 && q.some((m) => /auto\s*-?\s*check|feedback/i.test(m))) { fb = bare(z).replace(/^correct\s*[.:!]\s*/i, ""); continue; } const o = choice(z); if (!o || !o.text) return null; opts.push(o); }
+				if (opts.length < 2) return null; if (fb) for (const o of opts) if (o.correct) o.fb = fb; Q.push({ stem, options: opts });
+			}
+			stop = ti + 1; while (stop < L.length && !L[stop].table && /\b(?:button|check|reset)\b/i.test(reds(L[stop]).join(" "))) stop++;
+		} else {
+			if (ti > 0) return null;
+			let style = "";
+			for (const [i, x0] of L.entries()) {
+				const x = String(x0), q = reds(x), b = bare(x), all = q.join(" ");
+				// «we saw a boat on the lake [Multichoice yes/no - correct answer NO]», «… safety ropes. [correct answer] Yes»
+				const yn = /\byes\s*\/\s*no\b.*\bcorrect\s+answers?\b/i.test(x) ? /\bcorrect\s+answers?\W*(yes|no)\W*$/iu.exec(x) : re("yes_no_ask").test(said) ? /^\W*(?:.*\S)?\s*\uE0D0\s*\[?\s*correct\s+answers?\s*\]?\s*\uE0D1\W*(yes|no)\W*$/iu.exec(x) : null;
+				// «Road sign: Ōpuke Thermal Pools [Answer options: Everyone, Children, Families] [correct answer Everyone]», «Purpose is the reason … [correct answer True]»
+				const own = yn || (c.answer_line?.enabled && !penvQ[c.answer_line.env] && !b && (i < 3 && !cur ? new RegExp(c.answer_line.how_shown, "iu").test(all) : cur?.options.length && re("answer_line", "iu", c.answer_line).test(all))) ? null : /\bcorrect\s+answers?\s*[:=]?\s*\uE0D1?\s*([\p{L}\p{N}][^\]\uE0D0\uE0D1]*?)\s*\uE0D0?\s*\]?\s*\uE0D1\W*$/iu.exec(x);
+				if (own) {
+					const op = /\[\s*(?:answer\s+)?options?\s*:\s*([^\]\uE0D1]+)\]/iu.exec(all), an = own[1].trim().toLowerCase(), list = op ? op[1].split(/\s*[,;/]\s*/).map((y) => y.trim()).filter(Boolean) : /^(?:true|false)$/.test(an) ? ["True", "False"] : null;
+					const t = x.slice(0, x.search(/\uE0D0[^\uE0D1]*(?:\[\s*(?:answer\s+)?options?\s*:|correct\s+answer)/iu)).replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/^\s*\d{1,2}[.)]?\s+(?=\p{L})/u, "").replace(/\[\s*(?:answer\s+)?options?\s*:[^\]]*\]?/iu, "").replace(/\s+/g, " ").trim();
+					if (!list || !has(t) || list.length < 2 || list.filter((y) => y.toLowerCase() === an).length !== 1) return null;
+					Q.push({ stem: [t], options: list.map((y) => ({ text: y, correct: y.toLowerCase() === an })), yn: true }); continue;
+				}
+				if (yn) { const t = (i === 0 && !bare(x).replace(/\b(?:yes|no)\b/i, "").trim() ? this.#cellText(String(bundle.prevItemText ?? "")).replace(/\[[^\]]*\]/g, " ") : "") + x.slice(0, x.search(/\uE0D0(?=[^\uE0D1]*correct\s+answer)/iu)).replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(); if (!has(t)) return null; const y = /yes/i.test(yn[1]); Q.push({ stem: [t], options: [{ text: "Yes", correct: y }, { text: "No", correct: !y }], yn: true }); continue; }
+				if (i === 0) { if (b) lead.push(b); continue; }
+				if (i < 3 && !cur && !b && c.answer_line?.enabled && !penvQ[c.answer_line.env] && new RegExp(c.answer_line.how_shown, "iu").test(all)) continue;   // «correct answers are highlighted»
+				if (!has(b) && q.some((y) => /\bCS\s*:/i.test(y)) && /\[\s*image/i.test(all)) { asks.push(all); continue; }
+				if (linked.test(x) || (q.length && !asked(all) && re("other").test(all))) { if (!Q.length || re("another").test(all)) return null; stop = i; break; }   // another task under it: the box is parted first (box_split.two_tasks)
+				if (!has(b)) {
+					const key = /^\W*(?:correct\s+)?answers?\s*[:=]?\s*\(?([A-F])\)?\W*$/i.exec(all);
+					if (key && cur && !cur.options.some((o) => o.correct)) { const o = cur.options["ABCDEF".indexOf(key[1].toUpperCase())]; if (!o) return null; o.correct = true; continue; }
+					if (!has(all) || re("plain").test(all) || asked(all) || re("button").test(all) || re("feedback").test(all)) continue;
+					if (style === "l" && c.answer_line?.enabled && !penvQ[c.answer_line.env] && /^\W*correct\s+answers?\s*:\W*$/i.test(all)) continue;   // the key left open
+					if (right(all) && cur?.options.length && !cur.options.some((o) => o.correct)) { cur.options.at(-1).correct = true; continue; }
+					return null;
+				}
+				if (q.length && re("button").test(all)) continue;
+				if (q.some((y) => re("feedback").test(y))) { const o = cur?.options.filter((z) => z.correct) ?? []; if (o.length !== 1) return null; o[0].fb = b; continue; }
+				const s = x.replace(/\uE0D0([^\uE0D1]*)\uE0D1/g, (m, a) => (right(a) || wrong(a) || tick.test(a) ? m : re("plain").test(a) || /^\W*Q\s*\d+\W*$/i.test(a) ? " " : m)).replace(/\s+/g, " ").trim(), t = s.replace(/^(?:\uE0D0[^\uE0D1]*\uE0D1|\u2705|\*|\s)+/u, ""), n = /^(\d{1,2})[.)]\s*/.exec(t), l = /^([A-Fa-f])[.)]\s*/.exec(t), d = /^[•●▪]/u.test(t), label = /^\W*(?:question\s*)?\d+\W*$/i;
+				const isQ = /\uE0D0\s*\[?\s*Q\s*\d+/iu.test(x) || /^\**\s*question\s*\d+/i.test(t), inner = ind[i] > 0, no = cur?.options.length ?? 0;
+				if (l || d || (n && !isQ && cur && style !== "l" && style !== "d" && (inner ? style !== "n" : +n[1] === no + 1 && (no < 2 || +n[1] !== Q.length + 1 || q.some((y) => right(y) || wrong(y)))))) {
+					if (!cur) return null; const st = l ? "l" : d ? "d" : inner ? "i" : "n"; if (no && style !== st) return null; style = st;
+					for (const part of d ? s.split(/(?=[•●▪])/u).filter(has) : [s]) { const o = choice(part); if (!o) return null; o.text = o.text.replace(l ? /^[A-Fa-f][.)]\s*/ : n ? /^\**\s*\d{1,2}[.)]\s*/ : /^/, (m) => (m.startsWith("**") ? "**" : "")); if (!has(o.text)) return null; cur.options.push(o); }
+					continue;
+				}
+				if (n || isQ) { style = ""; cur = { stem: [bare(s).replace(/^\**\s*question\s*\d+\s*[:.]?\s*\**\s*/i, "")], options: [] }; if (label.test(cur.stem[0])) return null; Q.push(cur); continue; }
+				if (!Q.length) { if (q.some((y) => !re("plain").test(y))) return null; lead.push(b); continue; }
+				// a question with no number after an answered one, its lettered choices under it (keyed.answer_line; env QUIZANSLINE_OFF)
+				if (c.answer_line?.enabled && !penvQ[c.answer_line.env] && style === "l" && (cur.options.some((o) => o.correct) || !cur.options.length)) {
+					const near = [1, 2].find((k) => /^\W*A[.)]\s/.test(bare(L[i + k])));
+					if (near) { if (cur.options.length) { cur = { stem: [b], options: [] }; Q.push(cur); } else cur.stem.push(b); continue; }
+				}
+				return null;
+			}
+		}
+		const unkeyed = Q.filter((x) => x.options.length > 1 && !x.options.some((o) => o.correct)), openOne = c.answer_line?.enabled && !penvQ[c.answer_line.env] && Q.length > 2 && unkeyed.length === 1 && L.some((x) => !x.table && /^\W*correct\s+answers?\W*$/i.test(reds(x).join(" ")) && !bare(x)) ? unkeyed[0] : null;
+		if (c.answer_line?.enabled && !penvQ[c.answer_line.env] && Q.some((x) => !/^\W*\d/.test(x.stem[0])) && Q.filter((x) => /^\s*\d{1,2}[.)]\s/.test(x.stem[0])).length > 2) for (const x of Q) x.stem[0] = x.stem[0].replace(/^\s*\d{1,2}[.)]\s+/, "");
+		if (openOne) asks.push("the writer gave no right answer for «" + openOne.stem.at(-1) + "»");   // «Correct answer:» left open
+		if (Q.length < c.min_questions || Q.some((x) => x.options.length < 2 || (x !== openOne && !x.options.some((o) => o.correct)) || (x.options.every((o) => o.correct) && !Q.some((y) => y.options.some((o) => o.no))))) return null;
+		if (stop === L.length && (bundle.extraTypes ?? []).some((x) => x !== bundle.type && x !== "hint" && x !== "modal")) return null;
+		const html = this.#looseQuiz({ questions: Q, auto, some: true }, tpl, renderInline); if (!html) return null;
+		if (stop < L.length) { bundle._unread = new Set(bundle.memberItems.map((x, i) => i).filter((i) => i > at[stop - 1])); }
+		if (asks.length) bundle.pictureAsks = [...new Set([...(bundle.pictureAsks ?? []), ...asks])];
+		bundle._shownToo = Q.some((x) => x.yn) ? L.filter((x) => !x.table).map(bare).join("\n") : bare(L[0]);
+		return [...lead.map((t) => "<p>" + inline(t) + "</p>"), html.replace(/<p class="mcqQuestionText">\uE0D5(\d+)\uE0D5<\/p>/g, (m, i) => this.#ddImage({ url: pics[+i].u, filename: pics[+i].f, label: "" }, ic, run))].join("\n");
+	}
+
+	/** Flip cards whose two sides the writer gave in the forms no other reader takes (flipCard.keyed; env FLIPKEYED_OFF): sides named on lines or in cells,
+	 *  one word for every front over a list of backs, a picture on one side and words on the other, a row of pictures over a row of words. */
+	static #flipKeyed({ bundle, tpl, templates, renderInline, run }) {
+		const c = tpl?.keyed, ic = templates?.dragAndDrop?.images;
+		if (!c?.enabled || !ic || (typeof process !== "undefined" && process.env && process.env[c.env]) || (bundle.extraTypes ?? []).some((x) => x !== bundle.type && !(c.extra_types ?? []).includes(x))) return null;
+		const re = (k) => new RegExp(c[k], "iu"), at = [], L = this.#redLines(bundle.memberItems, at), inline = renderInline ?? ((s) => s), has = (s) => /[\p{L}\p{N}]/u.test(s), bul = /^\s*(?:[•●▪‣◦]\s*|\*\s+)/u;
+		const bare = (s) => String(s ?? "").replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(), reds = (s) => [...String(s ?? "").matchAll(/\uE0D0([^\uE0D1]*)\uE0D1/g)].map((m) => m[1].trim()).filter(has), url = /https?:[^\s\]\u{1f534}\uE0D1]+/u;
+		const asks = [], lead = [], shown = []; let stop = L.length;
+		if (!L.length) return null;
+		// one face of a card, from its lines; null = something in it has no place
+		const face = (lines, front) => {
+			const out = [], pics = []; let li = [], ask = "", n = 0; const shut = () => { if (li.length) out.push("<ul>", ...li, "</ul>"); li = []; };
+			const placed = () => { const p = this.#ddImage({ url: "", filename: "image", label: "" }, ic, run); if (!pics.length) pics.push(p); };
+			for (const raw of lines) {
+				let x = String(raw); const u = url.exec(x)?.[0];
+				if (u) { const f = this.#accImageFilename(u, ic, ic); if (!f) return null; pics.push(this.#ddImage({ url: u, filename: f, label: "" }, ic, run)); x = x.replace(/(?:__[^_]*__)?\s*\[LINK:[^\]]*\]/g, " ").replace(/\[?https?:[^\s\uE0D0\uE0D1]+/g, " "); }
+				if (/\[LINK|\[IMAGE/.test(x)) return null;
+				for (const q of reds(x)) {
+					if (re("side").test(q) || re("plain").test(q)) continue;
+					if (re("sound_tag").test(q)) { out.push(c.sound); ask += (ask ? " " : "") + q; continue; }
+					if (re("picture").test(q)) { if (!u) placed(); if (!u || q.replace(re("picture"), "").replace(/[^\p{L}]/gu, "").length > 8) ask += (ask ? " " : "") + q; continue; }
+					if (pics.length || u) { ask += (ask ? " " : "") + q; continue; }
+					return null;
+				}
+				const t = bare(x).replace(/^\W*t\b\s+(?=\p{Lu})/u, "").replace(/\s+(?=\**[.!?]\**$)/, ""); if (!has(t) || (!/\s/.test(t) && t.length > 15 && /[=&?%/]/.test(t))) continue;
+				if (bul.test(t)) { li.push("<li>" + inline(t.replace(bul, "")) + "</li>"); continue; }
+				shut(); const w = t.replace(/\*/g, ""), hd = /^\*\*([^*]+?):\s*\*\*\s*(\S.*)$/.exec(t);
+				if (hd && !front) { out.push(Utils.FillTemplate(c.title, { text: inline(hd[1]) }), "<p>" + inline(hd[2]) + "</p>"); n++; continue; }
+				out.push(front && !n && w.split(/\s+/).length <= c.title_words && !/[.,;]$/.test(w) ? Utils.FillTemplate(c.title, { text: inline(w) }) : "<p>" + inline(t) + "</p>"); n++;
+			}
+			shut(); if (ask) asks.push(ask);
+			return pics.length || out.length ? { html: [...pics, ...out].join("\n"), pic: pics.length > 0 } : null;
+		};
+		const cards = []; const push = (f, b) => { const F = face(f, true), B = F && face(b, false); if (!F || !B) return false; cards.push({ F, B }); return true; };
+		const said = L[0].table ? "" : reds(L[0]).join(" "), tables = L.map((x, i) => (x.table ? i : -1)).filter((i) => i >= 0);
+		const side = (q) => { const f = re("front").test(q), b = re("back").test(q); return f !== b ? (f ? "f" : "b") : ""; };
+		if (tables.length) {
+			if (tables[0] > 2 || (!said && !tables.length)) return null;
+			const split = (y) => String(y).split(/\n| \/ /).filter((z) => z.replace(/[\uE0D0\uE0D1\s]/g, ""));
+			let last = -1;
+			for (const ti of tables) {
+				const links = (L[ti].table.block?.links ?? L[ti].table.links ?? []).filter((l) => /^https?:/i.test(String(l?.target ?? "")) && has(String(l?.text ?? "")) && !/https?:/.test(l.text));
+				// a picture's address behind the words of its cell
+				const linkCell = (z) => { const l = url.test(z) ? null : links.find((y) => z.includes(y.text) && !has(bare(z).replace(y.text, ""))); if (l) shown.push(l.text); return l ? z.replace(l.text, " ") + " " + l.target : z; };
+				let rows = (L[ti].table.block?.rows ?? L[ti].table.rows ?? []).map((row) => row.map((y) => linkCell(this.#redCell(String((typeof y === "string" ? y : y?.text) ?? ""))))).filter((y) => y.some((z) => z.replace(/[\uE0D0\uE0D1\s]/g, "")));
+				const before = L.slice(last + 1, ti), n0 = cards.length; if (!rows.length) return null;
+				for (const [k, x] of before.entries()) { if (url.test(x) || /\[LINK/.test(x)) { if (last >= 0) return null; asks.push(reds(x).join(" ")); continue; } const b = bare(x); if (has(b)) { if (last >= 0) return null; lead.push(b); } else if (last >= 0 && !re("request").test(reds(x).join(" "))) return null; }
+				const sideOf = (y) => { const q = reds(y); return q.length ? side(q[0]) : ""; };
+				const firsts = rows.map((y) => { const q = split(y[0]); const z = q.at(-1) ?? ""; return !has(bare(z)) ? side(reds(z).join(" ")) || (re("picture").test(reds(z)[0] ?? "") ? "f" : "") : ""; });
+				if (rows.length >= 2 && rows.length % 2 === 0 && firsts.every((y, i) => y === (i % 2 ? "b" : "f")) && rows.every((y) => y.length > 1)) {
+					// the first column names the side of its row; the first cell may open with the activity's title and task
+					const pre = split(rows[0][0]).slice(0, -1); if (rows.slice(1).some((y) => split(y[0]).length > 1)) return null;
+					for (const z of pre) { const b = bare(z); if (reds(z).some((q) => !re("plain").test(q) && !re("request").test(q) && !/^\W*activity\W*$/i.test(q))) return null; if (has(b) && !/^\W*\d+[A-Z]\W*$/.test(b)) lead.push(/^\W*h[1-6]\W*$/i.test(reds(z)[0] ?? "") ? "\uE0D6" + b.replace(/\*/g, "") : b); }
+					for (let i = 0; i < rows.length; i += 2) { if (rows[i].length !== rows[i + 1].length) return null; for (let k = 1; k < rows[i].length; k++) { if (!has(rows[i][k]) && !has(rows[i + 1][k])) continue; if (!push(split(rows[i][k]), split(rows[i + 1][k]))) return null; } }
+				} else if (rows.length % 2 === 0 && rows.every((y, i) => y.filter((z) => has(z)).every((z) => sideOf(z) === (i % 2 ? "b" : "f")))) {
+					// a row of fronts over its row of backs, each cell naming its side
+					for (let i = 0; i < rows.length; i += 2) { const f = rows[i].filter(has), b = rows[i + 1].filter(has); if (f.length !== b.length) return null; for (const [k, y] of f.entries()) if (!push(split(y), split(b[k]))) return null; }
+				} else if (rows.every((y) => y.filter(has).length === 2 && sideOf(y.filter(has)[0]) === "f" && sideOf(y.filter(has)[1]) === "b")) {
+					for (const y of rows) { const [f, b] = y.filter(has); if (!push(split(f), split(b))) return null; }
+				} else if (rows.every((y) => y.filter(has).every((z) => sideOf(z) === "b")) && /\bimages?\b/i.test(said) && /\b(?:words|text)\b.*\b(?:reverse|back)\b/i.test(said)) {
+					for (const y of rows) for (const z of y.filter(has)) { const B = face(split(z), false); if (!B) return null; cards.push({ F: { html: this.#ddImage({ url: "", filename: "image", label: "" }, ic, run), pic: true }, B }); }
+				} else if (rows.length === 2 && rows[0].length === rows[1].length && rows[0].every((z) => url.test(z) && !has(bare(z.replace(url, " ")).replace(/\[LINK:[^\]]*\]?/g, ""))) && rows[1].every((z) => has(bare(z)) && !reds(z).length && !url.test(z))) {
+					for (const [k, y] of rows[0].entries()) if (!push([y], split(rows[1][k]))) return null;
+				} else if (rows.every((y) => y.filter(has).every((z) => split(z).some((q) => /^\W*flip\s+to\s+see\b/i.test(reds(q)[0] ?? ""))))) {
+					for (const y of rows) for (const z of y.filter(has)) { const q = split(z), k = q.findIndex((m) => /^\W*flip\s+to\s+see\b/i.test(reds(m)[0] ?? "")); if (!push(q.slice(0, k).map((m) => m.replace(/\uE0D0[^\uE0D1]*title\s*:?\s*\uE0D1/iu, "")), [q.slice(k).join(" ")])) return null; }
+				} else return null;
+				if (cards.length === n0) return null; last = ti;
+			}
+			stop = last + 1;
+		} else {
+			const own = /\bon\s+the\s+front\b.*\bis\s+the\s+word\s*:?\s*([^[\]]+?)\s*$/iu.exec(reds(L[0]).join(" ")), rest = L.slice(1);
+			const mixed = /\bimages?\s+on\s+one\s+side\b.*\b(?:text|words)\b/i.test(said);
+			if (own) {
+				// one word for every front, each line of the list a back
+				for (const [i, x] of rest.entries()) { const b = bare(x), q = reds(x); if (url.test(x) || /\[LINK/.test(x)) return null; if (!has(b)) { if (!cards.length || q.every((y) => re("request").test(y) || re("side").test(y) || re("back").test(y))) continue; stop = i + 1; break; } if (bul.test(b)) { if (!push([own[1]], [b.replace(bul, "")])) return null; } else if (!cards.length) lead.push(b); else { stop = i + 1; break; } }
+			} else if (mixed) {
+				// words, then the picture asked for on their card
+				let t = []; for (const [i, x] of rest.entries()) { const q = reds(x); if (!has(bare(x)) && q.some((y) => /^\W*image\b/i.test(y))) { if (!t.length || !push([x], t)) return null; t = []; continue; } if (q.length && !q.every((y) => re("plain").test(y))) { stop = i + 1; break; } if (q.length && cards.length) { stop = i + 1; break; } t.push(x); }
+				if (stop === L.length && t.length) return null;
+			} else {
+				// the sides named on their own lines
+				let cur = null, s = ""; const shut = () => { if (!cur) return true; const ok = cur.f.length && cur.b.length && push(cur.f, cur.b); cur = null; return ok; };
+				for (const [i, x] of L.entries()) {
+					const q = reds(x), q0 = q[0] ?? "", rev = q.length && /\bcaption\s+on\s+(?:the\s+)?(?:reverse|back)\b/i.test(x), num = /^\W*flip\s*-?\s*cards?\s*\d+\s*:?\W*$/i.test(q0);
+					if (rev) { if (!shut()) return null; cur = { f: ["\uE0D0" + q[0].split(/\]\s*\[/)[0] + "\uE0D1"], b: [bare(x)], pic: true }; s = "f"; continue; }
+					const sd = q.length ? side(q0) : "";
+					if (sd === "f" || (num && has(bare(x)))) { if (!shut()) return null; cur = { f: [x], b: [] }; s = "f"; continue; }
+					if (sd === "b") { if (!cur || cur.b.length) return null; cur.b.push(x); s = "b"; continue; }
+					if (!cur) { if (has(bare(x)) || url.test(x)) { if (i || url.test(x)) return null; lead.push(bare(x)); } else if (!re("request").test(q.join(" ")) && !q.every((y) => re("plain").test(y))) return null; continue; }
+					if (cur.pic) { if (url.test(x)) { cur.f = [x, ...cur.f.map((y) => y)]; continue; } stop = i; break; }
+					if (q.length && (re("ends").test(q.join(" ")))) { stop = i; break; }
+					(s === "f" ? cur.f : cur.b).push(x);
+				}
+				if (!shut()) return null;
+			}
+		}
+		if (!cards.length || (cards.length < c.min_cards && !(cards.length === 1 && !tables.length && stop === L.length))) return null;
+		const anyPic = cards.every((k) => k.F.pic), html = cards.map((k) => Utils.FillTemplate(tpl.card, { front: k.F.html, back: k.B.html }).replace(/class="front"/, k.F.pic ? 'class="front flipImage"' : 'class="front"').replace(/class="back"/, k.B.pic && !/<p>|<h/.test(k.B.html) ? 'class="back flipImage"' : 'class="back"'));
+		void anyPic; if (stop < L.length) bundle._keyedTail = true; if (stop < L.length) bundle._unread = new Set(bundle.memberItems.map((x, i) => i).filter((i) => i > at[stop - 1]));
+		if (asks.length) { const A = asks.map((x) => x.replace(/\s+/g, " ").trim()).filter(has); bundle.pictureAsks = [...new Set([...(bundle.pictureAsks ?? []), ...A])]; shown.push(...A); }
+		bundle._shownToo = [...shown, ...L.slice(0, 2).filter((x) => !x.table).flatMap(reds)].join("\n");
+		return [...lead.map((t) => (t.startsWith("\uE0D6") ? "<h3>" + inline(t.slice(1)) + "</h3>" : "<p>" + inline(t) + "</p>")), tpl.container_open, ...this.#flipCardsByCount(tpl, html, run), tpl.container_close].join("\n");
+	}
+
+	/** A pairs table whose cells name a picture's page in words, its address behind them, is not a table of words (memoryGame.keyed). */
+	static #memLinked(bundle, tpl) {
+		const c = tpl?.keyed; if (!c?.enabled || (typeof process !== "undefined" && process.env && process.env[c.env])) return false;
+		return (bundle?.tables ?? []).some((t) => (t.block?.links ?? t.links ?? []).some((l) => /^https?:/i.test(String(l?.target ?? "")) && new RegExp(c.picture_name, "i").test(String(l?.text ?? ""))));
+	}
+
+	/** Memory games whose pairs the writer gave in the forms the pairs table does not take (memoryGame.keyed; env MEMKEYED_OFF): the tag or the task typed in the
+	 *  table's first cell, a row of cards over the row of their partners, two pairs a row, pairs numbered in their cells, «a – b» lines, longer or picture cards. */
+	static #memKeyed({ bundle, tpl, renderInline, run }) {
+		const c = tpl?.keyed, pc = tpl?.picture_cards;
+		if (!c?.enabled || !pc || (typeof process !== "undefined" && process.env && process.env[c.env]) || (bundle.extraTypes ?? []).some((x) => x !== bundle.type && !(c.extra_types ?? []).includes(x))) return null;
+		const re = (k) => new RegExp(c[k], "iu"), inline = renderInline ?? ((s) => s), has = (s) => /[\p{L}\p{N}]/u.test(s), url = /https?:[^\s\]\u{1f534}\uE0D1]+/gu;
+		const bare = (s) => String(s ?? "").replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(), reds = (s) => [...String(s ?? "").matchAll(/\uE0D0([^\uE0D1]*)\uE0D1/g)].map((m) => m[1].trim()).filter(has);
+		const members = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)), said = [...(bundle.openerItems ?? []), ...members].filter((m) => m && m.type !== "table").map((m) => String(m.text ?? "")).join(" "), asks = [], lead = [];
+		const split = (y) => String(y).split(/\n| \/ /).map((z) => z.trim()).filter((z) => z.replace(/[\uE0D0\uE0D1\s]/g, "")), words = (s) => bare(s).replace(url, " ").split(/\s+/).filter(has).length;
+		let longest = 0;
+		const card = (cell) => {
+			let x = String(cell); const u = [...x.matchAll(url)].map((m) => m[0]), rd = reds(x);
+			if (u.length) x = x.replace(/(?:__[^_]*__)?\s*\[LINK:[^\]]*\]?/g, " ").replace(/\[?https?:[^\s\uE0D0\uE0D1]+/g, " ").replace(re("replaced"), " ");
+			if (/\[LINK|\[IMAGE/.test(x) || (u.length > 1 && !re("replaced").test(cell))) return null;
+			const t = split(x.replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ")).map((z) => z.replace(/\s+/g, " ").replace(/^(?:[•●▪]|\d{1,2}[.)])\s*/u, "").trim()).filter(has), note = rd.filter((q) => !re("plain").test(q)); let pic = null;
+			if (!u.length && c.sound && rd.some((q) => re("sound_tag").test(q))) { asks.push([...rd, ...t.filter((z) => /\.docx\b/i.test(z))].join(" ")); return { sound: true, html: [c.sound, ...t.filter((z) => !/\.docx\b/i.test(z)).map((z) => inline(z))].join(" ") }; }
+			if (u.length) { const f = /\bdrive\.google\./.test(u.at(-1)) ? "image" : this.#accImageFilename(u.at(-1), pc, pc); if (!f) return null; pic = this.#ddImage({ url: u.at(-1), filename: f, label: "" }, pc, run); }
+			else if (!t.length && rd.some((q) => re("picture").test(q))) { pic = this.#ddImage({ url: "", filename: "image", label: "" }, pc, run); asks.push(rd.join(" ")); }
+			if (!pic && !t.length && rd.length && !/[\[\]]/.test(rd.join(""))) { t.push(...rd); note.length = 0; }   // the pair typed in red
+			if (!pic && !t.length) return null;
+			if (note.length && !(pic && !u.length)) asks.push(note.join(" "));
+			const n = t.join(" ").split(" ").length; if (n > c.max_card_words) return null; longest = Math.max(longest, n);
+			return { pic, words: pic ? t.length : 0, html: pic ? [...(t.length ? ['<p class="memText">' + t.map((z) => inline(z)).join("<br />") + "</p>"] : []), pic].join("\n") : t.map((z) => inline(z)).join("<br />") };
+		};
+		let numbered = false; const pairs = [], add = (a, b, own) => { const A = card(a), B = A && card(b); if (!B || (A.pic && B.pic && !own && !A.words && !B.words)) return false; pairs.push([A, B]); return true; };
+		const tables = bundle.tables ?? [];
+		if (tables.length === 1) {
+			const links = (tables[0].block?.links ?? tables[0].links ?? []).filter((l) => /^https?:/i.test(String(l?.target ?? "")) && new RegExp(c.picture_name, "i").test(String(l?.text ?? "")));
+			const linkCell = (z) => { const l = z.match(url) ? null : links.find((y) => z.includes(y.text)); return l ? z.replace("__" + l.text + "__", " ").replace(l.text, " ") + " " + l.target : z; };
+			let rows = (tables[0].rows ?? []).map((row) => row.map((y) => linkCell(this.#redCell(String((typeof y === "string" ? y : y?.text) ?? ""))))).filter((y) => y.some((z) => z.replace(/[\uE0D0\uE0D1\s]/g, "")));
+			if (rows.length < 2) return null;
+			// the tag, and any task, typed in the first cell over the column's own label
+			if (reds(rows[0][0]).some((q) => re("opener").test(q))) {
+				const z = split(rows[0][0]), rest = z.filter((y) => has(bare(y))), lab = rest.length && (rows[0].length > 1 ? rows[0].slice(1).every((y) => has(bare(y))) : true) ? rest.pop() : "";
+				for (const y of rest) lead.push(bare(y)); rows[0] = [lab, ...rows[0].slice(1)]; if (!rows[0].some((y) => has(bare(y)))) rows.shift();
+			}
+			const pairNo = (y) => /^\W*pair\s*(\d{1,2})\b/i.exec(reds(y)[0] ?? "")?.[1]; numbered = rows.flat().some(pairNo);
+			if (numbered) {
+				const by = new Map(); for (const row of rows) { let n = null; for (const y of row) { const k = pairNo(y); if (k) { n = k; if (!has(bare(y)) && !y.match(url) && !reds(y).some((q) => re("picture").test(q.replace(/^\W*pair\s*\d+\W*/i, "")))) continue; } if (!y.replace(/[\uE0D0\uE0D1\s]/g, "")) continue; if (!n) return null; by.set(n, [...(by.get(n) ?? []), y.replace(/(\uE0D0)\s*\[?\s*pair\s*\d+\s*\]?\s*/iu, "$1")]); } }
+				for (const y of by.values()) if (y.length !== 2 || !add(y[0], y[1], true)) return null;
+			} else {
+				const W = Math.max(...rows.map((y) => y.length)), keep = [...Array(W).keys()].filter((k) => rows.some((y) => has(bare(y[k])) || String(y[k] ?? "").match(url)));
+				const label = (y) => !String(y).match(url) && (!has(bare(y)) || /^\*\*[^*]+\*\*$/.test(bare(y)) || new RegExp(tpl.role_header_pattern, "i").test(bare(y).replace(/\*\*/g, "")));
+				const redFirst = rows.every((y) => !has(bare(y[0])) && !String(y[0]).match(url) && reds(y[0]).length);
+				rows = rows.map((y) => keep.map((k) => y[k] ?? ""));
+				if (rows.length > 2 && rows[0].every(label) && !rows.slice(1).every((y) => y.every(label))) rows = rows.slice(1);
+				if (rows.some((y) => y.some((z) => !has(bare(z)) && !String(z).match(url) && !reds(z).some((q) => re("picture").test(q) || re("sound_tag").test(q) || !/[\[\]]/.test(q))))) return null;
+				const w = keep.length, told = re("paired").test(said), short = (y) => y.every((z) => words(z) <= 3), long = (y) => y.every((z) => words(z) >= 6), pics = (y) => y.every((z) => String(z).match(url)), text = (y) => y.every((z) => !String(z).match(url));
+				if (w === 1) { for (const y of rows) { const m = /^(\S.*?)\s+[-–—]\s+(\S.*)$/u.exec(bare(y[0])); if (!m || reds(y[0]).length || !add(m[1], m[2])) return null; } }
+				else if (w === 2) { for (const y of rows) if (!add(y[0], y[1])) return null; }
+				else if (rows.length % 2 === 0 && (redFirst || told || rows.every((y, i) => (i % 2 ? long(y) : short(y))) || rows.every((y, i) => (i % 2 ? pics(y) : text(y))) || rows.every((y, i) => (i % 2 ? text(y) : pics(y)))) && !(w === 4 && re("side_pairs").test(said))) {
+					for (let i = 0; i < rows.length; i += 2) for (let k = 0; k < w; k++) if (!add(rows[i][k], rows[i + 1][k])) return null;
+				} else if (w === 4 && (re("side_pairs").test(said) || rows.every((y) => text([y[0], y[2]]) && pics([y[1], y[3]])))) { for (const y of rows) if (!add(y[0], y[1]) || !add(y[2], y[3])) return null; }
+				else return null;
+			}
+		} else if (!tables.length && !(bundle.media ?? []).length) {
+			// two words a line, where the writer says the lines are the pairs
+			if (!re("line_pairs").test(said)) return null; const at = [];
+			for (const [k, m] of members.entries()) {
+				if (!m || m.type !== "black") { if (at.length && m && has(String(m.text ?? "") + String(m.blackAfter ?? ""))) return null; continue; }
+				for (const y of String(m.text ?? "").split(/\n/).map((z) => z.trim()).filter(has)) { const t = y.split(/\t+|\s+/).filter(has); if (t.length !== 2 || /https?:|\[/.test(y)) { if (at.length) return null; continue; } if (!add(t[0], t[1])) return null; at.push(k); }
+			}
+			if (!at.length) return null; for (const k of at) { void bundle.memberItems[k].text; } bundle._unread = new Set(members.map((x, k) => k).filter((k) => !at.includes(k)));
+		} else return null;
+		if (pairs.length < (tpl.min_pairs ?? 3) || pairs.length > c.max_pairs) return null;
+		// a task line broken by the word with a hover note on it is one line
+		for (const [k, m] of members.entries()) if (tables.length && m?.type === "black" && members[k + 1]?.type === "tag" && /^\W*hover\s*-?\s*trigger/i.test(String(members[k + 1].text ?? "").replace(/\[\/?RED TEXT\]/g, "")) && !/[.!?:]\s*$/.test(String(m.text ?? "")) && has(String(members[k + 1].blackAfter ?? ""))) {
+			const w = /^\s*(\S+)([\s\S]*)$/.exec(String(members[k + 1].blackAfter)), say = /[-–—:]\s*([^\]]+?)\s*\]/.exec(String(members[k + 1].text))?.[1]; if (!say || !w) continue;
+			lead.push("\uE0D7" + inline(String(m.text).trim()) + ' <span class="infoTrigger" info="' + say.replace(/"/g, "&quot;") + '">' + inline(w[1]) + "</span>" + inline(w[2].trimEnd())); void bundle.memberItems[k].text; void bundle.memberItems[k + 1].text; void bundle.memberItems[k + 1].blackAfter;
+		}
+		// the pictures asked for on the cards' faces are the designer's
+		const fq = tables.length ? members.findIndex((m) => m && m.type === "tag" && re("face_ask").test(String(m.text ?? ""))) : -1;
+		if (fq >= 0) for (let k = fq, t; k < members.length && members[k]?.type !== "table"; k++) { if (!members[k]) continue; t = String(members[k].text ?? "").replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, " ").trim(); if (members[k].type === "black" && has(t.replace(url, " "))) break; if (t) asks.push(t); void bundle.memberItems[k].text; }
+		if (asks.length) { const A = asks.map((x) => x.replace(/\s+/g, " ").trim()).filter(has); bundle.pictureAsks = [...new Set([...(bundle.pictureAsks ?? []), ...A])]; bundle._shownToo = [...A, ...(numbered ? tables[0].rows.flat().flatMap((y) => reds(this.#redCell(String((typeof y === "string" ? y : y?.text) ?? "")))) : [])].join("\n"); }
+		if (tables.length && members[0]?.type === "tag" && /\bmemory\b/i.test(String(members[0].text ?? "").replace(/\[\/?RED TEXT\]/g, ""))) bundle._keyedLead = true;
+		const dot = (t) => /^[•●▪]/.test(t ?? ""), over = lead.flatMap((t, i) => (dot(t) && (dot(lead[i - 1]) || dot(lead[i + 1])) ? [...(dot(lead[i - 1]) ? [] : ["<ul>"]), "<li>" + inline(t.replace(/^[•●▪]\s*/, "")) + "</li>", ...(dot(lead[i + 1]) ? [] : ["</ul>"])] : ["<p>" + (t[0] === "\uE0D7" ? t.slice(1) : inline(t.replace(/^[•●▪]\s*/, ""))) + "</p>"]));
+		return [...over, longest > c.large_words ? tpl.open.replace(/memCardSize="\w+"/, 'memCardSize="xl"') : tpl.open,
+			...pairs.flatMap((p, i) => p.map((x) => Utils.FillTemplate(x.pic || x.sound ? pc.card : tpl.card, { n: i + 1, text: x.html, image: x.html }))), tpl.close].join("\n");
+	}
+
+	/** Put-in-order tasks whose order the writer gave in the forms no other reader takes (reorder.keyed; env REOKEYED_OFF): the right order listed or typed under each
+	 *  set, each line's place or «[correct answer]» before it, a set under each heading, a row of pictures, a place in each row of a table. Lines or pictures whose order
+	 *  the writer only asks for keep the typed order with a note to the designer. */
+	static #reoKeyed({ bundle, tpl, templates, renderInline, renderImage, run }) {
+		const c = tpl?.keyed, tf = tpl?.table_form, ic = templates?.dragAndDrop?.images;
+		if (!c?.enabled || !tf || !ic || (typeof process !== "undefined" && process.env && process.env[c.env]) || (bundle.extraTypes ?? []).some((x) => x !== bundle.type && !(c.extra_types ?? []).includes(x))) return null;
+		const re = (k) => new RegExp(c[k], "iu"), at = [], L = this.#redLines(bundle.memberItems, at), inline = renderInline ?? ((s) => s), has = (s) => /[\p{L}\p{N}]/u.test(s), url = /https?:[^\s\]\u{1f534}\uE0D1]+/u, bul = /^\s*(?:[•●▪‣◦]\s*|\*\s+)/u, dash = /^\s*(?:\*\*)?[–—-](?:\*\*)?\s+/u;
+		const bare = (s) => String(s ?? "").replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(), reds = (s) => [...String(s ?? "").matchAll(/\uE0D0([^\uE0D1]*)\uE0D1/g)].map((m) => m[1].trim()).filter(has);
+		if (!L.length) return null;
+		const words = (s) => String(s).replace(/\*/g, "").split(/\s+/).filter(has), key = (l) => l.map((w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "")).sort().join("|"), same = (a, b) => key(a) === key(b);
+		const asks = [], lead = [], sets = []; let cur = null, stop = L.length, sure = false, none = false, said = L[0].table ? "" : reds(L[0]).join(" "), listed = false;
+		if (!L[0].table && !re("opener").test(said)) return null;
+		const open = (head, ol) => { cur = { head, ol, items: [] }; sets.push(cur); listed = false; return cur; }, now = () => cur ?? open(null);
+		const blank = [], picture = (x, q, m) => { const u = url.exec(x)?.[0]; let f = "image";
+			if (!u && m && typeof renderImage === "function") {
+				// the media list's own picture, or the one behind the line's words
+				const g = /<img[^>]*\ssrc="([^"]*)"[^>]*>/.exec([].concat(renderImage(m) ?? []).join("\n")), alt = g && /\salt="([^"]*)"/.exec(g[0])?.[1], cap = q[0].replace(/^[^\]]*\]\s*/, "").trim();
+				if (g && !/text=image$/.test(g[1])) { if (cap) asks.push(q[0]); return { pic: true, t: "", html: '<img class="reorderImage" src="' + g[1].replace(/\/\d+x\d+\?/, "/600x400?") + '" alt="' + (alt ?? "") + '" />' }; }
+			}
+			if (u && /\bdrive\.google\./.test(u)) f = "image"; else if (u) { f = this.#accImageFilename(u, ic, ic); if (!f) return null; } else { const w = q.join(" "); if (blank.includes(w)) return null; blank.push(w); asks.push("Picture " + ((cur?.items.length ?? 0) + 1) + " of the set: " + w); }   // (the same request twice says nothing of what to sort)
+			 const t = bare(x.replace(url, " ").replace(/(?:__[^_]*__)?\s*\[LINK:[^\]]*\]?/g, " ")).replace(/\(\s*\)?|\)\s*$/g, "").trim(); return { pic: true, t, html: this.#ddImage({ url: u ?? "", filename: f, label: "" }, ic, run).replace(/class="[^"]*"/, 'class="reorderImage"') + (has(t) ? "\n<p>" + inline(t) + "</p>" : "") }; };
+		const cellHtml = (y) => { const out = []; let li = []; const shut = () => { if (li.length) out.push("<ul>", ...li, "</ul>"); li = []; }; for (const z of String(y).split(/\n| \/ /).map(bare).filter(has)) { if (bul.test(z)) li.push("<li>" + inline(z.replace(bul, "")) + "</li>"); else { shut(); out.push("<p>" + inline(z) + "</p>"); } } shut(); return out.join("\n"); };
+		for (const [i, x] of L.entries()) {
+			if (x.table) {
+				let rows = (x.table.block?.rows ?? x.table.rows ?? []).map((row) => row.map((y) => this.#redCell(String((typeof y === "string" ? y : y?.text) ?? "")))).filter((y) => y.some((z) => z.replace(/[\uE0D0\uE0D1\s]/g, ""))); if (!rows.length) return null;
+				if (!i) {
+					// the tag and the task in the first cell
+					if (!reds(rows[0][0]).some((q) => re("opener").test(q))) return null; said += " " + reds(rows[0][0]).join(" ");
+					const z = String(rows[0][0]).split(/\n| \/ /).filter((y) => has(bare(y))), last = z.pop(); if (!last) return null; lead.push(...z.map(bare)); rows[0] = [last, ...rows[0].slice(1)];
+				}
+				const cells = rows[0].filter((y) => y.replace(/[\uE0D0\uE0D1\s]/g, ""));
+				if (rows.length === 1 && cells.length === 1 && !cur && !url.test(cells[0]) && has(bare(cells[0]))) { lead.push(bare(cells[0])); continue; }   // the worked example
+				if (rows.length === 1 && cells.length >= 3 && cells.every((y) => url.test(y) || (!has(bare(y)) && reds(y).some((q) => re("picture").test(q))))) { if (cur?.items.length) return null; const S = now(); for (const y of cells) { const p = picture(y.replace(/\n| \/ /g, " "), reds(y)); if (!p) return null; S.items.push(p); } S.shut = true; continue; }
+				if (rows.length === 1 && cells.length >= 3 && cells.every((y) => !reds(y).length && !url.test(y) && !/\[LINK/.test(y)) && L[i + 1] && !L[i + 1].table && !has(bare(L[i + 1])) && reds(L[i + 1]).length) { open(null, true); cur.jumble = cells.map(bare); cur.want = true; continue; }
+				const place = rows.map((y) => { const k = y.filter((z) => z.replace(/[\uE0D0\uE0D1\s]/g, "")); return k.length === 1 ? re("place").exec(reds(k[0])[0] ?? "")?.slice(1).find(Boolean) : k.length === 2 ? /^\W*(\d{1,2})\W*$/.exec(bare(k[0]))?.[1] : null; });
+				if (cur?.items.length || rows.length < 3 || place.some((k) => !k) || new Set(place).size !== rows.length) return null;
+				const S = now(); for (const n of [...place].sort((a, b) => a - b)) { const y = rows[place.indexOf(n)].filter((z) => z.replace(/[\uE0D0\uE0D1\s]/g, "")).at(-1); if (url.test(y) || /\[LINK|\[IMAGE/.test(y)) return null; const h = cellHtml(y); if (!h) return null; S.items.push({ html: h }); }
+				S.shut = true; sure = true; continue;
+			}
+			const q = reds(x), Q = q.join(" "), b = bare(x), u = url.test(x) || /\[LINK/.test(x);
+			if (!i) { if (has(b) && !/^\W*\d{1,2}[A-Z]\b/.test(b) && !u) lead.push(b); else if (u) asks.push((q.join(" ") + " " + x.replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ")).trim()); continue; }
+			if (/\[IMAGE/.test(x)) return null;
+			// each set of tiles, its right sentence in red under it
+			if (cur?.jumble) {
+				if (q.length && !has(b) && !/^\W*\[/.test(Q)) { const w = words(Q), J = cur.jumble; if (cur.want) { const miss = J.filter((t) => !w.some((y) => key([y]) === key([t]))), extra = w.filter((t) => !J.some((y) => key([y]) === key([t]))); if (w.length !== J.length || miss.length > 1 || miss.length !== extra.length) return null; if (miss.length) asks.push("The tiles say «" + miss[0] + "», the answer says «" + extra[0] + "»."); cur.items = w.map((t) => ({ html: "<p>" + inline(t) + "</p>" })); cur.want = false; sure = true; } else cur.also = [...(cur.also ?? []), Q]; continue; }
+				if (cur.want) return null; stop = i; break;
+			}
+			if (q.length === 1 && !has(b) && re("order_list").test(Q)) { if (!cur || cur.items.length < 2) { said += " " + Q; continue; } listed = true; cur.typed = cur.items; cur.items = []; continue; }
+			if (listed && q.length && !has(b) && !/^\W*\[/.test(Q)) { cur.items.push({ t: Q.replace(bul, ""), html: "<p>" + inline(Q.replace(bul, "")) + "</p>" }); continue; }
+			// the right order of the words on the line before
+			const ans = q.length && re("answer").test(q[0]) && has(b);
+			if (ans) {
+				const t = b.replace(/\*\*/g, ""), prev = cur?.items.at(-1), pn = prev && /^\W*(\d{1,2})[.)]\s*(.+)$/.exec(prev.t ?? "");
+				if (prev && !prev.pic && same(words(pn ? pn[2] : prev.t), words(t)) && words(t).length > 2) { const S = pn ? (cur.items.pop(), cur.items.length ? null : cur) : (cur.items.pop(), cur); if (!S || cur.items.length) return null; if (pn) { cur.prompt = pn[1] + ". " + pn[2]; } cur.items = words(t).map((w) => ({ html: "<p>" + inline(w) + "</p>" })); sure = true; cur = null; continue; }
+				if (words(b).length > 1 || re("answer_mark").test(q[0])) { now().items.push({ t, html: "<p>" + inline(b.replace(bul, "")) + "</p>" }); cur.marked = (cur.marked ?? 0) + 1; continue; }
+				return null;
+			}
+			const pl = q.map((y) => re("place").exec(y)?.slice(1).find(Boolean)).find(Boolean);
+			if (pl && has(b)) { const S = now(), t = b.replace(bul, "").replace(/^\d{1,2}[.)]\s+/, ""); S.items.push({ t, n: +pl, html: "<p>" + inline(t) + "</p>" }); continue; }
+			if (q.length && re("buttons").test(b || Q) && (!has(b) || re("buttons").test(b))) continue;
+			if (q.length && re("feedback").test(Q)) { asks.push(x.replace(/[\uE0D0\uE0D1]/g, " ").replace(/\s+/g, " ")); continue; }
+			if (q.length && re("picture").test(q[0])) { if (cur && cur.items.some((y) => !y.pic)) { stop = i; break; } if (cur?.shut) { stop = i; break; } const p = picture(x, q, this.#peekMember(bundle.memberItems[at[i]])); if (!p) return null; now().items.push(p); (bundle._taken ??= new Set()).add(at[i]); continue; }
+			if (q.length && re("body").test(q[0]) && has(b)) { const pr = /^(\d{1,2})[.)]\s*(.+)$/.exec(b); if (cur?.items.length) { stop = i; break; } if (q.some((y) => re("order_said").test(y))) sure = true; if (pr) open(pr[2], true); else lead.push(b); continue; }
+			if (q.length && /^\W*bold\W*$/i.test(q[0])) { open(b.replace(/^\d{1,2}\W*/, ""), true).h4 = true; continue; }
+			if (u) { stop = i; break; }
+			if (q.length && !has(b)) {
+				if (cur?.head && cur.h4 && !/^\W*\[/.test(Q)) { cur.items.push({ t: Q, html: "<p>" + inline(Q) + "</p>" }); sure = true; continue; }
+				if (cur?.items.length) { stop = i; break; } said += " " + Q; asks.push(Q); continue;
+			}
+			if (q.length && !q.every((y) => re("order_said").test(y))) { if (!cur?.items.length) return null; stop = i; break; }
+			if (q.length) sure = true;
+			const num = /^(\d{1,2})[.)]\s*(.+)$/.exec(b);
+			if (num && re("prompt").test(num[2])) { open(num[2], true); continue; }
+			if (/^\*\*[^*]+\*\*$/.test(b) && words(b).length <= 4 && (!cur || cur.h4) && (!cur || cur.items.length)) { open(b.replace(/\*/g, "")).h4 = true; continue; }
+			if (cur?.shut || (listed && cur.items.length) || (cur?.marked && !q.length)) { stop = i; break; }
+			if (!cur && !dash.test(b) && !bul.test(b) && re("prompt").test(b) && /[.:]$/.test(b)) { lead.push(b); continue; }
+			if (b.split(/\s\/\s/).length > 2) return null;   // rows of tiles are the tiles reader's
+			const t = b.replace(bul, "").replace(dash, ""); now().items.push({ t, html: "<p>" + inline(t) + "</p>" });
+		}
+		if (cur?.want) return null;
+		const all = said + " " + lead.join(" ") + " " + sets.map((s) => s.head ?? "").join(" "); none = re("no_order").test(all); sure = sure || re("order_said").test(said);
+		if (!sets.length || none && re("drop").test(all)) return null;
+		for (const s of sets) {
+			if (s.typed && (!same(s.typed.map((y) => y.t ?? ""), s.items.map((y) => y.t)) || !(sure = true))) return null;
+			const n = s.items.filter((y) => y.n); if (n.length) { if (n.length !== s.items.length || new Set(n.map((y) => y.n)).size !== n.length) return null; s.items.sort((a, b) => a.n - b.n); sure = true; }
+			if (s.marked) { if (s.marked !== s.items.length) return null; sure = true; }
+			const pics = s.items.filter((y) => y.pic).length; if (pics && pics !== s.items.length) return null;
+			if (s.items.length < (sets.length > 1 ? 2 : c.min_items) || s.items.length > c.max_items) return null;
+			if (!sure && !none && s.items.some((y) => y.t && (/[?]$/.test(y.t) && s.items.every((z) => /[?]$/.test(z.t)) || /^\d{1,2}[.)]/.test(y.t) || words(y.t).length > c.max_unsaid_words))) return null;
+		}
+		if (!sure && !none && (!re("asked").test(all) || stop < L.length && sets.at(-1).items.every((y) => !y.pic))) return null;
+		const notes = sure || none ? [] : [tpl.tiles?.unsaid_note?.replace("each sentence", "the order")].filter(Boolean), auto = /auto\s*-?\s*check|auto\s*-?\s*mark/i.test(said) ? " autoCheck" : "";
+		for (const s of sets) if (s.also) notes.push("Also right: " + s.also.join(" / "));
+		if (stop < L.length) { bundle._keyedTail = true; bundle._unread = new Set(bundle.memberItems.map((x, i) => i).filter((i) => i > at[stop - 1])); }
+		if (asks.length || notes.length) { const A = [...asks, ...notes].map((x) => x.replace(/\s+/g, " ").trim()).filter(has); bundle.pictureAsks = [...new Set([...(bundle.pictureAsks ?? []), ...A])]; }
+		bundle._shownToo = [...asks, ...L.filter((x) => !x.table).flatMap(reds)].join("\n");
+		let k = 0;
+		return [...lead.map((t) => "<p>" + inline(t) + "</p>"), ...sets.flatMap((s) => { const pic = s.items[0].pic; if (s.ol) k++; return [
+			...(s.h4 ? ["<h4>" + inline(s.head) + "</h4>"] : s.ol && s.head ? [(k > 1 ? '<ol start="' + k + '">' : "<ol>"), "<li>" + inline(s.head) + "</li>", "</ol>"] : []), ...(s.prompt ? ["<p>" + inline(s.prompt) + "</p>"] : []),
+			'<div class="reorder ' + (pic ? "connected " : "") + "row" + auto + '" layout="' + (pic ? "re-img" : "re-standard") + '">', Utils.FillTemplate(tf.list_open, { col: "col-12" }), ...s.items.map((y) => Utils.FillTemplate(tf.item, { paras: y.html })), tf.list_close, none ? tpl.last_reads.reset_only : tf.buttons, tf.close]; })].join("\n");
+	}
+
+	/** True or false quizzes (and any two labels) whose answers the writer gave in the forms no other reader takes (radioQuiz.keyed; env RADKEYED_OFF): the answer in brackets
+	 *  or red after or under each statement, «options: correct/incorrect» with one of the two in red, a cell a statement, a picture a row. A reason typed with the answer is a hint. */
+	static #radioKeyed({ bundle, tpl, templates, renderInline, run }) {
+		const c = tpl?.keyed, tf = tpl?.table_form, ic = templates?.dragAndDrop?.images;
+		if (!c?.enabled || !tf || !ic || (typeof process !== "undefined" && process.env && process.env[c.env]) || (bundle.extraTypes ?? []).some((x) => x !== bundle.type && !(c.extra_types ?? []).includes(x))) return null;
+		const re = (k) => new RegExp(c[k], "iu"), at = [], L = this.#redLines(bundle.memberItems, at), inline = renderInline ?? ((s) => s), has = (s) => /[\p{L}\p{N}]/u.test(s), url = /https?:[^\s\[\]\u{1f534}\uE0D0\uE0D1]+/u;
+		const bare = (s) => String(s ?? "").replace(/\uE0D0[^\uE0D1]*\uE0D1/g, " ").replace(/\s+/g, " ").trim(), reds = (s) => [...String(s ?? "").matchAll(/\uE0D0([^\uE0D1]*)\uE0D1/g)].map((m) => m[1].trim()).filter(has);
+		if (!L.length || L[0].table) return null;
+		const asks = [], lead = [], S = []; let stop = L.length, wait = null; const said = reds(L[0]).join(" "), pairs = c.pairs, pics = [];
+		// the two labels: named in the request, else the answers' own words
+		const word = (s) => String(s).replace(/[\[\]"“”‘’.:*]/g, "").replace(/\s+/g, " ").trim().toLowerCase(), known = (w) => pairs.some((p) => p.slice(0, 2).includes(w) || p.slice(4).includes(w));
+		const answerOf = (s) => { const w = word(s); return known(w) ? w : null; };
+		const strip = (t) => t.replace(/^\s*(?:[•●▪]\s*|\d{1,2}[.)]\s*|scenario\s+\d+\s*:\s*)/iu, "").trim();
+		const push = (t, w, why, pic) => { const x = strip(t); if ((!has(x) && !pic) || S.length >= c.max_rows) return false; S.push({ t: x, w, why: why && has(why) ? why.trim() : "", pic }); return true; };
+		const nameOf = (u) => (/\bdrive\.google\./.test(u) ? "image" : this.#accImageFilename(u, ic, ic));
+		// a list to tick: each right choice marked, two or more of them
+		const tick = (() => {
+			const T = [], top = []; let end = L.length;
+			for (const [i, x] of L.entries()) {
+				if (x.table) return null; if (!i) { if (has(bare(x))) return null; continue; }
+				const q = reds(x), b = bare(x), m = /^\W*(in)?correct\W*$/i.exec(q.at(-1) ?? "");
+				if (!T.length && q.length && !m) { if (re("body").test(q[0]) && has(b) && !url.test(x)) { top.push("<p>" + inline(b) + "</p>"); continue; } if (/^\W*(?:image|picture)\b/i.test(q[0])) { const u = url.exec(x)?.[0]; if (u) { top.push(this.#ddImage({ url: u, filename: nameOf(u) || "image", label: "" }, ic, run)); } else if (has(b)) top.push("<p>" + inline(b) + "</p>"); else return null; continue; } if (!has(b)) { asks.push(q.join(" ")); continue; } return null; }
+				if (url.test(x) || /\[IMAGE/.test(x)) return null; if (re("buttons").test(b || q.join(" "))) continue;
+				if (q.length && !m) { end = i; break; } if (b.split(" ").length > 16 || q.length > 1 || (!q.length && /[?:]$/.test(b))) return null;
+				T.push({ t: strip(b), right: !!m && !m[1] });
+			}
+			const n = T.filter((y) => y.right).length, mt = templates?.multiChoiceQuiz; if (T.length < 4 || n < 2 || n === T.length || !mt) return null;
+			if (end < L.length) { bundle._keyedTail = true; bundle._unread = new Set(bundle.memberItems.map((y, i) => i).filter((i) => i > at[end - 1])); }
+			bundle._taken = new Set(bundle.memberItems.map((y, i) => i).filter((i) => i <= at[end - 1]));
+			return [...top, Utils.FillTemplate(mt.group_open, { autocheck: " mcqSomeSelected" + (/auto\s*-?\s*(?:check|mark)/i.test(said) ? " autoCheck" : "") }), mt.question_open, mt.options_open, ...T.map((y) => Utils.FillTemplate(y.right ? mt.option_correct : mt.option, { text: inline(y.t) })), mt.options_close, mt.question_close, mt.group_close].join("\n");
+		})();
+		if (tick) { if (asks.length) bundle.pictureAsks = [...new Set([...(bundle.pictureAsks ?? []), ...asks])]; bundle._shownToo = L.filter((x) => !x.table).flatMap(reds).join("\n"); return tick; }
+		asks.length = 0;
+		// a statement over its own two choices, one marked right
+		for (let i = 1, pic = null; i < L.length; i++) {
+			if (L[i].table) break; const q = reds(L[i]), b = bare(L[i]), two = [L[i + 1], L[i + 2]].map((y) => (y && !y.table ? { w: strip(bare(y)).toLowerCase(), r: /\bcorrect\b/i.test(reds(y).join(" ")) && !/\bincorrect\b/i.test(reds(y).join(" ")) } : {}));
+			if (q.length && !has(b) && /\bimage\b/i.test(q.join(" ")) && !url.test(L[i])) { pic = q.join(" "); continue; }
+			if (has(b) && pairs.some((p) => two[0].w === p[0] && two[1].w === p[1]) && two[0].r !== two[1].r && (!q.length || re("question").test(q[0]))) { if (pic) asks.push(pic); if (!push(b, two[0].r ? two[0].w : two[1].w, "", pic ? this.#ddImage({ url: "", filename: "image", label: "" }, ic, run) : null)) return null; pic = null; i += 2; stop = i + 1; continue; }
+			if (S.length) break; if (q.length && re("body").test(q[0]) && has(b)) { lead.push(b); continue; } break;
+		}
+		if (!S.length) { asks.length = 0; lead.length = 0; }
+		else if (has(bare(L[0]))) lead.unshift(bare(L[0]));
+		if (!S.length) for (const [i, x] of L.entries()) {
+			if (x.table) {
+				if (S.length || wait) return null;
+				let rows = (x.table.block?.rows ?? x.table.rows ?? []).map((row) => row.map((y) => this.#redCell(String((typeof y === "string" ? y : y?.text) ?? "")))).filter((y) => y.some((z) => z.replace(/[\uE0D0\uE0D1\s]/g, ""))); if (rows.length < 2) return null;
+				const split = (y) => String(y).split(/\n| \/ /).filter((z) => z.replace(/[\uE0D0\uE0D1\s]/g, ""));
+				if (rows[0].filter((y) => has(bare(y)) || reds(y).length).length === 1 && split(rows[0].find((y) => has(bare(y)) || reds(y).length)).every((z) => reds(z).every((q) => re("body").test(q)))) { lead.push(...split(rows[0].find((y) => has(bare(y)))).map((z) => (/^\W*h\d\W*$/i.test(reds(z)[0] ?? "") ? "\uE0D6" : "") + bare(z).replace(/^\*\*(.*)\*\*$/, "$1"))); rows = rows.slice(1); }
+				const H = rows[0].map((y) => (has(bare(y)) ? bare(y) : reds(y).join(" ")).replace(/\*/g, "").trim()), W = H.length;
+				if (W === 3 && rows.slice(1).every((y) => y.slice(1).filter((z) => /^\W*(?:correct|x)\W*$/i.test(reds(z).join(" ")) || /^\s*[✓✔✅]/u.test(z)).length === 1)) {
+					// a picture or a statement a row, ticked under its label
+					for (const y of rows.slice(1)) { const u = url.exec(y[0])?.[0], f = u ? nameOf(u) : null; if (u && !f) return null; const k = y.slice(1).findIndex((z) => z.replace(/[\uE0D0\uE0D1\s]/g, "")); if (!push(bare(y[0].replace(url, " ")), k ? H[2] : H[1], "", u ? this.#ddImage({ url: u, filename: f, label: "" }, ic, run) : null)) return null; }
+					S.labels = [H[1], H[2]];
+				} else if (W >= 2 && rows.slice(1).every((y) => answerOf(reds(y.at(-1)).join(" ")) || answerOf(bare(y.at(-1))))) {
+					for (const y of rows.slice(1)) { const t = y.slice(0, -1).map(bare).filter(has); if (t.length !== 1 || url.test(y.join(" "))) return null; if (!push(t[0], answerOf(reds(y.at(-1)).join(" ")) ?? answerOf(bare(y.at(-1))))) return null; }
+					S.sound = reds(rows[0][0]).some((q) => /\baudio/i.test(q)); if (S.sound) asks.push(...reds(rows[0][0])); S.head = has(H.at(-2) ?? "") ? H.at(-2) : null;
+				} else {
+					// a cell a statement: the statement, its answer, the reason
+					let head = "";
+					for (const y of rows) { const one = y.filter((k) => k.replace(/[\uE0D0\uE0D1\s]/g, "")); if (one.length === 1 && split(one[0]).length === 1 && has(bare(one[0])) && reds(one[0]).every((m) => re("body").test(m))) { head = bare(one[0]).replace(/\*/g, ""); continue; } const n0 = S.length;
+					for (const z of y.map((k) => k.replace(/[😀-🙏❌✅]/gu, "")).filter((k) => k.replace(/[\uE0D0\uE0D1\s]/g, ""))) { const q = split(z), k = q.findIndex((m) => /^\W*(?:true|false)\b/i.test(bare(m).replace(/[✅❌✔️✖️]/gu, ""))); if (k < 1 || url.test(z)) return null; const a = /\b(true|false)\b/i.exec(bare(q[k]))[1].toLowerCase(), why = [bare(q[k]).replace(/^.*?\b(?:true|false)\b\W*/i, ""), ...q.slice(k + 1).map(bare)].filter(has).join(" "); if (reds(z).some((m) => !re("why").test(m))) return null; if (!push(q.slice(0, k).map(bare).join(" "), a, why)) return null; }
+					if (head) { S[n0].head = head; head = ""; } }
+				}
+				stop = i + 1; break;
+			}
+			const q = reds(x), Q = q.join(" "), b = bare(x);
+			if (/\[IMAGE/.test(x)) return null;
+			if (!i && !/\boptions\s*:/i.test(Q) || !i && /^\s*\uE0D0/.test(x)) { if (has(b) && !/^\W*\d{1,2}[A-Z]\b/.test(b)) lead.push(b); continue; }
+			if (url.test(x)) { if (S.length || wait) { stop = i; break; } const u = url.exec(x)[0], f = nameOf(u); if (!f || pics.length > 1 || has(bare(x.replace(url, " ")))) return null; pics.push({ u, f }); continue; }
+			if (q.length && re("buttons").test(b || Q)) continue;
+			// «options: correct/incorrect», the answer the one left out of the red
+			const o = /^([\s\S]*?)\uE0D0\s*\[[^\uE0D1]*\boptions\s*:\s*([\s\S]*)$/iu.exec(x);
+			if (o && has(bare(o[1]))) { const free = bare("\uE0D0" + o[2]).replace(/[\[\]/]/g, " ").trim(), a = answerOf(free); if (!a || !push(bare(o[1]), a)) return null; continue; }
+			if (wait) {
+				// the answer on its own red line under the statement, a reason after it
+				const m = /^\W*(?:answer\W*)?(\p{L}+)\b[\s.:,–-]*([\s\S]*)$/iu.exec(q.length && !has(b) ? Q : /^\W*q?\s*\d*\s*answer\W*$/i.test(q[0] ?? "") ? b : ""), a = m && answerOf(m[1]);
+				if (!a) { if (!S.length) return null; stop = i - 1; break; } if (!push(wait, a, m[2])) return null; wait = null; continue; }
+			const end = /^([\s\S]+?)\s*\[\s*(\p{L}+)\s*\]\s*[.]?$/u.exec(!q.length ? b : ""), tail = q.length && has(b) && /\uE0D1\s*$/.test(x) ? answerOf(q.at(-1)) : null, plain = !q.length && /^(.*\S)\s+(YES|NO|TRUE|FALSE)$/.exec(b);
+			if (end && answerOf(end[2])) { if (!push(end[1], answerOf(end[2]))) return null; continue; }
+			if (tail && q.slice(0, -1).every((y) => re("question").test(y))) { if (!push(b, tail)) return null; continue; }
+			if (plain) { if (!push(plain[1], plain[2].toLowerCase())) return null; continue; }
+			if (q.length && !has(b)) { if (re("question").test(q[0])) continue; if (S.length) { stop = i; break; } asks.push(Q); continue; }
+			if (q.length && re("body").test(q[0]) && !S.length) { lead.push(b); continue; }
+			const under = L[i + 1] && !L[i + 1].table ? reds(L[i + 1]) : [];
+			if ((!q.length || re("question").test(q[0])) && under.length && (answerOf(/^\W*(\p{L}*)/u.exec(under.join(" "))?.[1] ?? "") || /^\W*q?\s*\d*\s*answer\W*$/i.test(under[0]))) { wait = b; continue; }
+			if (!S.length) return null; stop = i; break;
+		}
+		if (wait || S.length < (S.every((y) => /options\s*:/i.test(L.filter((l) => !l.table).join(" "))) ? 1 : c.min_rows)) return null;
+		const used = [...new Set(S.map((y) => y.w))]; let label = S.labels, first = label?.[0];
+		if (!label) { const p = pairs.find((y) => used.every((w) => y.includes(w))); if (!p) return null; first = null; const sl = tf.short_labels; label = p[0] === "true" && sl?.enabled && !(typeof process !== "undefined" && process.env && process.env[sl.env]) ? [sl.true_label, sl.false_label] : [p[2], p[3]]; const named = [...said.matchAll(/[‘'“"]([^’'”"]+)[’'”"]/g)].map((m) => m[1].trim()); if (named.length === 2 && (named[0].toLowerCase().includes(p[0]) || p[0] === "true")) label = named.map((t) => t[0].toUpperCase() + t.slice(1)); for (const y of S) y.a = y.w === p[0] || y.w === p[4]; }
+		else for (const y of S) y.a = y.w === first;
+		if (pics.length === 2 && /thumb/i.test(said + label.join(" "))) label = pics.map((p, i) => this.#ddImage({ url: p.u, filename: p.f, label: label[i] }, ic, run)); else if (pics.length) return null;
+		if (stop < L.length) { bundle._keyedTail = true; bundle._unread = new Set(bundle.memberItems.map((x, i) => i).filter((i) => i > at[stop - 1])); }
+		if (asks.length) bundle.pictureAsks = [...new Set([...(bundle.pictureAsks ?? []), ...asks.map((x) => x.replace(/\s+/g, " ").trim()).filter(has)])];
+		bundle._shownToo = L.filter((x) => !x.table).flatMap(reds).join("\n"); if (bundle.tables?.length) bundle.realisedTables = true;
+		const auto = /auto\s*-?\s*(?:check|mark)/i.test(said);
+		return [...lead.map((t) => (t[0] === "\uE0D6" ? "<h3>" + inline(t.slice(1)) + "</h3>" : "<p>" + inline(t) + "</p>")), auto ? tpl.open : tpl.open.replace(/\s*<!-- autoCheck -->/, ""),
+			Utils.FillTemplate(tpl.headings, { t: label[0], f: label[1], d: S.head ?? tf.default_description }),
+			...S.map((y) => { const next = y.head ? [tpl.buttons, tpl.close, "<h4>" + inline(y.head) + "</h4>", auto ? tpl.open : tpl.open.replace(/\s*<!-- autoCheck -->/, ""), Utils.FillTemplate(tpl.headings, { t: label[0], f: label[1], d: tf.default_description })].join("\n") + "\n" : ""; let h = Utils.FillTemplate(tpl.row, { answer: String(y.a), text: inline(y.t) + (y.why ? ' <span class="hint"></span>' : "") }); if (y.pic || S.sound) h = h.replace(/<p>([\s\S]*?)<\/p>/, (m) => (y.pic ?? c.sound) + (y.t ? "\n" + m : "")); return next + h + (y.why ? "\n" + Utils.FillTemplate(c.reason, { text: inline(y.why) }) : ""); }), tpl.buttons, tpl.close].join("\n");
+	}
+
 	static #radioTrueFalseRows({ bundle, tpl, renderInline }) {
 		const c = tpl?.table_form?.true_false_rows;
 		if (!c?.enabled || (typeof process !== "undefined" && process.env && process.env[c.env]) || bundle?.tables?.length !== 1 || bundle.extraTypes?.length) return null;
@@ -25335,7 +27768,8 @@ class InteractiveBuilder {
 		const inline = renderInline ?? ((s) => s), RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
 		const tidy = (x) => String(x ?? "").replace(/\s+/g, " ").trim(), all = (x) => tidy(String(x ?? "").replace(RED, " $1 ").replace(/\*\*|__/g, "")), low = (x) => all(x).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 		const markRe = new RegExp(c.mark, "iu"), rows = (bundle.tables[0].rows ?? []).filter((r) => r.some((x) => all(x)));
-		if (c.faces && rows.flat().some((x) => !markRe.test(all(x)) && new RegExp(c.faces, "u").test(all(x)))) return null;
+		const worded = c.face_words?.enabled && !(typeof process !== "undefined" && process.env && process.env[c.face_words.env]);   // a face typed among a statement's words is the statement's
+		if (c.faces && rows.flat().some((x) => !markRe.test(all(x)) && new RegExp(c.faces, "u").test(all(x)) && !(worded && low(x).split(" ").length > c.face_words.min_words))) return null;
 		const members = bundle.memberItems ?? [], at = members.findIndex((m) => m?.type === "table");
 		// words over the table are the quiz's own instruction only on its opening tag: anything more keeps the box
 		if (members.slice(1, at).some((m) => { const p = this.#peekMember(m); return all(p?.type === "tag" ? String(p.text ?? "") + String(p.blackAfter ?? "") : p?.text); })) return null;
@@ -25456,6 +27890,1238 @@ class InteractiveBuilder {
 		return [...lead.map((t) => `<p>${inline(t)}</p>`), Utils.FillTemplate(tpl.group_open, { autocheck: tpl.autocheck_class ?? " autoCheck" }), ...out, tpl.group_close].join("\n");
 	}
 
+	/**
+	 * QUIZZES TYPED LINE BY LINE THAT NO OTHER READER TAKES (multiChoiceQuiz.more_quizzes): questions with their choices on lines after them,
+	 * along one line or in the cells of a one-row table, the right one red, coloured, ticked or marked (.lines; env QUIZLINES_OFF); a table
+	 * with a lettered column a choice and its answers listed after it (.lettered; env QUIZLETTERED_OFF); statements to say yes or no to, with no
+	 * right answer typed (.open_pairs; env QUIZOPENPAIR_OFF). A sound, a picture or a request in the middle keeps the hand-off box.
+	 */
+	/**
+	 * FLIP CARDS AND SLIDESHOWS NO OTHER READER TAKES (flipCard.more_cards, carousel.more_slides; a switch for each kind). Cards: pictures
+	 * alone, numbered; a name, a picture and its definition; a name with its picture's address; numbered fronts over their backs; a table on
+	 * each front; a pasted picture beside its words. Slides: tables headed «Slide N»; a picture's address opening each numbered line; media
+	 * items with their words; titled videos; two labelled pictures a slide; videos over a row of captions; marked slides of words and a picture.
+	 */
+	static #cardMore({ bundle, templates, renderInline, renderBlock, renderTable, renderButton, run }) {
+		const type = bundle.type, C = type === "flipCard" ? templates?.flipCard?.more_cards : templates?.carousel?.more_slides, fc = templates?.flipCard, cr = templates?.carousel; if (!C || !fc || !cr || !renderBlock) return null;
+		const env = (typeof process !== "undefined" && process.env) || {}, on = (k) => C[k] && C[k].enabled !== false && !env[C[k].env], inline = renderInline ?? ((s) => s), sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), has = (s) => /[\p{L}\p{N}]/u.test(String(s ?? ""));
+		const unred = (s) => sq(String(s ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ")), low = (s) => sq(String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")), URL1 = /https?:\/\/[^\s\]"<>|*]+/, blk = (s) => [].concat(renderBlock(s)).join("\n");
+		const ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)); if (ms.length < 2 || (bundle.extraTypes ?? []).some((x) => x !== type)) return null;
+		const E = ms.map((m, i) => ({ i, m, k: m?.type, g: m?.type === "tag" ? m.parse?.primary?.tag ?? "" : "", red: m?.type === "tag" ? unred(m.text) : "", t: String((m?.type === "tag" ? m.blackAfter : m?.type === "black" ? m.text : "") ?? "").trim() })).filter((e) => e.k === "table" || has(e.red + e.t));
+		const mine = type === "flipCard" ? "flip card" : "carousel"; if (E[0]?.g !== mine || E[0].t && !/^Note\b/i.test(E[0].t)) return null;
+		const asks = [], notes = []; let end = E.length, lead = [];
+		const said = (s) => { const t = sq(s.replace(/[[\]]+/g, " ")); if (t.split(" ").length > 3) notes.push(t); }; said(E[0].red); if (E[0].t) said(E[0].t);
+		const pic = (u, what) => { const f = u ? this.#flipImageFilename(u, fc, null) : null; if (!f) asks.push(u ? "the picture for «" + what + "» at " + u : "the picture for «" + what + "»"); return this.#assetImage(f || "photo", templates.clickDrop, run); };
+		const vids = DataService.Data.EmitTemplates.video ?? {}, video = (u) => { const y = /(?:youtu\.be\/|v=|embed\/)([\w-]{11})/.exec(u)?.[1]; return y && !/shorts\//.test(u) ? Utils.FillTemplate(vids.youtube, { videoId: y, params: "" }) : this.#carouselVideoEmbed(u, cr, cr.media_table ?? {}, run, "video"); };
+		const cells = (e) => ((e.m.block ?? e.m).rows ?? []).map((r) => (r ?? []).map((c) => String(typeof c === "string" ? c : c?.text ?? ""))), plain = (s) => sq(s.replace(URL1, " ").replace(/\*\*\s*\*\*/g, " ")), h5 = (t) => "<h5>" + inline(t.replace(/\*\*/g, "")) + "</h5>";
+		const done = (list, open, close) => {
+			if (list.length < 2 || E.slice(end).some((e) => e.k === "table" && cells(e).flat().some((c) => /\[\s*(?:activity|interactive|multi|drag)|[✓✔✅]/i.test(c))) || E.slice(end).some((e, j, a) => e.k === "tag" && e.g !== mine && (e.m.parse?.primary?.directive === "INTERACTIVE" || /^\[\s*interactive/i.test(e.red)) && a.length > j + 2)) return null; const html = [...lead, open, ...list, close].join("\n"), upto = end < E.length ? E[end].i : ms.length;
+			for (const e of E.slice(end)) if (e.k === "tag" && e.m.parse?.primary?.directive === "INTERACTIVE") said(e.red);
+			for (const n of new Set(notes)) if (!low(E[0].red + " " + E[0].t).includes(low(n))) asks.push("«" + n + "»");
+			for (const a of new Set(asks)) (bundle._asksAfter ??= []).push(a);
+			const seen = new Set((bundle.instructions ?? []).map(low)); bundle.instructions = [...(bundle.instructions ?? [])]; for (const n of new Set(notes)) if (!seen.has(low(n))) { seen.add(low(n)); bundle.instructions.push(n); }
+			this.#redTaken(bundle, html); if (!ms.slice(upto).some((m) => m?.type === "table")) { for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true; }
+			bundle._shownToo = notes.reduce((z, n) => z.split(n).join("\n"), ms.slice(0, upto).map((m) => (m?.type === "table" ? cells({ m }).flat().map(unred).join("\n") : unred(m?.type === "tag" ? (sq(unred(m.text).replace(/[[\]]/g, " ")).split(" ").length > 3 ? "" : m.text) + " " + (m.blackAfter ?? "") : m?.text))).join("\n"));
+			for (let i = 0; i < upto; i++) { void bundle.memberItems[i].text; void bundle.memberItems[i].blackAfter; void bundle.memberItems[i].rows; void bundle.memberItems[i].block; }
+			bundle._shortBack = true; bundle._unread = new Set(ms.map((m, i) => i).filter((i) => i >= upto)); return html;
+		};
+		const R = E.slice(1), start = () => { asks.length = 0; notes.length = 0; lead = []; end = E.length; said(E[0].red); if (E[0].t) said(E[0].t); };
+		// a pasted picture beside its words, a row each
+		const pasted = () => {
+			if (!on("pasted") || R.some((e) => e.g === mine)) return null; start(); let k = 0; while (R[k] && R[k].k !== "table" && !R[k].t && !/\[/.test(R[k].red)) said(R[k++].red); const e = R[k]; if (e?.k !== "table") return null;
+			const rows = cells(e).filter((r) => r.some((c) => has(unred(c)))); if (rows.length < 2 || !rows.every((r) => r.length === 2 && !has(unred(r[0])) && !URL1.test(r[1]) && !/\[(?!\/?RED TEXT)/.test(r[1]))) return null;
+			end = k + 2; return rows.map((r) => ({ w: r[1].replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").replace(/^\s*[•◦]\s*/, "").trim() }));
+		};
+		const first = (t) => sq(t.replace(/\*\*|\*/g, "")).split(" ").slice(0, 5).join(" ");
+
+		if (type === "flipCard") {
+			const card = (f, b) => Utils.FillTemplate(fc.card, { front: f, back: b }), pcard = (f, b) => Utils.FillTemplate(fc.card_image_front, { front: f, back: b }), out = (l) => done(l, fc.container_open, fc.container_close);
+			// pictures alone, numbered
+			if (on("numbered_pictures") && !E[0].t) { const l = R.filter((e) => e.g === mine); if (l.length > 2 && l.length === R.length && l.every((e, j) => new RegExp("^\\[\\s*flip ?card " + (j + 1) + " image\\s*\\]$", "i").test(e.red) && URL1.test(e.t) && !has(plain(e.t)))) { start(); return out(l.map((e, j) => card("<h5>" + (j + 1) + "</h5>", pic(URL1.exec(e.t)[0], "card " + (j + 1))))); } }
+			// a heading, a picture, a definition
+			if (on("defined")) {
+				start(); const l = []; let k = 0; while (R[k] && !/^1\W*$/.test(R[k].t) && R[k].g !== "heading") { if (R[k].g !== "body" && R[k].k !== "black") break; lead.push(blk(R[k].t)); k++; }
+				for (; k + 2 < R.length; ) { if (R[k].k === "black" && /^\d+\W*$/.test(R[k].t)) k++; const [a, b, c] = R.slice(k, k + 3); if (a?.g !== "heading" || b?.g !== "image" || !/^\[\s*definition\s*\]$/i.test(c?.red ?? "") || has(plain(b.t)) || !has(c.t)) break; const u = URL1.exec(b.t)?.[0], it = u ? "" : sq(b.red.replace(/[[\]]|\binsert\b/gi, " ")); l.push(pcard(pic(u, a.t + (it ? ", " + it : "")) + "\n<h4>" + inline(a.t) + "</h4>", h5(a.t) + "\n" + blk(c.t))); k += 3; }
+				if (l.length > 1) { end = k + 1; return out(l); }
+			}
+			// a name and its picture's address
+			if (on("named_pictures")) {
+				start(); const l = []; let k = 0;
+				for (; k < R.length && R[k].g === "image" && /caption/i.test(R[k].red); k++) { const n = plain(R[k].t).replace(/\*\*/g, ""); let u = URL1.exec(R[k].t)?.[0]; if (!u && R[k + 1]?.g === "image" && URL1.test(R[k + 1].t) && !has(plain(R[k + 1].t))) u = URL1.exec(R[++k].t)[0]; if (!has(n) || n.split(" ").length > 10) return null; l.push([u, n]); }
+				if (l.length > 1) { end = k + 1; return out(l.map(([u, n]) => pcard(pic(u, n), "<p>" + inline(n) + "</p>"))); }
+			}
+			// the fronts one after another, then the backs
+			if (on("sides")) {
+				start(); let k = 0; while (R[k] && !R[k].t && !["front", "back"].includes(R[k].g)) said(R[k++].red);
+				if (R[k]?.g === "front") {
+					const f = [], b = []; let side = f, bad = false;
+					for (; k < R.length; k++) { const e = R[k]; if (e.g === "front" || e.g === "back") { side = e.g === "front" ? f : b; if (has(e.t)) side.push(e.t); continue; } if (e.k === "table" || !has(e.t) || e.g || e.red && !/^\[?\d\]?$/.test(e.red)) { end = k + 1; break; } side.push(e.t.replace(/^(\**)\s*\[?\d\]?[.)]?\s+/, "$1")); }
+					if (!bad && f.length > 1 && f.length === b.length) return out(f.map((t, j) => card(blk(t), blk(b[j]))));
+				}
+			}
+			// a table on each front, its words behind
+			if (on("tables") && renderTable) {
+				start(); const l = []; let x = null, k = -1;
+				for (const [j, e] of E.entries()) { if (e.g === mine && !e.t) { x = { b: "" }; l.push(x); continue; } if (!x) { x = null; break; } if (e.g === "front" && !e.t) continue; if (e.k === "table" && !x.f) { x.f = e; continue; } if (e.g === "back" && x.f && !x.b && has(e.t)) { x.b = e.t; k = j; continue; } if (e.k === "tag" && !e.g && !x.f) { said(e.red + " " + e.t); continue; } break; }
+				if (l.length > 1 && l.every((c) => c.f && c.b)) { const f = l.map((c) => renderTable(c.f.m)); if (f.every(Boolean)) { end = k + 1; return out(l.map((c, j) => card(f[j], blk(c.b)))); } }
+			}
+			const p = pasted(); return p ? out(p.map((x) => pcard(pic(null, first(x.w)), blk(x.w)))) : null;
+		}
+
+		const item = (h, kind = "") => '<div class="item' + kind + '">\n' + h + "\n</div>", capd = (h) => '<div class="carousel-caption">\n' + h + "\n</div>", out = (l) => done(l, cr.open, cr.close);
+		// tables headed «Slide N»
+		if (on("slide_tables") && R[0]?.k === "table") {
+			start(); const l = []; let k = 0;
+			for (; k < R.length && R[k].k === "table"; k++) {
+				const rows = cells(R[k]); if (!new RegExp("^slide ?" + (k + 1) + "$", "i").test(unred(rows[0]?.[0])) || rows[0].length !== 2) break;
+				const p = [], au = []; for (const r of rows.slice(1).filter((x) => x.some((c) => has(unred(c))))) { const a = unred(r[0]), m = /^(?:\[\s*Item[^\]]*\]\s*)?\[\s*(image|audio)\s*\]\s*(.*)$/i.exec(a), w = unred(r[1]); if (!m || /\[/.test(w)) return null; if (/image/i.test(m[1])) { if (!has(w)) return null; p.push([m[2], w]); } else au.push(m[2]); }
+				if (!p.length || p.length > 2 || au.length && (p.length > 1 || au.length > 1)) return null;
+				const links = (R[k].m.block ?? R[k].m).links ?? [], img = ([d]) => pic(links.find((x) => low(x.text) === low(d) && !/sharepoint/i.test(x.target ?? ""))?.target ?? null, d);
+				l.push(item(au.length ? Utils.FillTemplate(templates.bilingual?.audio_image?.unit_template ?? C.slide_tables.audio, { name: Utils.EscapeHtml(au[0]), img: img(p[0]) + '\n<p class="imageCaption">' + inline(p[0][1]) + "</p>" }) : p.length === 1 ? img(p[0]) + "\n" + capd("<p>" + inline(p[0][1]) + "</p>") : '<div class="row">\n' + p.map((x, j) => '<div class="col-md-6 col-12 padding' + (j ? "L" : "R") + '">\n' + img(x) + '\n<h4 class="center-text">' + inline(x[1]) + "</h4>\n</div>").join("\n") + "\n</div>"));
+			}
+			if (l.length > 1) { end = k + 1; return out(l); }
+		}
+		// each numbered line opens with its picture's address
+		if (on("address_lines")) {
+			start(); const l = []; let k = 0;
+			for (; k < R.length && R[k].k === "black"; k++) { const m = /^(\d+)[.)]\s*(\*\*)?\s*(https?:\/\/\S+)\s+(\S[\s\S]*)$/.exec(R[k].t); if (!m || +m[1] !== k + 1) break; const w = (m[2] ?? "") + m[4]; l.push(Utils.FillTemplate(cr.item_image_caption, { image: pic(m[3].replace(/\*+$/, ""), first(w)), caption: blk(w) })); }
+			if (l.length > 1) { end = k + 1; return out(l); }
+		}
+		// media items with their words
+		if (on("media_lines")) {
+			start(); const l = []; let k = 0; while (R[k] && /^h[1-6]$|^body$/.test(R[k].g) && has(R[k].t)) { lead.push(blk("[" + R[k].g + "] " + R[k].t).replace(/^<p>\[h(\d)\] ([\s\S]*)<\/p>$/, (x, n, t) => `<h${+n + 1}>${t}</h${+n + 1}>`).replace(/^<p>\[body\] /, "<p>")); k++; }
+			for (; k < R.length; k++) {
+				const e = R[k]; if (e.k !== "tag" || e.g) break; const m = /^media item (\d+)\W*$/i.exec(e.red);
+				if (m && has(e.t)) { l.push({ n: m[1], t: e.t.replace(/^[–—-]\s*/, "") }); continue; }
+				if (l.length && /^hover$/i.test(e.red) && /\($/.test(l.at(-1).t) && /^[^)]*\)/.test(e.t)) { const x = l.at(-1), h = /^([^)]*)\)([\s\S]*)$/.exec(e.t); x.t = x.t.replace(/\s*\($/, ""); const w = /(\S+)$/.exec(x.t)[1]; x.hov = [...(x.hov ?? []), [w, h[1].replace(/^\s*[–—-]\s*/, "").trim()]]; x.t = x.t.slice(0, -w.length) + "\u0001" + (x.hov.length - 1) + "\u0002" + h[2]; continue; }
+				break;
+			}
+			if (l.length > 1) { end = k + 1; return out(l.map((x) => Utils.FillTemplate(cr.item_image_caption, { image: pic(null, "media item " + x.n + ": " + first(x.t.replace(/\u0001.*$/s, ""))), caption: "<p>" + inline(x.t).replace(/\u0001(\d)\u0002/g, (z, j) => '<span class="infoTrigger" info="' + Utils.EscapeHtml(x.hov[j][1]) + '">' + inline(x.hov[j][0]) + "</span>") + "</p>" }))); }
+		}
+		// titled videos, each with its words; a web link among them is a slide too
+		if (on("titled_videos") && R[0]?.g === "video") {
+			start(); const l = []; let k = 0, x = null;
+			for (; k < R.length; k++) {
+				const e = R[k], u = URL1.exec(e.t)?.[0], w = plain(e.t);
+				if (e.g === "video" && u && has(w)) { const v = video(u); if (!v) return null; const n = /^\[\s*video\s*\d*\s*[–—-]\s*(.+?)\s*\]$/i.exec(e.red)?.[1]; if (n) asks.push("for «" + w + "», " + n); l.push(x = { h: w, v, p: [] }); continue; }
+				if (e.g === "external link" && !u && has(w)) { l.push(x = { h: w, p: [], link: true }); continue; }
+				if (e.g === "external link" && u && x?.link && !x.v && !has(w)) { x.v = '<a href="' + Utils.EscapeHtml(u) + '" target="_blank">\n<div class="externalButton">' + inline(x.h) + "</div>\n</a>"; continue; }
+				if (x && !x.p.length && e.g === "body" && has(w) && !u) { x.p.push(blk(e.t)); continue; }
+				break;
+			}
+			if (l.length > 1 && l.every((y) => y.v && y.p.length)) { end = k + 1; return out(l.map((y) => item([h5(y.h), ...y.p, y.v].join("\n")))); }
+		}
+		// two pictures a slide, each with its label
+		if (on("labelled_pairs")) {
+			start(); const S = []; let k = 0;
+			for (; k < R.length; k++) { const e = R[k], m = /^\[\s*slide (\d+)(?: (image|label) (\d))?\s*\]$/i.exec(e.red); if (m && !m[2] && !e.t && +m[1] === S.length + 1) { S.push([]); continue; } const s = S.at(-1); if (m && m[2] && +m[1] === S.length) { if (/image/i.test(m[2]) && +m[3] === s.length + 1 && URL1.test(e.t)) { s.push({ u: URL1.exec(e.t)[0] }); continue; } if (/label/i.test(m[2]) && +m[3] === s.length && !s.at(-1).t && has(e.t)) { s.at(-1).t = e.t; continue; } break; } if (s?.at(-1)?.t && e.k === "tag" && !e.g && /^[–—-]$/.test(e.red) && has(e.t)) { s.at(-1).t += " " + e.red + " " + e.t; continue; } break; }
+			if (S.length > 1 && S.every((s) => s.length === 2 && s.every((p) => p.t))) { end = k + 1; return out(S.map((s) => item('<div class="row">\n' + s.map((p, j) => '<div class="col-6 padding' + (j ? "L" : "R") + '">\n' + pic(p.u, first(p.t)) + '\n<p class="captionText">' + inline(p.t) + "</p>\n</div>").join("\n") + "\n</div>", " image"))); }
+		}
+		// a row of videos over a row of captions
+		if (on("caption_row")) {
+			start(); let k = 0; while (R[k]?.g === "body" && has(R[k].t) && !URL1.test(R[k].t)) lead.push(blk(R[k++].t));
+			const rows = R[k]?.k === "table" ? cells(R[k]) : [];
+			if (rows.length === 2 && rows[0].length > 1 && rows[0].every((c) => /\[\s*video\s*\]/i.test(c) && URL1.test(c)) && /\[\s*caption\s*\]/i.test(rows[1][0]) && rows[1].every((c) => has(unred(c).replace(/\[[^\]]*\]/g, "")))) { const v = rows[0].map((c) => video(URL1.exec(c.replace(/\u{1f534}/gu, " "))[0])); if (v.every(Boolean)) { end = k + 2; return out(v.map((x, j) => item(x + "\n" + capd("<p>" + inline(sq(unred(rows[1][j]).replace(/\[[^\]]*\]/g, " "))) + "</p>"), " video"))); } }
+		}
+		// marked slides, each its lines and a picture
+		if (on("marked")) {
+			start(); const S = []; let k = 0;
+			for (; k < R.length; k++) {
+				const e = R[k], m = /^\[\s*slide (\d+)\s*\]$/i.exec(e.red); if (m && !e.t && +m[1] === S.length + 1) { S.push({ p: [], u: null }); continue; } const s = S.at(-1); if (!s) break; const u = URL1.exec(e.t)?.[0];
+				if (e.g === "image" || e.k === "black" && u && !has(plain(e.t))) { if (s.u || has(plain(e.t))) break; if (u) s.u = u; if (e.red) said(e.red.replace(/^\[\s*image\s*\]/i, "")); continue; }
+				if (e.k === "black" && !u && !s.u && !/\u{1f534}/u.test(e.t)) { s.p.push(e.t); continue; } if (e.k === "tag" && /^\[\s*word highlighter\s*\]$/i.test(e.red) && !e.t) continue; break;
+			}
+			if (S.length > 1 && S.every((s) => s.u && s.p.length)) { end = k + 1; return out(S.map((s) => Utils.FillTemplate(cr.item_image_caption, { image: pic(s.u, first(s.p[0])), caption: s.p.map(blk).join("\n") }))); }
+		}
+		const p = pasted(); return p ? out(p.map((x) => Utils.FillTemplate(cr.item_image_caption, { image: pic(null, first(x.w)), caption: blk(x.w) }))) : null;
+	}
+
+	/**
+	 * CLICK DROPS NO OTHER READER TAKES (clickDrop.more_drops; a switch for each kind): a table whose first row names the buttons, each
+	 * column what it drops; names with their words under a row of the same names; a picture to click beside its words; a picture and its
+	 * words in each cell; parts typed by number, «[clickdrop 2 image]»; numbered drops, each its title and lines. Accordions and tab sets are read the same way (accordion.more_panels, tabs.more_panels): a row of
+	 * names over their words, a name beside its words, a heading row over its words, panels typed by number.
+	 */
+	static #dropMore({ bundle, templates, renderInline, renderBlock, renderButton, run }) {
+		const type = bundle.type, own = type !== "clickDrop", tpl = templates?.clickDrop, C = own ? templates?.[type]?.more_panels : tpl?.more_drops, fc = templates?.flipCard, pt = tpl?.picture_table; if (!C || !fc || !pt || !renderBlock) return null;
+		const env = (typeof process !== "undefined" && process.env) || {}, on = (k) => C[k] && C[k].enabled !== false && !env[C[k].env], inline = renderInline ?? ((s) => s), sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), has = (s) => /[\p{L}\p{N}]/u.test(String(s ?? ""));
+		const unred = (s) => sq(String(s ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ")), low = (s) => sq(String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")), URL1 = /https?:\/\/[^\s\]"<>|*\u{1f534}]+/u, blk = (s) => [].concat(renderBlock(s)).join("\n");
+		const ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)); if ((bundle.extraTypes ?? []).some((x) => x !== type)) return null;
+		const E = ms.map((m, i) => ({ i, m, k: m?.type, g: m?.type === "tag" ? m.parse?.primary?.tag ?? "" : "", red: m?.type === "tag" ? unred(m.text) : "", t: String((m?.type === "tag" ? m.blackAfter : m?.type === "black" ? m.text : "") ?? "").trim() })).filter((e) => e.k === "table" || has(e.red + e.t));
+		if (!E.length || E[0].k !== "table" && !(own ? /^(?:accordion|tabs?)(?: n)?$/ : /^click drop$/).test(E[0].g)) return null;
+		const asks = [], notes = []; let end = E.length, lead = [];
+		const said = (s) => { const t = sq(s.replace(/[[\]]+/g, " ")); if (t.split(" ").length > 3) notes.push(t); };
+		const file = (u, what) => { const f = u ? this.#flipImageFilename(u, fc, null) : null; if (!f || /drive\.google/.test(u)) { asks.push(u ? "the picture for «" + what + "» at " + u : "the picture for «" + what + "»"); return "photo"; } return f; }, img = (u, what) => this.#assetImage(file(u, what), tpl, run);
+		const vids = DataService.Data.EmitTemplates.video ?? {}, video = (u) => { const y = /(?:youtu\.be\/|v=|embed\/)([\w-]{11})/.exec(u)?.[1]; return y ? Utils.FillTemplate(vids.youtube, { videoId: y, params: "" }) : null; };
+		let links = []; const cells = (e) => ((e.m.block ?? e.m).rows ?? []).map((r) => (r ?? []).map((c) => String(typeof c === "string" ? c : c?.text ?? ""))), ext = (u, w) => '<a href="' + Utils.EscapeHtml(u) + '" target="_blank">\n<div class="externalButton">' + inline(w) + "</div>\n</a>";
+		// one cell as its red labels and the words after each
+		const bits = (raw) => { const s = String(raw).split(/\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/u), o = has(s[0]) || URL1.test(s[0]) ? [{ l: "", t: s[0] }] : []; for (let i = 1; i < s.length; i += 2) o.push({ l: sq(s[i].replace(/[[\]]/g, " ")), t: s[i + 1] ?? "" }); return o.map((b) => ({ l: b.l.toLowerCase(), raw: b.l, t: b.t.replace(own ? /\(\s*$/ : /$^/, "").split(/\n|\s+\/\s+|^\s*\/\s*|\s*\/\s*$/).map((x) => x.replace(/^\s*\*\*\s*\*\*|\*\*\s*$/, (y) => (/^\s*\*\*\s*\*\*/.test(y) ? "" : y)).trim()).filter((x) => has(x)) })); };
+		// what a drop holds, as the page has it
+		const panel = (list, name) => {
+			const out = [];
+			for (const [bi, b] of list.entries()) {
+				if (own && /^button\b/.test(b.l) && b.t.length && /\bauto[- ]?response\b/.test(list[bi + 1]?.l ?? "") && list[bi + 1].t.length) { out.push(Utils.FillTemplate(tpl.button, { label: inline(b.t.join(" ").replace(/^[‘']|[’']$/g, "")) }), Utils.FillTemplate(tpl.content, { content: "\n" + blk(list[bi + 1].t.join("\n")) + "\n" })); list[bi + 1].done = 1; continue; } if (b.done) continue;
+				const h0 = /^h([1-6])$/.exec(b.l), h = h0, lines = [];
+				const flush = () => { if (lines.length) out.push(blk(lines.splice(0).join("\n"))); };
+				if (b.l && !h && !/^(?:image|video|body|body text|text|caption|link|links|audiolink|audio ?button|text on .*|title)(?: \d+)?$/.test(b.l)) said(b.raw);
+				if (own && /^image\b/.test(b.l) && !b.t.length || own && /\bslider\b/.test(b.l)) asks.push("«" + b.raw + "»");
+				for (const [xi, x] of b.t.entries()) { const h = own && xi ? null : h0;
+					const lk = own && !URL1.test(x) ? links.find((l) => low(l.text) && low(l.text) === low(x))?.target : null; if (lk) (bundle._pictureNames ??= []).push(x); const u = URL1.exec(x)?.[0] ?? lk, w = lk ? (/^image/.test(b.l) ? "" : sq(x)) : sq(x.replace(URL1, " ")); if (h && has(w)) { out.push(`<h${Math.min(6, +h[1] + (h[1] < 5 ? 1 : 0))}>` + inline(w.replace(/\*\*/g, "")) + `</h${Math.min(6, +h[1] + (h[1] < 5 ? 1 : 0))}>`); }
+					if (!u) { if (!h) { if (/^caption/.test(b.l)) { flush(); out.push('<p class="captionText">' + inline(x) + "</p>"); } else lines.push(x); } continue; }
+					flush(); const v = video(u); if (v) out.push(v); else if (/^image/.test(b.l) || !b.l && this.#istockFilename(u, fc)) out.push(img(u, name)); else out.push(ext(u, has(w) ? w : name));
+					if (has(w) && !h) { if (!v && !/^image/.test(b.l)) continue; lines.push(w); }
+				}
+				flush();
+			}
+			return out.join("\n");
+		};
+		const nav = templates?.tabs, acc = templates?.accordion, many = (d) => (type === "tabs" ? [nav.open, nav.nav_open, ...d.map((x) => Utils.FillTemplate(nav.nav_item, { head: inline(x.title.replace(/\*\*/g, "")) })), nav.nav_close, nav.content_open, ...d.map((x) => Utils.FillTemplate(nav.pane, { content: "\n" + x.p + "\n" })), nav.content_close, nav.close] : [acc.open, ...d.map((x) => Utils.FillTemplate(x.hl ? acc.row.replace('"accContent"', '"accContent wordHighlighter"') : acc.row, { head: inline(x.title.replace(/\*\*/g, "")), content: "\n" + x.p + "\n" })), acc.close]);
+		const done = (drops) => {
+			if (drops.length < 2 || drops.some((d) => !d.p || !(has(d.title) || d.pic))) return null; const T = E.slice(end), pics = drops.every((d) => d.pic); if (!pics && drops.some((d) => d.pic && !has(d.title))) return null;
+			if (T.some((e) => e.k === "table" && cells(e).flat().some((c) => /\[\s*(?:activity|interactive|multi|drag)|[✓✔✅]/i.test(c)) || e.k === "table" && !e.ok && T.some((x) => x.k === "tag" && !x.g && x.red.split(" ").length > 3))) return null;
+			for (const e of T) if (e.k === "tag" && !e.t && (!e.g || e.m.parse?.primary?.directive === "INTERACTIVE") && e.g !== "button") asks.push("«" + sq(e.red.replace(/[[\]]/g, " ")) + "»");
+			const cap = (d) => (has(d.title) ? '<p class="center-text"><b>' + inline(d.title.replace(/\*\*/g, "")) + "</b></p>\n" : ""), trig = drops.map((d) => (pics ? cap(d) + this.#cdPictureTrigger(file(d.pic, d.title || "the picture to click"), d.pic, tpl, pt, run) : Utils.FillTemplate(tpl.button, { label: inline(d.title.replace(/\*\*/g, "")) })));
+			const html = own ? [...lead, ...many(drops)].join("\n") : [...lead, tpl.open.replace('class="row"', 'class="row"') + '\n<div class="col-12">', pics ? this.#cdPictureRow(trig, pt) : trig.join("\n"), ...drops.map((d) => Utils.FillTemplate(tpl.content, { content: "\n" + (d.pic && !pics ? img(d.pic, d.title) + "\n" : "") + d.p + "\n" })), "</div>", tpl.close].join("\n"), upto = end < E.length ? E[end].i : ms.length;
+			for (const n of new Set(notes)) asks.push("«" + n + "»"); for (const a of new Set(asks)) (bundle._asksAfter ??= []).push(a);
+			this.#redTaken(bundle, html); if (!ms.slice(upto).some((m) => m?.type === "table")) { for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true; }
+			bundle._shownToo = notes.reduce((z, n) => z.split(n).join("\n"), ms.slice(0, upto).map((m) => (m?.type === "table" ? cells({ m }).flat().map(unred).join("\n") : unred(m?.type === "tag" ? (sq(unred(m.text).replace(/[[\]]/g, " ")).split(" ").length > 3 ? "" : m.text) + " " + (m.blackAfter ?? "") : m?.text))).join("\n"));
+			for (let i = 0; i < upto; i++) { void bundle.memberItems[i].text; void bundle.memberItems[i].blackAfter; void bundle.memberItems[i].rows; void bundle.memberItems[i].block; }
+			bundle._shortBack = true; bundle._unread = new Set(ms.map((m, i) => i).filter((i) => i >= upto)); return html;
+		};
+		const start = () => { asks.length = 0; notes.length = 0; lead = []; end = E.length; };
+		let ti = 0; start(); while (E[ti] && E[ti].k !== "table") ti++; const rows = E[ti] ? cells(E[ti]).filter((r) => r.some((c) => has(unred(c)) || URL1.test(c))) : [], only = E.slice(0, ti).filter((e, j) => j && has(e.t) || !j && E[0].k !== "table" && has(e.t));
+		const intro = () => { for (const e of E.slice(E[0].k === "table" ? 0 : 1, ti)) { if (e.k === "tag" && !has(e.t)) { said(e.red); continue; } if (URL1.test(e.t) || e.g && !/^(?:h[1-6]|body|image)$/.test(e.g)) return false; if (e.g === "image" || /^\[[^\]]*\]$/.test(e.t) && /click ?drop/i.test(e.t)) { if (e.g === "image") lead.push(blk(e.t)); continue; } const h = /^h([1-6])$/.exec(e.g); lead.push(h ? `<h${Math.min(6, +h[1] + 1)}>` + inline(e.t) + `</h${Math.min(6, +h[1] + 1)}>` : blk(e.t)); } if (E[0].k !== "table" && has(E[0].t)) { if (!own || !/\.docx?$/i.test(E[0].t)) return false; asks.push(sq(E[0].red.replace(/[[\]]/g, " ")) + ": " + sq(E[0].t)); } return true; };
+
+		if (own) {
+			links = E.flatMap((e) => (e.m.block ?? e.m).links ?? []); const nm = (c) => { const b = bits(c); let i = b.findIndex((x) => x.t.length); if (/^image/.test(b[0]?.l ?? "")) return { t: "", rest: [] }; if (i < 0) return { t: sq(unred(c).replace(/[[\]]/g, " ")), rest: [] }; return { t: sq(b[i].t[0].replace(/\*\*/g, "")), rest: [{ l: "", raw: "", t: b[i].t.slice(1) }, ...b.slice(i + 1)].filter((x) => x.l || x.t.length) }; };
+			const live = /\[\s*(?:interactive|individual|drag|drop ?down|multi|radio|slider|correct|activity|hover|quiz|reorder|audio ?visual)|\(\s*drag|✅/i, one = (t) => has(t) && t.split(" ").length < 16 && !URL1.test(t);
+			// words the writer coloured whole, with a picture asked for at their end: «Put the lid on [image]»
+			const plain = (c) => c.replace(/\u{1f534}\[RED TEXT\]([^[\]]{12,})(\[\s*image\s*\]\s*)\[\/RED TEXT\]\u{1f534}/gu, (z, a, i) => a + " \u{1f534}[RED TEXT]" + i + "[/RED TEXT]\u{1f534}");
+			// a row of names over what each holds
+			if (rows.length > 1 && on("heading_table")) {
+				start(); const N = rows[0].map(nm), keep = N.map((x, j) => j).filter((j) => !/^\s*\u{1f534}\[RED TEXT\]\s*\[\s*(?:RHS|LHS|image)/iu.test(rows[0][j])), body = rows.slice(1);
+				if (keep.length > 1 && keep.every((j) => one(N[j].t) && !/[:.?]$/.test(N[j].t)) && body.every((r) => keep.every((j) => r[j] !== undefined) && r.length <= rows[0].length) && !body.flat().some((c) => live.test(unred(c))) && body.length < 5 && N.every((x, j) => !keep.includes(j) || x.rest.every((b) => /^image/.test(b.l))) && !(keep.length === 2 && /^front/i.test(N[0].t)) && !E.slice(ti + 1).some((e) => e.k === "table") && keep.every((j) => body.some((r) => has(r[j]))) && !(body.length > 2 && !rows[0].some((c) => /\u{1f534}/u.test(c))) && intro()) {
+					end = ti + 1; for (const j of N.keys()) if (!keep.includes(j)) { const x = bits(rows[0][j]); asks.push("beside it: " + sq(x.map((b) => [b.raw, ...b.t].join(" ")).join(" "))); } const d = keep.map((j) => ({ title: N[j].t, p: panel([...N[j].rest, ...body.flatMap((r) => bits(r[j]))], N[j].t) })); const x = done(d); if (x) return x;
+				}
+			}
+			// a name beside its words
+			if (type === "accordion" && rows.length > 1 && on("two_columns") && rows.every((r) => r.length === 2)) {
+				start(); const h = /^(?:front(?: panel)?|heading|title)$/i.test(unred(rows[0][0])) && /^(?:drop ?down|back|content|text)$/i.test(unred(rows[0][1])) ? 1 : 0, body = rows.slice(h);
+				if (body.length > 1 && body.every((r) => one(nm(r[0]).t) && !nm(r[0]).rest.length && has(unred(r[1])) && !live.test(unred(r[1]))) && !(!h && body.every((r) => !/\u{1f534}/u.test(r[0]))) && intro()) { end = ti + 1; const x = done(body.map((r) => ({ title: nm(r[0]).t, p: panel(bits(plain(r[1])), nm(r[0]).t) }))); if (x) return x; }
+			}
+			// a heading in a row of its own, its words in the next
+			if (type === "accordion" && rows.length > 3 && on("heading_rows")) {
+				start(); const D = []; let ok = true; for (const r of rows) { const b = bits(r[0]); if (r.length === 1 && b.length === 1 && /^h[1-6]$/.test(b[0].l) && b[0].t.length === 1) { D.push({ title: sq(b[0].t[0]), r: [] }); continue; } if (!D.length) { ok = false; break; } D.at(-1).r.push(r); }
+				if (ok && D.length > 1 && D.every((d) => d.r.length) && !rows.flat().some((c) => live.test(unred(c)))) {
+					const grid = (r, n) => { if (r.length === 1) return panel(bits(r[0]), n); const b = bits(r[0]), i = b.findIndex((x) => x.l === "table"); const c0 = i < 0 ? b : b.slice(i).map((x) => ({ ...x, l: "" })); return [i > 0 ? panel(b.slice(0, i), n) : "", '<div class="table-responsive">\n<table class="table table-bordered">\n<tr>', ...[c0, ...r.slice(1).map(bits)].map((c) => "<td>" + panel(c, n) + "</td>"), "</tr>\n</table>\n</div>"].filter(Boolean).join("\n"); };
+					if (intro()) { end = ti + 1; const x = done(D.map((d) => ({ title: d.title, p: d.r.map((r) => grid(r, d.title)).join("\n") }))); if (x) return x; }
+				}
+			}
+			if (rows.length) return null;
+			// one title, then «[Tab 1] Prompt: … [Tab 2] Model answer: …» with its coloured highlights
+			if (type === "accordion" && on("title_parts") && has(E[0].t) && E[1]?.g === "tab n") {
+				start(); const all = "\n" + [...new Set(E.slice(1).map((e) => e.m.block ?? e.m))].map((x) => String(x.text ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "")).join("\n"), P = all.split(/\n\s*\[\s*tab \d+\s*\]\s*/i).slice(1), hue = /\[\s*hover highlight (\w+)\s*\]/i;
+				const d = P.map((t) => { const m = /^([^\n:]{3,40}):?\s*([\s\S]+)$/.exec(t.trim()); if (!m) return null; const b = m[2].replace(/\s*([.,])\s*(\[\s*(?:end highlight|\/highlight)\s*\])/gi, "$1$2").replace(/\[\s*\/highlight\s*\]/gi, "[end highlight]").trim(); let hl = false; const L = b.split(/\n+/).filter(has).map((l) => { let z = ""; for (const q of l.split(/(?=\[\s*hover highlight)/i)) { const c = hue.exec(q); if (!c) { z += inline(q.replace(/\[\s*end highlight\s*\]/gi, "")); continue; } hl = true; const [a, ...o] = q.replace(hue, "").split(/\[\s*end highlight\s*\]/i); z += '<span colour="' + c[1].toLowerCase() + '">' + inline(a.replace(/\s+([.,])/g, "$1").trim()) + "</span>" + inline(o.join("") || " "); } return "<p>" + z.trim() + "</p>"; }); return L.some((x) => /\[/.test(x)) ? null : { title: sq(E[0].t) + " — " + sq(m[1]), p: L.join("\n"), hl }; });
+				if (d.length > 1 && d.every(Boolean)) { const x = done(d); if (x) return x; }
+			}
+			// panels typed by number
+			if (on("typed_panels")) {
+				start(); const D = []; let ok = true; for (const [i, e] of E.entries()) { const m = /^\[\s*(?:tab|accordion) (\d+)\s*\]$/i.exec(e.red); if (m) { if (+m[1] !== D.length + 1 || !one(e.t)) { ok = false; break; } D.push({ title: sq(e.t), b: [] }); continue; } if (!D.length) { if (i || has(e.t)) { ok = false; break; } said(e.red); continue; } if (e.k === "tag" && !/^(?:image|body|audio|external link|link|video|h[1-6]|caption)$/.test(e.g)) { ok = false; break; } const im = e.k === "black" && /^\[\s*image\s*\]\s*(?=http)/i.exec(e.t); D.at(-1).b.push(im ? { l: "image", raw: "", t: [e.t.slice(im[0].length)] } : { l: e.g === "external link" ? "link" : e.g || "", raw: sq(e.red.replace(/[[\]]/g, " ")), t: e.t ? [e.t.replace(/^\s*[-–]\s*(?=http)/, "")] : [] }); if (e.g === "audio") said(e.red); }
+				if (ok && D.length > 1 && D.every((d) => d.b.length)) { const x = done(D.map((d) => ({ title: d.title, p: panel(d.b, d.title) }))); if (x) return x; }
+			}
+			return null;
+		}
+		if (rows.length) {
+			const w = rows[0].length, name = (c) => sq(unred(c).replace(/^\[\s*(?:h[1-6]|body|title)\s*\]\s*/i, "").replace(/\*\*/g, ""));
+			// the first row names the buttons
+			if (on("heading_table") && rows.length > 1 && w > 2) {
+				start(); const lab = /\bheading\b/i.test(unred(rows[0][0])) && /\u{1f534}/u.test(rows[0][0]) ? 1 : 0, body = rows.slice(1);
+				if (w - lab > 1 && rows.every((r) => r.length === w) && rows[0].slice(lab).every((c) => has(name(c)) && name(c).split(" ").length < 8 && !URL1.test(c)) && (lab ? body.every((r) => /^\u{1f534}\[RED TEXT\]\s*(?:image|link|video|text|content|body)s?\s*\[\/RED TEXT\]\u{1f534}$/iu.test(r[0].trim()) && r.slice(1).every((c) => has(c))) : body.every((r) => r.every((c) => URL1.test(c) && !has(unred(c).replace(URL1, "")))))) {
+					const kind = (r) => (lab && /image/i.test(r[0]) || !lab ? "image" : ""); if (intro()) { end = ti + 1; const d = rows[0].slice(lab).map((c, j) => ({ title: name(c), p: body.map((r) => panel(bits(r[j + lab]).map((b) => (b.l ? b : { ...b, l: kind(r) })), name(c))).filter(Boolean).join("\n") })); const x = done(d); if (x) return x; }
+				}
+			}
+			// a row of names, then each name beside its words
+			if (on("named_rows") && rows.length > 3 && w > 3) {
+				start(); const names = rows[0].map(name).filter(has), body = rows.slice(1);
+				if (names.length === body.length && names.length > 2 && body.every((r, j) => r.length === 2 && low(name(r[0])) === low(names[j]) && has(r[1]) && !/https?:|\[(?!\/?RED TEXT)/.test(r[1])) && intro()) { end = ti + 1; const x = done(body.map((r) => ({ title: name(r[0]), p: panel(bits(r[1]), name(r[0])) }))); if (x) return x; }
+			}
+			// «Click» over the pictures, «Drop» over their words
+			if (on("click_and_drop") && w === 2 && /^click$/i.test(unred(rows[0][0])) && /^drop$/i.test(unred(rows[0][1])) && rows.length > 2) {
+				start(); const L = (E[ti].m.block ?? E[ti].m).links ?? [], d = rows.slice(1).map((r) => { const b = bits(r[0]), i = b.find((x) => /^image/.test(x.l)), c = b.find((x) => /^caption/.test(x.l)), nm = i ? sq(b.slice(b.indexOf(i), c ? b.indexOf(c) : undefined).map((x) => (x === i ? "" : x.raw + " ") + x.t.join(" ")).join(" ")) : "", u = URL1.exec(nm)?.[0] ?? L.find((x) => low(nm).startsWith(low(x.text)) && low(x.text).length > 8)?.target; return { title: c ? c.t.join(" ") : "", pic: u, p: i && r.length === 2 ? panel(bits(r[1]), c ? c.t.join(" ") : "the picture") : "" }; });
+				if (d.every((x) => x.pic) && intro()) { end = ti + 1; const x = done(d); if (x) return x; }
+			}
+			// each cell a picture to click and what it drops
+			if (on("cell_each") && rows.length <= 2) {
+				start(); const cs = rows.flat().filter((c) => has(unred(c))), d = cs.map((c) => { let b = bits(c); if (/^activity \w+$/.test(b[0]?.l) && !b[0].t.length) b = b.slice(1); const i = b[0]; if (!i || !/^(?:click ?drop )?image(?: \d+)?$/.test(i.l) || i.t.length !== 1 || !URL1.test(i.t[0])) return null; const n = /^title(?: \d+)?$/.test(b[1]?.l ?? "") ? sq(b[1].t.join(" ")) : "", rest = b.slice(n ? 2 : 1).filter((x) => !(/^click ?drop body$/.test(x.l) && !x.t.length)); return rest.length ? { title: n, pic: URL1.exec(i.t[0])[0], p: panel(rest, n || "the drop") } : null; });
+				if (cs.length > 1 && d.every(Boolean) && intro()) { end = ti + 1; while (E[end]?.k === "table") { const m2 = cells(E[end]).flat().filter((c) => has(unred(c))); if (m2.length) break; end++; } const x = done(d); if (x) return x; }
+			}
+		}
+		// parts typed by number
+		if (on("numbered_parts")) {
+			start(); const D = []; let k = E[0].t || /\d/.test(E[0].red) ? 0 : 1, ok = true;
+			for (; k < E.length; k++) {
+				const e = E[k], m = /^\[\s*click ?drop (\d+) (button|title|heading|image|activity link|link|text|body|video)\s*\]$/i.exec(e.red); let d = D.at(-1);
+				if (!m) { if (d && e.g === "button" && has(e.t)) { const h = renderButton?.(e.m); if (h) { d.x.push(h); continue; } } break; }
+				if (+m[1] === D.length + 1) D.push(d = { x: [], title: "" }); else if (+m[1] !== D.length || !d) { ok = false; break; } const g = m[2].toLowerCase(), u = URL1.exec(e.t)?.[0]; if (!has(e.t)) { ok = false; break; }
+				if (/button|title|heading/.test(g)) { if (d.title) { ok = false; break; } d.title = sq(e.t); } else if (g === "image") { if (!u) { ok = false; break; } d.x.push(img(u, d.title)); } else if (g === "video") { const v = u && video(u); if (!v) { ok = false; break; } d.x.push(v); }
+				else if (/link/.test(g)) { const w = sq(e.t.replace(URL1, " ")), a = u ?? ((e.m.block ?? e.m).links ?? []).find((l) => low(l.text) && low(w).includes(low(l.text)))?.target; if (a) d.x.push(video(a) ?? ext(a, has(w) ? w : d.title)); else { d.x.push(blk(w)); asks.push("the address of «" + w + "»"); } } else d.x.push(blk(e.t));
+			}
+			if (ok && D.length > 1 && D.every((d) => d.title && d.x.length)) { end = k; const x = done(D.map((d) => ({ title: d.title, p: d.x.join("\n") }))); if (x) return x; }
+		}
+		// numbered drops, each its title and its lines
+		if (on("numbered_drops")) {
+			start(); const D = []; let k = E[0].t || /\d/.test(E[0].red) ? 0 : 1;
+			for (; k < E.length; k++) { const e = E[k], m = /^\[\s*click ?drop (\d+)\s*\.?\s*\]$/i.exec(e.red), d = D.at(-1); if (m && has(e.t) && +m[1] === D.length + 1 && !URL1.test(e.t) && e.t.split(" ").length < 14) { D.push({ title: sq(e.t), l: [] }); continue; } if (d && (e.k === "black" || e.k === "tag" && !e.g && new RegExp("^\\[?" + D.length + "\\.?\\]?$").test(e.red)) && has(e.t) && !URL1.test(e.t) && !/[\u{1f534}[]/u.test(e.t)) { d.l.push(e.t); continue; } break; }
+			if (D.length > 2 && !D.at(-1).l.length && D.slice(0, -1).every((d) => d.l.length)) { asks.push("the words that open under «" + D.at(-1).title + "»: the Writers Template has none"); D.at(-1).l.push("…"); }
+			if (D.length > 1 && D.every((d) => d.l.length)) { end = k; if (E[0].red && k) said(E[0].red); const x = done(D.map((d) => ({ title: d.title, p: blk(d.l.join("\n")) }))); if (x) return x; }
+		}
+		return null;
+	}
+
+	/**
+	 * DROP-DOWN AND TYPING QUIZZES NO OTHER READER TAKES (dropDown.more_quizzes; a switch for each kind): the choices typed inside the
+	 * sentence, the right one highlighted; a table of marked choices; «[Dropdown option 1]» lines under each question; one list of words
+	 * for every gap over the completed text; sums with the answer in red; a picture, its words and the answer in a row.
+	 */
+	static #keyMore({ bundle, templates, renderInline, renderBlock, run }) {
+		const dd = templates?.dropDown, C = dd?.more_quizzes, ty = templates?.typing, fc = templates?.flipCard; if (!C || !ty || !fc || !renderBlock) return null;
+		const env = (typeof process !== "undefined" && process.env) || {}, on = (k) => C[k] && C[k].enabled !== false && !env[C[k].env], sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), has = (s) => /[\p{L}\p{N}]/u.test(String(s ?? "")), inline = renderInline ?? ((s) => s);
+		const unred = (s) => sq(String(s ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ")), low = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""), URL1 = /https?:\/\/[^\s\]"<>|*\u{1f534}]+/u, blk = (s) => [].concat(renderBlock(s)).join("\n");
+		if ((bundle.extraTypes ?? []).some((x) => !["dropDown", "typing"].includes(x))) return null; const ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m));
+		const E = ms.map((m, i) => ({ i, m, k: m?.type, g: m?.type === "tag" ? m.parse?.primary?.tag ?? "" : "", red: m?.type === "tag" ? unred(m.text) : "", t: String((m?.type === "tag" ? m.blackAfter : m?.type === "black" ? m.text : "") ?? "").trim(), marks: ((m?.block?.marks ?? m?.marks) ?? []).map((x) => low(x.text)).filter(Boolean) })).filter((e) => e.k === "table" || has(e.red + e.t));
+		if (!E.length || E.slice(1).some((e) => e.k === "tag" && /\[\s*(?:activity|interactive|multi|radio|drag|carousel)/i.test(e.red))) return null;
+		const asks = [], cells = (e) => ((e.m.block ?? e.m).rows ?? []).map((r) => (r ?? []).map((c) => String(typeof c === "string" ? c : c?.text ?? ""))), all = E.map((e) => e.red).join(" "), self = /auto[- ]?(?:check|mark)|self[- ]?check/i.test(all) || (dd.autocheck_words ?? []).some((w) => all.toLowerCase().includes(w));
+		const bare = (s) => ((String(s).match(/\*/g) ?? []).length % 2 || /^\s*\*+(?=[\s\p{P}])|(?<=[\s\p{P}])\*+\s*$/u.test(s) ? String(s).replace(/\*/g, "") : s), word = (s) => sq(String(s).replace(/\*/g, ""));
+		const unit = (opts, a) => Utils.FillTemplate(dd.unit, { answer: String(a + 1), placeholder: dd.placeholder_text, options: opts.map((o) => Utils.FillTemplate(dd.option, { option: inline(word(o)) })).join("\n") });
+		const img = (u, what) => { const f = u ? this.#flipImageFilename(u, fc, null) : null; if (!f) asks.push("the picture for «" + what + "»" + (u ? " at " + u : "")); return this.#assetImage(f || "photo", templates.clickDrop, run); };
+		const finish = (html, end, lead) => {
+			const upto = end < E.length ? E[end].i : ms.length; for (const a of new Set(asks)) (bundle._asksAfter ??= []).push(a); const own = E[0].t.replace(/\*/g, "").trim(), out = [...(own && own.length < 70 && !/[,;]/.test(own) && !/^\d{1,2}[A-Z]\b/.test(own) ? ["<h3>" + inline(own) + "</h3>"] : []), ...lead, html].join("\n");
+			for (let i = 0; i < upto; i++) { const m = bundle.memberItems[i]; void [m?.text, m?.blackAfter, m?.rows, m?.block]; } if (!ms.slice(upto).some((m) => m?.type === "table")) { for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true; }
+			bundle._shownToo = ms.slice(0, upto).map((m) => (m?.type === "table" ? cells({ m }).flat().map(unred).join("\n") : [m?.block?.text ?? "", m?.type === "tag" ? m.blackAfter : m?.text].map((x) => String(x ?? "").replace(/\*/g, "")).join("\n"))).join("\n");
+			bundle._shortBack = true; bundle._unread = new Set(ms.map((m, i) => i).filter((i) => i >= upto)); return out;
+		};
+		const quiz = (items) => dd.paragraph_open.replace("{autocheck}", self ? dd.autocheck_class : "") + "\n" + items.map((x) => dd.para_item_open + "\n" + x + "\n" + dd.para_item_close).join("\n") + "\n" + dd.paragraph_close;
+		const leadOf = (list) => { const out = []; for (const e of list) { if (e.k === "tag" && e.g !== "body" && has(e.t)) return null; if (URL1.test(e.t)) return null; if (has(e.t)) out.push(blk(e.t)); } return out; };
+		const ti = E.findIndex((e) => e.k === "table"), R = ti >= 0 ? cells(E[ti]) : [], CM = ti >= 0 ? (E[ti].m.block ?? E[ti].m).cellMarks ?? [] : [], split = (s) => unred(s).split(/\s*\/\s*/).map((x) => sq(x)).filter(has), key = (o, mk) => { const t = (mk ?? []).map((x) => low(x.text)).filter(Boolean), at = o.map((x, i) => i).filter((i) => t.some((y) => low(o[i]) === y)); return at.length === 1 ? at[0] : -1; };
+
+		// the choices typed inside the sentence, the right one highlighted
+		if (ti < 0 && on("inline_choices") && E.some((e) => e.marks.length)) {
+			asks.length = 0; const items = []; let num = false, ok = true, end = E.length, units = 0; const first = [];
+			const read = (e) => {
+				let t = e.t.replace(/\*\*/g, "").replace(/^(?:\S+ )*\S+\.docx?\s+/i, ""), out = "", at = 0, prev = null, n = 0; let mk = [...e.marks];
+				for (let i = 0; i < t.length; i++) {
+					const o = t[i], c = { "(": ")", "[": "]" }[o]; if (!c) continue; let d = 0, j = i; for (; j < t.length; j++) { if (t[j] === o) d++; else if (t[j] === c && !--d) break; } if (j >= t.length) continue;
+					const op = t.slice(i + 1, j).split("/").map(word).filter(has); if (op.length < 2 || !t.slice(i, j).includes("/")) continue; let a = -1;
+					for (let z = 0; z < mk.length && a < 0; z++) { const hit = op.map((x, q) => q).filter((q) => low(op[q]).includes(mk[z]) || mk[z].includes(low(op[q]))); if (hit.length === 1) { a = hit[0]; mk = mk.slice(z + 1); } }
+					if (a < 0 && prev && prev.op.length === op.length && op.every((x, q) => low(prev.op[q]).includes(low(x)))) a = prev.a; if (a < 0) { if (/^\[/.test(o) || !prev) return null; i = j; continue; }
+					out += inline(bare(t.slice(at, i))) + unit(op, a); at = j + 1; i = j; prev = { op, a }; n++;
+				}
+				return n ? { h: out + inline(bare(t.slice(at))), n } : null;
+			};
+			for (let k = 1; ok && k < E.length; k++) {
+				const e = E[k], nb = /^(\d{1,2})[.)]\s*(.*)$/s.exec(e.t); if (e.k === "tag" && !["body", "data marker", "audio button", "audio", ""].includes(e.g)) { ok = false; break; }
+				if (e.k === "tag" && e.g === "body") { if (items.length) { end = k; break; } first.push(e); continue; }
+				if (e.k === "tag" && !e.g && !(nb && !has(nb[2]))) { if (has(e.t)) ok = false; continue; }
+				if (e.k === "tag" && e.g !== "" && e.red) asks.push("«" + sq(e.red.replace(/[[\]]/g, " ")) + "»");
+				const body = { ...e, t: nb ? nb[2] : e.t }; if (nb) { items.push([]); num = true; } else if (!num) { if (items.length || e.k !== "black") { ok = false; break; } first.push(e); continue; }
+				if (!has(body.t)) continue; const g = read(body); if (g) { units += g.n; items.at(-1).push(g.h); } else if (/[([][^)\]]*\/[^)\]]*[)\]]/.test(body.t) || body.marks.length && e.k === "black") { ok = false; } else items.at(-1).push(inline(body.t));
+			}
+			const lead = ok && items.length > 1 && units >= items.length ? leadOf(first) : null; if (lead && items.every((x) => x.some((h) => /class="dropDown"/.test(h)))) return finish(quiz(items.map((x) => x.map((h, i) => (/class="dropDown"/.test(h) ? '<div class="dropQuestion">' + h + "</div>" : "<p>" + h + "</p>")).join("\n"))), end, lead);
+		}
+		// a table whose choices are marked: a number, the choices and the word; or a picture over its sentence over the choices
+		if (ti > 0 && on("marked_table") && E.length === ti + 1) {
+			asks.length = 0; const lead = leadOf(E.slice(1, ti)); if (lead && R.length > 1 && R.every((r) => r.length === 3 && /^\d{1,2}\.?$/.test(unred(r[0])) && split(r[1]).length > 1 && has(r[2]))) {
+				const it = R.map((r, i) => { const o = split(r[1]), a = key(o, CM[i]?.[1]); return a < 0 ? null : '<div class="dropQuestion">' + unit(o.map((x) => x.replace(/^option \d+\s*[–-]\s*/i, "")), a) + "</div>\n" + inline(unred(r[2])); }); if (it.every(Boolean)) return finish(quiz(it), E.length, lead);
+			}
+			if (lead && R.length === 3 && R[0].length > 1 && R.every((r) => r.length === R[0].length) && R[0].every((c) => /^\[?\s*image\b/i.test(unred(c)) && URL1.test(c)) && R[1].every((c) => has(c) && !URL1.test(c)) && R[2].every((c) => split(c).length > 1)) {
+				const it = R[0].map((c, j) => { const o = split(R[2][j]), a = key(o, CM[2]?.[j]); asks.push("the picture for «" + unred(R[1][j]) + "»: " + URL1.exec(c)[0]); return a < 0 ? null : "<p>" + inline(unred(R[1][j])) + '</p>\n<div class="dropQuestion">' + unit(o, a) + "</div>"; }); if (it.every(Boolean)) return finish(quiz(it), E.length, lead);
+			}
+		}
+		// «[Dropdown option 1] …» lines under each question, the right one highlighted
+		if (ti < 0 && on("option_lines")) {
+			asks.length = 0; const items = [], first = []; let ok = true;
+			for (let k = 1; ok && k < E.length; k++) { const e = E[k], op = /^\[\s*dropdown option \d+[^\]]*\]$/i.test(e.red); if (/^question \d+\s*:?$/i.test(sq(e.t)) && e.k === "black") { items.push({ q: sq(e.t).replace(/\s*:$/, ""), o: [], a: [] }); continue; } if (op && items.length && has(e.t)) { const it = items.at(-1); if (e.marks.some((x) => x.includes(low(e.t)))) it.a.push(it.o.length); it.o.push(e.t); continue; } if (!items.length && e.g === "body") { first.push(e); continue; } if (items.length && /^audio/.test(e.g) && !has(e.t)) { asks.push("«" + sq(e.red.replace(/[[\]]/g, " ")) + "»"); continue; } ok = false; }
+			const lead = ok && items.length > 1 && items.every((x) => x.o.length > 1 && x.a.length === 1) ? leadOf(first) : null; if (lead) return finish(quiz(items.map((x) => "<p>" + inline(x.q) + '</p>\n<div class="dropQuestion">' + unit(x.o, x.a[0]) + "</div>")), E.length, lead);
+		}
+		// one list of words for every gap, then the completed text
+		if (ti < 0 && on("word_list") && E.length === 4 && /\bblank space\b/i.test(E[0].red) && E[1].k === "black" && /answer/i.test(E[2].red) && E[3].k === "black") {
+			asks.length = 0; const bank = E[0].t.replace(/\.\s*$/, "").split(/\s*[,;]\s*/).map(sq).filter(has), parts = E[1].t.split(/_{3,}/), ans = [...E[3].t.matchAll(/_+([^_]+)_+/g)].map((x) => low(x[1])), at = ans.map((x) => bank.findIndex((b) => low(b) === x));
+			if (bank.length > 1 && parts.length - 1 === ans.length && ans.length > 1 && at.every((x) => x >= 0)) return finish(quiz([parts.map((p, i) => inline(p.trim()) + (i < at.length ? ' <div class="dropQuestion">' + unit(bank, at[i]) + "</div> " : "")).join("")]), E.length, []);
+		}
+		const typed = (rows) => ty.group_open.replace("{autocheck}", self ? " autoCheck" : "") + "\n" + rows.join("\n") + "\n</div>\n" + ty.container_close, box = (a) => Utils.FillTemplate(ty.input, { answer: Utils.EscapeHtml(a) });
+		// sums and sentences, each with its answer in red at the end
+		if (on("red_after")) {
+			asks.length = 0; const items = [], first = []; let end = E.length, ok = true, q = null;
+			for (let k = 1; ok && k < E.length; k++) {
+				const e = E[k]; if (e.k === "table") { if (items.length) { end = k; break; } first.push({ html: true, e }); continue; } const nb = /^\d{1,2}[.)]\s+(.+=)$/s.exec(sq(e.t)) ?? (e.k === "black" ? /^\d{1,2}[.)]\s+([^=]{3,40})$/s.exec(sq(e.t)) : null), red = sq(e.red);
+				if (e.k === "black" && nb && !q && (nb[1].endsWith("=") || /^=\s*\S/.test(sq(E[k + 1]?.red)))) { q = nb[1].replace(/=$/, "").trim(); continue; }
+				if (e.k === "tag" && !e.g && q && !/\[/.test(red) && red.replace(/^=\s*/, "").split(" ").length < 4) { items.push([q, red.replace(/^=\s*/, "")]); q = null; if (!has(e.t)) continue; const nx = /^\d{1,2}[.)]\s+(.+?)=?$/s.exec(sq(e.t)); if (nx) q = nx[1].trim(); else ok = false; continue; }
+				if (items.length && !q) { end = k; break; } if (!items.length && !q && (e.g === "body" || e.k === "tag" && !e.g && !has(e.t))) { first.push(e); continue; } ok = false;
+			}
+			if (ok && !q && items.length > 3) { const lead = []; for (const f of first) { if (f.html) { const w = cells(f.e).flat().map(unred).filter(has); lead.push(blk(w.join("\n"))); continue; } if (f.g === "body" && has(f.t)) lead.push(blk(f.t)); else { const w = sq(f.red.replace(/^\(|\)$/g, "")); if (!/answers? in red/i.test(w)) asks.push("«" + w + "»"); } } return finish(typed(items.map(([x, a]) => Utils.FillTemplate(ty.row, { text: inline(x) + " = " + box(a) }))), end, lead); }
+		}
+		// a picture, its words as given and the answer to type
+		if (ti > 0 && on("picture_rows") && R.length > 2 && R.every((r) => r.length === 3) && /^\[?\s*image/i.test(unred(R[0][0])) && /answer/i.test(unred(R[0][2])) && R.slice(1).every((r) => URL1.test(r[0]) && has(r[1]) && has(r[2]) && !URL1.test(r[1] + r[2]))) {
+			asks.length = 0; const lead = leadOf(E.slice(1, ti)); let end = ti + 1; while (E[end]?.g === "button" && /^reset$/i.test(E[end].t)) end++; if (lead) return finish(typed(R.slice(1).map((r) => img(URL1.exec(r[0])[0], word(unred(r[1]))) + "\n" + Utils.FillTemplate(ty.row, { text: inline(unred(r[1])) }) + "\n" + (word(unred(r[1])).toLowerCase() === word(unred(r[2])).toLowerCase() ? box(word(unred(r[2]))).replace('caseSensitive="false"', 'caseSensitive="true"') : box(word(unred(r[2])))))), end, lead);
+		}
+		return null;
+	}
+
+
+
+
+
+	/**
+	 * DRAG AND DROPS NO OTHER READER TAKES (dragAndDrop.late_forms; a switch for each kind): a tick under each statement's column; lists
+	 * that stand under their headings or pictures; two rows matched across, or «17 in = 43.18 cm» cells; a table with the writer's own
+	 * notes beside the pair; gaps filled from an answer guide; sentences whose words are to be put in order.
+	 */
+	static #dragLate({ bundle, templates, renderInline, renderBlock, run }) {
+		const tpl = templates?.dragAndDrop, C = tpl?.late_forms, col = tpl?.column, fib = tpl?.fib, fc = templates?.flipCard; if (!C || !col || !fib || !fc || !renderBlock) return null;
+		const env = (typeof process !== "undefined" && process.env) || {}, on = (k) => C[k] && C[k].enabled !== false && !env[C[k].env], sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), has = (s) => /[\p{L}\p{N}]/u.test(String(s ?? "")), inline = renderInline ?? ((s) => s);
+		const unred = (s) => sq(String(s ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ")), low = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""), blk = (s) => [].concat(renderBlock(s)).join("\n"), RED = /\u{1f534}?\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}?/gu, URL1 = /https?:\/\/[^\s\]"<>|*\u{1f534}]+/u;
+		const ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)), E = ms.map((m, i) => ({ i, m, k: m?.type, g: m?.type === "tag" ? m.parse?.primary?.tag ?? "" : "", red: m?.type === "tag" ? unred(m.text) : "", t: String((m?.type === "tag" ? m.blackAfter : m?.type === "black" ? m.text : "") ?? "").trim() })).filter((e) => e.k === "table" || has(e.red + e.t) || /_{3}/.test(e.t));
+		if (!E.length || E.some((e) => e.k === "nested") || E[0].g !== "drag and drop") return null; const asks = [], said = E.map((e) => e.red).join(" "), auto = /auto\s*-?\s*(?:check|mark)|self[- ]?mark/i.test(said), btn = String(tpl.button_row?.html ?? ""), buttons = auto ? fib.buttons_autocheck : btn;
+		const links = (e) => (e.m.block ?? e.m).links ?? [];
+		const cell = (e) => (c) => { const s = String(typeof c === "string" ? c : c?.text ?? ""), reds = [...s.matchAll(RED)].map((x) => sq(x[1])).filter((x) => /[\p{L}\p{N}✓✔]/u.test(x)); let t = s.replace(RED, "\n"); const u = URL1.exec(t)?.[0] ?? links(e).find((l) => l.text && sq(l.text).replace(/[*_]/g, "") && sq(t).replace(/[*_]/g, "").includes(sq(l.text).replace(/[*_]/g, "")))?.target ?? ""; const file = u && !URL1.test(t); t = file ? "" : t.replace(new RegExp(URL1.source, "gu"), " "); const lines = t.split(/\n|\s+\/\s+/).map((x) => sq(x).replace(/^[•·]\s*/, "")).filter(has); const name = links(e).find((l) => l.target === u)?.text ?? ""; return { t: lines.join(" "), lines, reds, red: reds.join(" "), u, name: sq(String(name).replace(/[*_]{2,}/g, "")) }; };
+		const grid = (e) => ((e.m.block ?? e.m).rows ?? []).map((r) => (r ?? []).map(cell(e))).filter((r) => r.some((o) => o.t || o.red || o.u));
+		const img = (u, what) => { const f = u ? this.#flipImageFilename(u, fc, null) : null; if (!f) asks.push("the picture" + (what ? " for «" + what + "»" : "") + (u ? " at " + u : "")); return this.#assetImage(f || "photo", templates.clickDrop, run); }, p = (s) => "<p>" + inline(sq(String(s).replace(/^\W*\d{1,2}[.)]\s+/, ""))) + "</p>";
+		const sort = (heads, lists) => (heads.length < 2 || lists.some((x) => !x.length) || new Set(lists.flat().map(low)).size < lists.flat().length ? null : [auto ? col.open.replace('"dragAndDrop"', '"dragAndDrop autoCheck"') : col.open, ...heads.map((h, i) => ['<div class="ddColumn">', h, ...lists[i].map(() => col.drop.replace("{n}", i + 1)), col.col_close].join("\n")), col.mid, ...lists.flatMap((x, i) => x.map((o) => '<div class="drag" option="' + (i + 1) + '">' + o + "</div>")), col.drag_col_close, ...heads.slice(1).map(() => col.pad), col.close_inner, buttons, col.close].join("\n"));
+		const match = (pairs, spare = []) => { if (pairs.length < 3 || new Set(pairs.map((x) => low(x[0]))).size < pairs.length) return null; const ids = [], n = pairs.map((x) => { let k = ids.indexOf(low(x[1])); if (k < 0) k = ids.push(low(x[1])) - 1; return k + 1; }), pics = pairs.some((x) => x[0].includes("<img")), O = pics ? tpl.images : tpl; return [auto ? O.open.replace('class="dragAndDrop', 'class="dragAndDrop autoCheck') : O.open, ...pairs.map((x) => '<div class="question">' + x[0] + "</div>"), O.mid, ...n.map((x) => tpl.drop.replace("{n}", x)), tpl.drag_open, ...pairs.map((x, i) => '<div class="drag" option="' + n[i] + '">' + x[1] + "</div>"), ...spare.map((x) => '<div class="drag" option="' + (ids.length + 1) + '">' + x + "</div>"), tpl.button_row.close_inner, buttons, tpl.button_row.close_outer].join("\n"); };
+		const finish = (html, end, first) => {
+			if (!html) return null; const lead = []; for (const e of first) { if (e.g === "drag and drop" || e.k === "black" || e.g === "body" || e.g === "answer") { if (URL1.test(e.t) && has(e.t.replace(URL1, ""))) return null; const own = URL1.test(e.t) ? "" : e.t.replace(/\*/g, "").trim();  if (e === E[0] && own && own.length < 60 && !/[.:;?!]$/.test(own) && !/^\d{1,2}[A-Z]\b/.test(own)) lead.push("<h3>" + inline(own) + "</h3>"); else if (has(own)) lead.push(blk(e.t)); } else if (has(e.t) && !URL1.test(e.t)) return null; const w = sq(e.red.replace(/[[\]]/g, " ")); if (e.g !== "body" && w.split(" ").length > 6) asks.push("«" + w + "»" + (URL1.test(e.t) ? " " + URL1.exec(e.t)[0] : "")); }
+			const upto = end < E.length ? E[end].i : ms.length; for (const a of new Set(asks)) (bundle._asksAfter ??= []).push(a);
+			for (let i = 0; i < upto; i++) { const m = bundle.memberItems[i]; void [m?.text, m?.blackAfter, m?.rows, m?.block]; } if (!ms.slice(upto).some((m) => m?.type === "table")) { for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true; }
+			bundle._shownToo = ms.slice(0, upto).map((m) => (m?.type === "table" ? ((m.block ?? m).rows ?? []).flat().map((c) => unred(typeof c === "string" ? c : c?.text)).join("\n") : [m?.block?.text ?? "", m?.type === "tag" ? m.blackAfter : m?.text].map((x) => String(x ?? "").replace(/\*/g, "")).join("\n"))).join("\n");
+			bundle._shortBack = true; bundle._unread = new Set(ms.map((m, i) => i).filter((i) => i >= upto)); return [...lead, html].join("\n");
+		};
+		const ti = E.findIndex((e) => e.k === "table"), G = ti > 0 ? grid(E[ti]) : [], w = G[0]?.length ?? 0, first = E.slice(0, Math.max(ti, 0)), even = G.length > 1 && G.every((r) => r.length === w), rest = E.slice(ti + 1), other = rest.some((e) => /^\W*\[\s*(?:activity|interactive|drag|drop|quiz|multi|memory|radio|cards?)/i.test(e.red) || e.g === "drag and drop"), body = G.slice(1), face = (o) => (o.u ? img(o.u, o.t) : "") + (o.t ? p(o.lines.join(" ")) : "");
+		if (ti > 0 && !other) {
+			const tick = (o) => !o.t && !o.u && (/^\W*(?:tick|correct|✓|✔)\W*$/iu.test(o.red) || /^[✓✔✅]/u.test(o.red));
+			// a tick under the column each statement belongs to
+			if (on("ticked") && !first.some((e) => /\btick\b|\bcheck\s*mark\b/i.test(e.t + e.red)) && even && w > 2 && body.length > 2 && G[0].slice(1).every((o) => o.t) && body.every((r) => (r[0].t || r[0].u) && r.slice(1).filter(tick).length === 1 && r.slice(1).every((o) => tick(o) || !o.t && !o.red && !o.u))) return finish(sort(G[0].slice(1).map((o) => "<h4>" + inline(o.t.replace(/\*/g, "")) + "</h4>"), G[0].slice(1).map((h, j) => body.filter((r) => tick(r[j + 1])).map((r) => (/\.(?:png|jpe?g|svg)$/i.test(r[0].name) ? (asks.push("the picture «" + r[0].name + "» at " + r[0].u), this.#assetImage(r[0].name.replace(/\s+/g, "_"), templates.clickDrop, run)) : face(r[0]))))), ti + 1, first);
+			// lists that stand under their headings, or under pictures, all of them right where they are
+			if (on("under_heads") && w > 1) {
+				const L0 = G[0][0], full = body.filter((r) => r.length === w), lists = (from) => G[0].slice(from).map((h, j) => full.flatMap((r) => r[j + from].lines));
+				if (w === 3 && /\bto\s+drag\b/i.test(L0.red) && G[0].slice(1).every((o) => !o.t && /\bimage\b/i.test(o.red))) { const a = lists(1), all = body.flatMap((r) => r[0].lines).map(low); if (a.flat().every((x) => all.includes(low(x))) && all.every((x) => a.flat().some((y) => low(y) === x))) { for (const r of body) for (const o of r.slice(1)) if (o.u || o.red) asks.push(sq("«" + o.red.replace(/[*[\]]/g, " ") + "» " + o.u)); return finish(sort(G[0].slice(1).map((o) => "<h4>" + inline(sq(o.red.replace(/\*|\bimage\b/gi, " "))) + "</h4>"), a.map((x) => x.map(p))), ti + 1, first); } }
+				if (G[0].every((o) => o.u && !o.t) && body.some((r) => r.length === 1 && /correct\s+place/i.test(r[0].red)) && full.length > 2 && full.every((r) => r.every((o) => o.t && !o.u && !o.red))) return finish(sort(G[0].map((o) => { const n = sq(o.red.replace(/[[\]]|\bimage\s+static\b/gi, " ")); if (has(n)) asks.push("«" + n + "»"); return img(o.u, ""); }), lists(0).map((x) => x.map(p))), ti + 1, first);
+				if (even && G.length === 2 && G[0].every((o) => o.t && !o.u && !o.red) && body[0].every((o) => o.lines.length > 1 && !o.u && !o.red) && /\bcolumns?\b/i.test(said + first.map((e) => e.t).join(" "))) return finish(sort(G[0].map((o) => "<h4>" + inline(o.t.replace(/\*/g, "")) + "</h4>"), lists(0).map((x) => x.map(p))), ti + 1, first);
+			}
+			// two rows matched across, or cells each holding both halves
+			if (on("across")) {
+				if (even && w > 3 && G.length === 2 && G.flat().every((o) => o.t && !o.u && !o.red)) return finish(match(G[0].map((o, j) => [p(o.t), p(G[1][j].t)])), ti + 1, first);
+				const cs = G.flat(); if (cs.length > 5 && cs.every((o) => /=$/.test(o.t) && o.reds.length === 1) && rest.every((e) => (e.k === "table" ? grid(e).flat().every((o) => !o.t) : !has(e.t.replace(URL1, ""))))) { for (const e of rest) if (e.red) asks.push(sq("«" + e.red.replace(/[[\]]/g, " ") + "» " + (URL1.exec(e.t)?.[0] ?? ""))); return finish(match(cs.map((o) => [p(o.t), p(o.red.replace(/\s+/g, " "))])), E.length, first); }
+				if (cs.length > 5 && /\bone\s+of\b[^.]*\bdraggable\b/i.test(said) && cs.every((o) => o.lines.length === 2 && !o.red && !o.u)) return finish(match(cs.map((o) => o.lines.map(p))), ti + 1, first);
+			}
+			// the pair stands beside the writer's own notes, numbers or sounds to be recorded
+			if (on("noted_pairs")) {
+				if (even && w === 3 && body.length > 2 && /draggable|\bcorrect\b/i.test(G[0][2].red) && body.every((r) => !r[0].t && r[0].red && r[1].t && r[2].t && !r[1].red && !r[2].red)) return finish(match(body.map((r) => { asks.push("the picture for «" + r[1].t + "»: " + r[0].red); return [p(r[1].t), p(r[2].t)]; })), ti + 1, first);
+				if (even && w === 3 && G.length > 2 && G.every((r) => r[0].u && !r[0].t && r[1].t && /audio/i.test(r[2].red) && low(r[1].t) === low(r[2].t))) return finish(match(G.map((r) => { asks.push("the recording of «" + r[1].t + "»"); return [img(r[0].u, r[1].t), p(r[1].t)]; })), ti + 1, first);
+				const two = G.filter((r) => r.length === 2), right = two.filter((r) => !/^\W*incorrect\W*$/i.test(r[0].red)); if (two.length > 4 && two.length >= G.length - 1 && right.length < two.length && right.length > 2 && two.every((r) => !r[0].t && r[0].red && r[1].t && !r[1].red)) { for (const r of G) if (r.length === 1) asks.push(sq("«" + r[0].red + "» " + r[0].u)); return finish(match(right.map((r) => [p(r[0].red), p(r[1].t)]), two.filter((r) => !right.includes(r)).map((r) => p(r[1].t))), ti + 1, first); }
+			}
+		}
+		// the gaps of a passage, filled from the answer guide under it
+		if (on("guide_gaps") && ti < 0) {
+			const gi = E.findIndex((e, k) => k > 1 && /^\W*answer\s+guide\W*$/i.test(e.red)), space = (e) => e.k === "tag" && /\b(?:space|box)\s+to\s+drag\s+and\s+drop\b/i.test(e.red);
+			if (/statements/i.test(E[0].red) && gi > 0 && E.slice(gi + 1).every((e) => e.k === "black" || e.k === "tag" && ["", "body"].includes(e.g))) {
+				const bold = E.slice(gi).flatMap((e) => (e.k === "tag" ? [] : [...e.t.matchAll(/\*\*([^*]+)\*\*/g)].map((x) => x[1]))), reds = E.slice(gi + 1).filter((e) => e.k === "tag" && !e.g).map((e) => e.red), clean = (x) => sq(x).replace(/^[,.;\s]+|[,.;\s]+$/g, ""), lines = []; let n = 0, ok = true, cur = "", fresh = true; const push = () => { if (has(cur) || /\uE0F1/.test(cur)) lines.push(cur.trim()); cur = ""; };
+				const ans = (reds.length ? reds : bold).map(clean).filter(has);
+				for (let k = 0; ok && k < gi; k++) { const e = E[k]; if (e.g === "button") continue; if (space(e)) { cur += " \uE0F1" + (/\]\s*[.,]/.test(e.red + ".") && /\]\./.test(e.red) ? "." : "") + " " + e.t; n++; if (/[.?!]\s*$/.test(e.t) || !has(e.t)) fresh = true; continue; } if (e.g === "drag and drop" || e.k === "tag" && !e.g && k) { if (k && e.g && /these\s+statements/i.test(e.red)) { push(); continue; } if (k === 0 || !e.g || e.g === "drag and drop") continue; } if (e.k === "black") { push(); cur = e.t; fresh = false; continue; } if (e.g === "body") { push(); if (has(e.t)) cur = e.t; continue; } ok = false; }
+				push(); void fresh; if (ok && n > 2 && n === ans.length && lines.filter((x) => /\uE0F1/.test(x)).length > 1) { let q = 0; const out = lines.map((x) => p(x).replace(/\s*\uE0F1\s*([.,])?/g, (y, d) => " " + fib.drop.replace("{n}", ++q) + (d ?? " "))); return finish([fib.open.replace("{autocheck}", auto ? " autoCheck" : ""), ...out, fib.mid, ...ans.map((x, i) => Utils.FillTemplate(fib.drag, { n: i + 1, answer: inline(x) })), fib.drags_close, buttons, fib.close].join("\n"), E.length, []); }
+			}
+		}
+		// the words of each sentence to put in order, asked for as a drag and drop
+		if (on("word_order") && ti < 0 && /randomi[sz]e/i.test(E[0].red) && E.slice(2).length > 2 && E.slice(2).every((e) => e.k === "black" && /^\d{1,2}[.)]/.test(e.t)) && E[1].g === "body") return this.#reorderTiles({ bundle, tpl: templates.reorder, templates, renderInline, run });
+		return null;
+	}
+
+
+
+	/**
+	 * TICK BOXES NO OTHER READER TAKES (selectionBox.late_forms; a switch for each kind): «[BOX] Status [BOX] Culture» choices with a
+	 * written question after them; boxes in a table's cells; a column that marks the right rows; a picture and its two choices; numbered
+	 * choices with «Answer: b»; a list to tick inside a cell.
+	 */
+	static #tickLate({ bundle, templates, renderInline, run }) {
+		const C = templates?.selectionBox?.late_forms, q = templates?.multiChoiceQuiz, fc = templates?.flipCard; if (!C || !q || !fc) return null;
+		const env = (typeof process !== "undefined" && process.env) || {}, on = (k) => C[k] && C[k].enabled !== false && !env[C[k].env], sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), has = (s) => /[\p{L}\p{N}]/u.test(String(s ?? "")), inline = renderInline ?? ((s) => s), fill = (t, v) => Utils.FillTemplate(t, v);
+		const RED = /\u{1f534}?\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}?/gu, URL1 = /https?:\/\/[^\s"<>)\]]+/, unred = (s) => sq(String(s ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ")), low = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+		const ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)), E = ms.map((m, i) => ({ i, m, k: m?.type, g: m?.type === "tag" ? m.parse?.primary?.tag ?? "" : "", red: m?.type === "tag" ? unred(m.text) : "", t: String((m?.type === "tag" ? m.blackAfter : m?.type === "black" ? m.text : "") ?? "").trim(), hl: ((m?.block ?? m)?.marks ?? []).filter((x) => x?.kind === "hl").map((x) => low(String(x.text).replace(/\[[^\]]*\]/g, ""))).filter(Boolean) })).filter((e) => e.k === "table" || has(e.red + e.t));
+		if (!E.length || E.some((e) => e.k === "nested") || E[0].g !== "checklist") return null; const asks = [], said = E.map((e) => e.red).join(" "), auto = /auto\s*-?\s*(?:check|mark)|self[- ]?mark/i.test(said) ? q.autocheck_class : "";
+		const rows = (e) => ((e.m.block ?? e.m).rows ?? []), text = (c) => String(typeof c === "string" ? c : c?.text ?? ""), linesOf = (s) => String(s).split(/\n| \/ /).map((x) => x.trim()).filter(has), marks = (e, r, c) => ((e.m.block ?? e.m).cellMarks?.[r]?.[c] ?? []).filter((x) => x?.kind === "hl").map((x) => low(x.text)).filter(Boolean);
+		const reds = (s) => [...String(s).matchAll(RED)].map((x) => sq(x[1])), black = (s) => String(s).replace(RED, " "), RIGHT = /^\W*correct(?:\s+answer)?\W*$/i, bare = (s) => sq(s).replace(/^(?:[•●▪☐□]\s*|\d{1,2}[.)]\s*)+/, "");
+		// a question: { q, o: [[words, right]], pic }
+		const quiz = (Q, col) => { if (!Q.length || Q.some((x) => x.o.length < 2 || !x.o.some((o) => o[1]) || x.o.every((o) => o[1]) && x.o.length > 1 || new Set(x.o.map((o) => sq(o[0]).toLowerCase())).size < x.o.length)) return null;
+			return [fill(q.group_open, { autocheck: auto }), ...Q.flatMap((x) => [col ?? q.question_open, ...(x.q ? [fill(q.question_text, { text: inline(x.q) })] : []), ...(x.pic ? [x.pic] : []), q.options_open, ...x.o.map((o) => fill(o[1] ? q.option_correct : q.option, { text: inline(o[0]) })), q.options_close, q.question_close]), q.group_close].join("\n"); };
+		const img = (u, what) => { const f = u ? this.#flipImageFilename(u, fc, null) : null; if (!f) asks.push("the picture for «" + what + "»"); return this.#assetImage(f || "photo", templates.clickDrop, run); };
+		const finish = (html, end) => {
+			if (!html) return null; const upto = end < E.length ? E[end].i : ms.length; for (const a of new Set(asks)) (bundle._asksAfter ??= []).push(a);
+			for (let i = 0; i < upto; i++) { const m = bundle.memberItems[i]; void [m?.text, m?.blackAfter, m?.rows, m?.block]; } if (!ms.slice(upto).some((m) => m?.type === "table")) { for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true; }
+			bundle._shownToo = ms.slice(0, upto).map((m) => (m?.type === "table" ? ((m.block ?? m).rows ?? []).flat().map((c) => unred(text(c))).join("\n") : [m?.block?.text ?? "", m?.type === "tag" ? m.blackAfter : m?.text].map((x) => String(x ?? "")).join("\n"))).join("\n");
+			bundle._shortBack = true; bundle._unread = new Set(ms.map((m, i) => i).filter((i) => i >= upto)); return html;
+		};
+		const p = (s) => "<p>" + inline(sq(s)) + "</p>", ti = E.findIndex((e) => e.k === "table"), G = ti > 0 ? rows(E[ti]).map((r) => (r ?? []).map(text)) : [], plain = (e) => e.k === "black" || e.g === "body" && /^\W*body(?:\s+text)?\W*$/i.test(e.red);
+		// «[BOX] Status [BOX] Culture», the right ones highlighted; then a question to answer in writing, with its model answer
+		if (on("box_tags") && E[1]?.g === "shape n" && /^\W*box\W*$/i.test(E[1].red)) {
+			const out = []; let i = 1, ask = "";
+			for (;;) {
+				const o = []; for (; i < E.length && E[i].g === "shape n" && /^\W*box\W*$/i.test(E[i].red); i++) { const w = sq(E[i].t); o.push([w.replace(/^✅\s*/u, ""), /^✅/u.test(w) || E[i].hl.includes(low(w))]); }
+				const h = quiz([{ q: ask, o }]); if (!h) return null; out.push(h); ask = "";
+				if (plain(E[i] ?? {}) && E[i + 1]?.g === "checklist" && E[i + 2]?.g === "shape n") { ask = E[i].t; i += 2; continue; } break;
+			}
+			if (plain(E[i] ?? {}) && /typeable\s+box/i.test(E[i + 1]?.red ?? "") && E[i + 2]?.k === "table" && !rows(E[i + 2]).flat().some((c) => has(text(c)))) {
+				let k = i + 3; while (k < E.length && (E[k].g === "button" || ["", "click drop"].includes(E[k].g) && /click\s*drop[\s\S]*model\s+answer/i.test(E[k].red)) && !has(E[k].t)) k++;
+				const a = E[k]?.k === "table" ? rows(E[k]).flat().map((c) => linesOf(unred(text(c).replace(/\n/g, " / ")))).flat() : []; if (!a.length) return null;
+				out.push(fill(C.box_tags.written, { question: inline(sq(E[i].t)), answer: a.map((x) => inline(x)).join("<br />\n") })); i = k + 1;
+			}
+			return finish(out.join("\n"), i);
+		}
+		// boxes typed in the table's cells, the right ones highlighted; a line between two tables is the next question
+		if (on("box_cells") && ti > 0 && ti < 3) {
+			const Q = []; let i = 1, ask = "", bad = false; const box = /^\W*check\s*box\W*$/i;
+			while (i < E.length && !bad) {
+				if (plain(E[i]) && E[i + 1]?.k === "table") { ask = bare(E[i].t); i++; continue; } if (E[i].k !== "table") break;
+				const o = rows(E[i]).flatMap((r, y) => r.flatMap((c, x) => { const hl = marks(E[i], y, x); return linesOf(text(c)).map((l) => { if (reds(l).filter(has).length !== 1 || !box.test(reds(l)[0])) bad = true; const w = sq(black(l)); return [w, hl.includes(low(w))]; }); }));
+				Q.push({ q: ask, o }); ask = ""; i++;
+			}
+			if (!bad && Q.length && Q[0].o.length > 2) return finish(quiz(Q), i);
+		}
+		if (ti > 0 && G.length > 1) {
+			const lead = E.slice(1, ti), w = Math.max(...G.map((r) => r.length)), even = G.every((r) => r.length === w), simple = lead.length < 2 && lead.every(plain);
+			// a column that marks the right rows (or, with an X, the wrong one)
+			if (on("key_column") && simple && even && w === 2 && G.length > 2) {
+				const key = G.map((r) => sq(unred(r[0]))), right = key.filter((x) => RIGHT.test(x)).length, x = key.filter((y) => /^\W*x\W*$/i.test(y)).length, words = G.map((r) => sq(unred(r[1]))), ask = lead[0] ? bare(lead[0].t) : sq((/\]\s*(.+)$/.exec(E[0].red) ?? [])[1]);
+				if (words.every((y) => has(y) && !URL1.test(y)) && key.every((y) => !has(y) || RIGHT.test(y) || /^\W*x\W*$/i.test(y)) && !(right && x) && (right || x === 1)) { const h = quiz([{ q: ask, o: words.map((y, i) => [y, right ? RIGHT.test(key[i]) : !has(key[i])]) }]); if (h) return finish(h, ti + 1); }
+			}
+			// a picture and what it shows, answered yes or no; or cells each with a title, a picture and its choices
+			if (on("choice_cells") && simple) {
+				const head = /^\W*answers?\W*$/i.test(unred(G[0].at(-1))) && G[0].slice(0, -1).every((c) => !has(c)), B = head ? G.slice(1) : G;
+				if (even && w === 3 && B.length > 2 && B.every((r) => URL1.test(r[0]) && has(r[1]) && !RED.test(r[1]) && !has(black(r[2])) && /^\W*(?:yes|no)\W*$/i.test(unred(r[2])))) {
+					const Q = B.map((r) => { const a = /yes/i.test(unred(r[2])), more = reds(r[0]).filter((x) => !/^\W*insert\s+media\s+item\W*$/i.test(x) && has(x)); for (const m of more) asks.push(sq(m) + " (the picture for «" + sq(r[1]) + "»)"); return { q: sq(r[1]), pic: img(URL1.exec(r[0])[0], sq(r[1])), o: [["Yes", a], ["No", !a]] }; }); const h = quiz(Q, C.choice_cells.question_open); if (h) return finish(h, ti + 1);
+				}
+				RED.lastIndex = 0;
+				const Q = G.flat().map((c) => { const L = linesOf(c), t = sq(black(L[0] ?? "")), o = L.slice(1).filter((l) => has(black(l))).map((l) => [sq(black(l)), reds(l).some((x) => RIGHT.test(x))]), others = L.slice(1).filter((l) => !has(black(l))); return /^\W*h[2-5]\W*$/i.test(reds(L[0] ?? "")[0] ?? "") && has(t) && o.length === 2 && o.filter((x) => x[1]).length === 1 && others.every((l) => /\bimage\b/i.test(l)) ? { q: t, pic: others.length ? img(null, t) : "", o } : null; });
+				if (Q.length > 3 && Q.every(Boolean) && new Set(Q.map((x) => x.o.map((o) => low(o[0])).join())).size === 1) { const h = quiz(Q, C.choice_cells.question_open); if (h) return finish(h, ti + 1); }
+			}
+		}
+		// numbered choices with «Answer: b» after them, or groups of sentences, each with one marked «[correct answer]»
+		if (on("numbered") && ti < 0) {
+			const Q = []; let cur = { q: "", o: [], pic: "", n: null }, bad = false, end = 1; const num = /^\W*(\d{1,2})[.)]\s+(?=\S)/;
+			const key = E.some((e) => /^\W*answer\s*:\s*[a-f]\W*$/i.test(e.red)), groups = !key && E.some((e) => /^\d{1,2}$/.test(sq(e.t).split(" ")[0])) && E.some((e) => e.g === "correct");
+			if (key) for (let i = 1; i < E.length && !bad; i++) {
+				const e = E[i], a = /^\W*answer\s*:\s*([a-f])\W*$/i.exec(e.red);
+				if (a) { const n = a[1].toLowerCase().charCodeAt(0) - 97; if (n >= cur.o.length) { bad = true; break; } cur.o[n][1] = true; Q.push(cur); cur = { q: "", o: [], pic: "" }; end = i + 1; continue; }
+				if (e.g === "button" || !e.g && /^\W*slide\s*\d*\W*$/i.test(e.red) && !has(e.t)) continue;
+				if (e.g === "image" && URL1.test(e.t) && !has(e.t.replace(URL1, ""))) { cur.u = URL1.exec(e.t)[0]; continue; }
+				if (e.g === "body" && !cur.o.length && !cur.q) { cur.q = sq(e.t); continue; } if (e.k === "black" && num.test(e.t)) { cur.o.push([sq(e.t.replace(num, "")), false]); continue; } if (cur.o.length || Q.length) bad = !Q.length; else bad = true; break;
+			}
+			if (groups) for (let i = 1; i < E.length && !bad; i++) {
+				const e = E[i]; if (e.g === "button") continue; if (i === 1 && e.g === "body") { cur.lead = e.t; continue; } if (e.k !== "black" && e.g !== "correct") break;
+				if (e.g === "correct") { const x = cur.o.at(-1); if (!x || x[1]) { bad = true; break; } x[1] = true; }
+				for (const l of e.t.split("\n").map(sq).filter(has)) { if (/^\d{1,2}$/.test(l)) { if (cur.o.length) Q.push(cur), cur = { q: "", o: [] }; } else cur.o.push([l, false]); } end = i + 1;
+			}
+			if (groups && cur.o.length) Q.push(cur);
+			if (!bad && Q.length > 1 && (!groups || new Set(Q.map((x) => x.o.length)).size === 1 && Q.every((x) => x.o.filter((o) => o[1]).length === 1))) { for (const x of Q) if (x.u) x.pic = img(x.u, x.q); const h = quiz(Q); if (h) return finish((groups && E[1].g === "body" ? p(E[1].t) + "\n" : "") + h, end); }
+		}
+		return null;
+	}
+
+	/**
+	 * QUIZZES NO OTHER READER TAKES (multiChoiceQuiz.late_quizzes; a switch for each kind): «True – …» statements; the choices of each gap
+	 * typed inside the passage, the right one red or marked; a question, its two answers and its picture; one question, its choices
+	 * highlighted in a row or on their own lines; ticks under «True» and «False»; «[correct]» before the right lines; pairs numbered
+	 * «[Q1]» and «[Q1 correct]».
+	 */
+	static #quizLate({ bundle, templates, renderInline, run }) {
+		const q = templates?.multiChoiceQuiz, C = q?.late_quizzes, rq = templates?.radioQuiz, dd = templates?.dropDown, fc = templates?.flipCard; if (!C || !rq || !dd || !fc) return null;
+		const env = (typeof process !== "undefined" && process.env) || {}, on = (k) => C[k] && C[k].enabled !== false && !env[C[k].env], sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), has = (s) => /[\p{L}\p{N}]/u.test(String(s ?? "")), inline = renderInline ?? ((s) => s), fill = (t, v) => Utils.FillTemplate(t, v);
+		const URL1 = /https?:\/\/[^\s"<>)\]]+/, unred = (s) => sq(String(s ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ")), low = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""), word = (s) => sq(String(s).replace(/\*/g, ""));
+		const ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)), E = ms.map((m, i) => ({ i, m, k: m?.type, g: m?.type === "tag" ? m.parse?.primary?.tag ?? "" : "", red: m?.type === "tag" ? unred(m.text) : "", t: String((m?.type === "tag" ? m.blackAfter : m?.type === "black" ? m.text : "") ?? "").trim(), hl: ((m?.block ?? m)?.marks ?? []).filter((x) => x?.kind === "hl").map((x) => low(x.text)).filter(Boolean) })).filter((e) => e.k === "table" || has(e.red + e.t) || /[\]_]/.test(e.t));
+		if (!E.length || E.some((e) => e.k === "nested") || !["mcq", "radio quiz", "memory game"].includes(E[0].g)) return null; const asks = [], said = E.map((e) => e.red).join(" "), self = /auto\s*[-–]?\s*(?:check|mark)|self[- ]?mark/i.test(said), auto = self ? q.autocheck_class : "";
+		const quiz = (Q) => (!Q.length || Q.some((x) => x.o.length < 2 || x.o.filter((o) => o[1]).length !== 1) ? null : [fill(q.group_open, { autocheck: auto }), ...Q.flatMap((x) => [q.question_open, ...(x.q ? [fill(q.question_text, { text: inline(x.q) })] : []), ...(x.pic ? [x.pic] : []), q.options_open, ...x.o.map((o) => fill(o[1] ? q.option_correct : q.option, { text: inline(o[0]) })), q.options_close, q.question_close]), q.group_close].join("\n"));
+		const finish = (html, end) => {
+			if (!html) return null; const upto = end < E.length ? E[end].i : ms.length; for (const a of new Set(asks)) (bundle._asksAfter ??= []).push(a);
+			for (let i = 0; i < upto; i++) { const m = bundle.memberItems[i]; void [m?.text, m?.blackAfter, m?.rows, m?.block]; } if (!ms.slice(upto).some((m) => m?.type === "table")) { for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true; }
+			bundle._shownToo = ms.slice(0, upto).map((m) => (m?.type === "table" ? ((m.block ?? m).rows ?? []).flat().map((c) => unred(typeof c === "string" ? c : c?.text)).join("\n") : [m?.block?.text ?? "", m?.type === "tag" ? m.blackAfter : m?.text].map((x) => String(x ?? "").replace(/\*/g, "")).join("\n"))).join("\n");
+			bundle._shortBack = true; bundle._unread = new Set(ms.map((m, i) => i).filter((i) => i >= upto)); return html;
+		};
+		const p = (s) => "<p>" + inline(sq(s)) + "</p>";
+		// «1. True – Yertle holds the political power of the pond.»
+		if (on("true_false") && E[0].g === "mcq") {
+			const T = /^(?:\d{1,2}[.)]\s*)?(true|false)\s*[-–—:]\s*(?=\S)/i, a = E.findIndex((e) => e.k === "black" && T.test(e.t)); let z = a; while (z > 0 && E[z]?.k === "black" && T.test(E[z].t)) z++;
+			if (a > 0 && z - a > 3 && E.slice(1, a).every((e) => e.k === "black" && !URL1.test(e.t) || e.g === "radio quiz" && !has(e.t)) && !has(E[0].t)) {
+				const S = E.slice(a, z).map((e) => ({ v: /true/i.test(T.exec(e.t)[1]), t: sq(e.t.replace(T, "")) }));
+				return finish([...E.slice(1, a).filter((e) => has(e.t)).map((e) => p(e.t)), rq.open, fill(rq.headings, { t: "T", f: "F", d: rq.default_description ?? "Description" }), ...S.map((s) => fill(rq.row, { answer: String(s.v), text: inline(s.t) })), rq.buttons, rq.close].join("\n"), z);
+			}
+		}
+		// the choices of each gap inside the passage: «[Lily, She] had long brown hair», the right one red; or under each sentence, the right one marked
+		if (on("cloze") && /drop\s*-?\s*down/i.test(E[0].red)) {
+			const unit = (o, a) => fill(dd.unit, { answer: String(a + 1), placeholder: dd.placeholder_text, options: o.map((x) => fill(dd.option, { option: inline(x) })).join("\n") }), wrap = (items) => dd.paragraph_open.replace("{autocheck}", /answers?\s+are\s+in\s+red/i.test(E[0].red) || self ? dd.autocheck_class : "") + "\n" + items.map((x) => dd.para_item_open + "\n" + x + "\n" + dd.para_item_close).join("\n") + "\n" + dd.paragraph_close;
+			if (/answers?\s+(?:are|is)\s+in\s+red/i.test(E[0].red) && E.slice(1).every((e) => e.k === "tag" && !e.g)) {
+				const paras = []; for (const e of E.slice(1)) { const b = e.m.block; if (!paras.length || paras.at(-1).b !== b) paras.push({ b, s: "" }); paras.at(-1).s += "\uE0D0" + unred(e.m.text) + "\uE0D1" + String(e.m.blackAfter ?? ""); }
+				const gk = dd.gap_keys, out = paras.map((x) => { let n = 0, ok = true; const h = x.s.split(/(\uE0D0\s*\[[^\][]*\]|\[[^\][]*\])/).map((s) => {
+					if (!s.includes("[")) { const w = s.replace(/[\uE0D0\uE0D1\]]/g, ""); return has(w) ? "<p>" + inline(sq(w)) + "</p>" : ""; }
+					let r = /^\uE0D0/.test(s); const o = s.replace(/^[^[]*\[|\][^\]]*$/g, "").split(","), w = o.map((y) => word(y.replace(/[\uE0D0\uE0D1]/g, ""))), reds = o.map((y) => { let hit = false; for (const c of y) { if (c === "\uE0D0") r = true; else if (c === "\uE0D1") r = false; else if (r && has(c)) hit = true; } return hit; }), k = reds.filter(Boolean).length;
+					if (w.length < 2 || !w.every(has) || !k) { ok = false; return ""; } if (k > 1) asks.push("which choice is right for the gap «" + w.join(", ") + "»: both are red, so the first is taken"); n++; return dd.question_open + "\n" + unit(w, reds.indexOf(true)) + "\n" + dd.question_close; }).filter(Boolean); return ok && n > 1 ? [gk.para_open, ...h, gk.para_close].join("\n") : null; });
+				if (out.length && out.every(Boolean)) return finish([gk.open.replace("{autocheck}", dd.autocheck_class), ...out, gk.close].join("\n"), E.length);
+			}
+			const B = E.slice(1).filter((e) => !(e.k === "tag" && !e.g)), items = []; for (const e of B) { if (e.k === "black" && /^\d{1,2}[.)]\s/.test(e.t)) items.push({ s: e.t }); else if (e.g === "correct" && items.length && /^\W*\[?\s*correct\s+answer\W*$/i.test(e.red)) items.at(-1).s += " \uE0D3" + e.t; else { items.length = 0; break; } }
+			if (items.length > 2) {
+				const out = items.map((x) => { const m = /^\d{1,2}[.)]\s*([\s\S]*?)_{3,}([^\n]*)\n\W*\(([\s\S]*)\)\W*$/.exec(x.s); if (!m) return null; const o = m[3].split("/"), a = o.map((y, i) => i).filter((i) => o[i].includes("\uE0D3")), w = o.map((y) => word(y.replace("\uE0D3", ""))); return a.length === 1 && w.length > 1 && w.every(has) ? inline(m[1].trim()) + " " + unit(w, a[0]) + " " + inline(m[2].trim()) : null; });
+				if (out.every(Boolean)) { for (const e of E.slice(1)) if (e.k === "tag" && !e.g && has(e.red) && !has(e.t)) asks.push(sq(e.red.replace(/^\W*\[?\s*designer\s+note\s*\]?\W*/i, ""))); return finish(wrap(out), E.length); }
+			}
+		}
+				// a statement, «[multiple choice with two answer options]», its answers and its picture, over and over
+		if (on("picture_questions") && E.filter((e) => e.g === "mcq").length > 2) {
+			const Q = [{ q: "", o: [] }]; let bad = false, st = "";
+			for (const [i, e] of E.entries()) {
+				const x = Q.at(-1);
+				if (e.g === "mcq") { if (!i) continue; if (!st || has(e.t)) { bad = true; break; } Q.push({ q: st, o: [] }); st = ""; }
+				else if (e.g === "correct" && !has(e.t) && x.o.length) x.o.at(-1)[1] = true; else if (e.g === "image" && URL1.test(e.t) && !x.u && x.o.length === 2) { x.u = URL1.exec(e.t)[0]; const r = sq(e.t.replace(URL1, "")); if (has(r)) st = r.replace(/^\d{1,2}[.)]\s*/, ""); }
+				else if (e.k === "black" && x.o.length < 2 && /^[12][.)]\s/.test(e.t)) x.o.push([sq(e.t.replace(/^\d[.)]\s*/, "")), false]); else if (e.k === "black" && x.o.length === 2 && x.u && !st) st = sq(e.t.replace(/^\d{1,2}[.)]\s*/, "")); else { bad = true; break; }
+			}
+			if (!bad && !st && Q.every((x) => x.u) && new Set(Q.map((x) => x.o.map((o) => low(o[0])).join())).size === 1) { for (const x of Q) { const f = this.#flipImageFilename(x.u, fc, null); if (!f) asks.push("the picture at " + x.u); x.pic = this.#assetImage(f || "photo", templates.clickDrop, run); } return finish(quiz(Q), E.length); }
+		}
+		// one question, its choices highlighted: a row of a table, or lines under «Options:»
+		if (on("one_question") && /highlighted\s+in\s+green/i.test(said) && E.filter((e) => e.g === E[0].g).length === 1 && /^(?:mcq|radio quiz)$/.test(E[0].g)) {
+			const last = E.at(-1), glued = last.k === "black" && /^\W*options\W*\n/i.test(last.t); const oi = glued ? E.length - 1 : E.findIndex((e) => /^\W*options\W*$/i.test(e.t)), row = last.k === "table" ? (last.m.block ?? last.m).rows ?? [] : []; if (oi < 1) return null; let o = null;
+			if (row.length === 1 && row[0].length > 1) o = row[0].map((c, j) => [word(unred(typeof c === "string" ? c : c?.text)), ((last.m.block ?? last.m).cellMarks?.[0]?.[j] ?? []).some((x) => x?.kind === "hl" && has(x.text))]);
+			else if (last.k === "black" && (glued || last === E[oi + 1])) o = last.t.split("\n").slice(glued ? 1 : 0).map(word).filter(has).map((w) => [w, last.hl.some((h) => h === low(w))]);
+			if (o && E.slice(oi + 1, -1).every((e) => e.g === "correct" && !has(e.t))) {
+				const body = E.slice(1, oi).filter((e) => has(e.t)); if (body.some((e) => e.k !== "black" && e.g !== "body" || URL1.test(e.t))) return null; for (const e of E.slice(1)) if (/\baudio\b/i.test(e.red)) asks.push("«" + sq(e.red.replace(/[[\]]/g, " ")) + "»");
+				const own = word(E[0].t), ask = body.length ? sq(body.at(-1).t.replace(/^\W*question\s*:\s*/i, "").replace(/\s*\*\*\[\*\*\s*$/, "").replace(/\s*\[\s*$/, "")) : ""; const h = quiz([{ q: ask, o }]); if (h) return finish([...(has(own) && own.length < 70 ? ["<h3>" + inline(own) + "</h3>"] : []), ...body.slice(0, -1).map((e) => p(e.t)), h].join("\n"), E.length);
+			}
+		}
+		// ticks under «True» and «False», a picture under each statement
+		if (on("tick_table") && E[0].g === "radio quiz" && E.length === 2 && E[1].k === "table") {
+			const R = ((E[1].m.block ?? E[1].m).rows ?? []).map((r) => (r ?? []).map((c) => String(typeof c === "string" ? c : c?.text ?? ""))), hd = (R[0] ?? []).map(unred), TK = /[✓✔]/;
+			if (R.length > 3 && R.every((r) => r.length === 3) && !has(hd[0]) && has(hd[1]) && has(hd[2]) && R.slice(1).every((r) => has(r[0]) && TK.test(r[1]) !== TK.test(r[2]) && !has(unred(r[1]) + unred(r[2])))) {
+				const Q = R.slice(1).map((r) => { const u = URL1.exec(r[0])?.[0], t = sq(unred(r[0].replace(/\u{1f534}?\[RED TEXT\][\s\S]*?\[\/RED TEXT\]\u{1f534}?/gu, " ")).replace(/https?:\S+/g, " ").replace(/\s\/(?=\s|$)/g, " ")); let pic = ""; if (u) { const f = this.#flipImageFilename(u, fc, null); if (!f) asks.push("the picture for «" + t + "» at " + u); pic = this.#assetImage(f || "photo", templates.clickDrop, run); } return { q: t, pic, o: [[hd[1], TK.test(r[1])], [hd[2], TK.test(r[2])]] }; });
+				const h = Q.every((x) => has(x.q)) ? quiz(Q) : null; if (h) return finish(h.split(q.question_open).join(C.tick_table.question_open), 2);
+			}
+		}
+		// «[correct]» before each right line; then the question to answer in writing, with its possible answers
+		if (on("right_lines") && E[0].g === "radio quiz" && !has(E[0].t)) {
+			let i = 1; const o = []; for (; i < E.length && (E[i].k === "black" || E[i].g === "correct" && has(E[i].t) && /^\W*correct\W*$/i.test(E[i].red)); i++) o.push([sq(E[i].t), E[i].g === "correct"]); const n = o.filter((x) => x[1]).length;
+			if (n > 1 && o.length - n > 1 && E[i]?.g === "typing quiz" && !has(E[i].t)) {
+				const z = E.findIndex((e, k) => k > i && e.g === "answer" && /possible\s+answers?/i.test(e.red) && !has(e.t)), a = E.slice(z + 1), b = E.slice(i + 1, z);
+				if (z > i + 1 && a.length && [...a, ...b].every((e) => e.k === "black")) return finish([fill(q.group_open, { autocheck: auto }), q.question_open, q.options_open, ...o.map((x) => fill(x[1] ? q.option_correct : q.option, { text: inline(x[0]) })), q.options_close, q.question_close, q.group_close, fill(C.right_lines.written, { question: b.map((e) => inline(sq(e.t))).join("<br />\n"), answer: a.map((e) => inline(sq(e.t))).join("<br />\n") })].join("\n"), E.length);
+			}
+		}
+		// «[Q1] went», «[Q1 correct] strode»: the two cards of a pair
+		if (on("pairs") && E[0].g === "memory game" && E.length === 2 && E[1].k === "table") {
+			const cs = ((E[1].m.block ?? E[1].m).rows ?? []).flat().map((c) => String(typeof c === "string" ? c : c?.text ?? "")).filter((c) => has(c)), P = cs.map((c) => { const m = /^\u{1f534}?\[RED TEXT\]\s*\[([^\]]*)\]\s*\[\/RED TEXT\]\u{1f534}?([\s\S]*)$/u.exec(c.trim()), n = /q\s*(\d{1,2})/i.exec(m?.[1] ?? ""); return m && n && has(m[2]) && !/RED TEXT|https?:/.test(m[2]) ? { n: Number(n[1]), t: sq(m[2]) } : null; });
+			if (P.length > 5 && P.every(Boolean) && P.every((x) => P.filter((y) => y.n === x.n).length === 2)) { const mg = templates.memoryGame; return finish([mg.open, ...[...P].sort((x, y) => x.n - y.n).map((x) => fill(mg.card, { n: String(x.n), text: inline(x.t) })), mg.close ?? "</div>"].join("\n"), 2); }
+		}
+		return null;
+	}
+
+	/**
+	 * FLIP CARDS READ LAST (flipCard.late_cards; a switch for each kind): «Word 1 thought» on each card's line; a list of themes with one
+	 * picture asked for on every front; fronts and backs named by number; a title and its words on each card.
+	 */
+	static #cardLate({ bundle, templates, renderInline, renderBlock, run }) {
+		const fc = templates?.flipCard, C = fc?.late_cards; if (!C || !renderBlock) return null;
+		const env = (typeof process !== "undefined" && process.env) || {}, on = (k) => C[k] && C[k].enabled !== false && !env[C[k].env], sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), has = (s) => /[\p{L}\p{N}]/u.test(String(s ?? "")), inline = renderInline ?? ((s) => s), URL1 = /https?:\/\/[^\s"<>)\]]+/;
+		const unred = (s) => sq(String(s ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ")), blk = (s) => [].concat(renderBlock(s)).join("\n"), ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m));
+		const E = ms.map((m, i) => ({ i, m, k: m?.type, g: m?.type === "tag" ? m.parse?.primary?.tag ?? "" : "", red: m?.type === "tag" ? unred(m.text) : "", t: String((m?.type === "tag" ? m.blackAfter : m?.type === "black" ? m.text : "") ?? "").trim() })).filter((e) => e.k === "table" || has(e.red + e.t));
+		if (E.length < 2 || E.some((e) => e.k === "nested") || E[0].g !== "flip card" || (bundle.extraTypes ?? []).some((x) => x !== "flipCard")) return null; const asks = [];
+		const img = (u, what) => { const f = u ? this.#flipImageFilename(u, fc, null) : null; if (!f) asks.push("the picture" + (what ? " for «" + what + "»" : "") + (u ? " at " + u : "")); return this.#assetImage(f || "photo", templates.clickDrop, run); };
+		const card = (f, b, pic) => C.card.replace("{noBG}", pic ? " noBG" : "").replace("{flip}", pic ? " flipImage" : "").replace("{front}", () => f).replace("{back}", () => b), row = (list) => [C.open, ...list, "</div>"].join("\n"), h = (t) => "<h4>" + inline(sq(t.replace(/\*\*/g, ""))) + "</h4>";
+		const finish = (html, end) => {
+			const upto = end < E.length ? E[end].i : ms.length; for (const a of new Set(asks)) (bundle._asksAfter ??= []).push(a);
+			for (let i = 0; i < upto; i++) { const m = bundle.memberItems[i]; void [m?.text, m?.blackAfter, m?.rows, m?.block]; } if (!ms.slice(upto).some((m) => m?.type === "table")) { for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true; }
+			bundle._shownToo = ms.slice(0, upto).map((m) => (m?.type === "table" ? ((m.block ?? m).rows ?? []).flat().map((c) => unred(typeof c === "string" ? c : c?.text)).join("\n") : [m?.block?.text ?? "", m?.type === "tag" ? m.blackAfter : m?.text].map((x) => String(x ?? "").replace(/\*/g, "")).join("\n"))).join("\n");
+			bundle._shortBack = true; bundle._unread = new Set(ms.map((m, i) => i).filter((i) => i >= upto)); return html;
+		};
+		const run1 = (from, ok) => { let i = from; while (i < E.length && ok(E[i], i)) i++; return i; };
+		// «[flipcard 1] Word 1 thought»
+		if (on("word_cards") && !E[0].t) {
+			const W = /^(word\s+(\d{1,2}))\s+(\S.*)$/i, z = run1(1, (e, i) => e.g === "flip card" && new RegExp("^\\W*flip\\s*card\\s*" + i + "\\W*$", "i").test(e.red) && Number(W.exec(sq(e.t))?.[2]) === i);
+			if (z > 3) return finish(row(E.slice(1, z).map((e) => { const m = W.exec(sq(e.t)); return card("<p>" + inline(m[1]) + "</p>", "<p>" + inline(m[3]) + "</p>"); })), z);
+		}
+		// one list of themes; the same picture asked for on every front, and one for each theme on its back
+		if (on("theme_cards") && !E[0].t && E.length === 2 && E[1].k === "table" && /front\s+of\s+the\s+flip\s*card\s+being\b/i.test(E[0].red) && /flip\s*side/i.test(E[0].red)) {
+			const c = ((E[1].m.block ?? E[1].m).rows ?? []).flat(), L = c.length === 1 ? String(typeof c[0] === "string" ? c[0] : c[0]?.text ?? "").split(/\n| \/ /).map((x) => sq(x.replace(/^\s*[•●▪]\s*/, ""))).filter(has) : [];
+			if (L.length > 3 && L.every((x) => x.length < 40 && !/\[|https?:/.test(x))) { const fronts = L.map(() => this.#assetImage("photo", templates.clickDrop, run)), backs = L.map((x) => h(x) + this.#assetImage("photo", templates.clickDrop, run)); asks.push("«" + sq(E[0].red.replace(/[[\]]/g, " ")) + "»"); return finish(row(L.map((x, i) => card(fronts[i], backs[i], true))), 2); }
+		}
+		// «[flipcard 2 - front] address», «[flipcard 2 - back] words»
+		if (on("sided_cards")) {
+			const N = (e) => /flip\s*card\s*(\d{1,2})/i.exec(e.red)?.[1], F = (e) => e?.g === "flip card" && /\bfront\b/i.test(e.red) && N(e) && URL1.test(e.t) && !has(e.t.replace(URL1, "")), B = (e) => e?.g === "flip card" && /\bback\b/i.test(e.red) && N(e); const out = []; let i = 1, bad = has(E[0].t);
+			while (!bad && F(E[i])) {
+				const f = E[i++], n = N(f), back = []; if (B(E[i]) && N(E[i]) === n) { if (has(E[i].t)) back.push(E[i].t); i++; while (E[i] && (E[i].k === "black" || E[i].k === "tag" && !E[i].g && /^\W*define\s*:/i.test(E[i].red))) { const e = E[i++], d = /define\s*:\s*([^\]]+)/i.exec(e.red)?.[1]; if (e.k === "black") back.push(e.t); else if (back.length) back[back.length - 1] = back.at(-1).replace(/([\p{L}\p{N}-]+)\s*$/u, (x, w) => "\uE0D0" + w + "\uE0D1" + sq(d).replace(/"/g, "&quot;") + "\uE0D2") + " " + e.t; } }
+				else if (E[i]?.g === "body" && has(E[i].t) && !F(E[i + 1])) back.push(E[i++].t.split("\n")[0]); if (!back.length || back.some((x) => URL1.test(x))) { bad = true; break; }
+				out.push(card(img(URL1.exec(f.t)[0]), back.map((x) => blk(x).replace(/\uE0D0(.*?)\uE0D1(.*?)\uE0D2/g, '<span class="infoTrigger" info="$2">$1</span>')).join("\n"), true));
+			}
+			if (!bad && out.length > 2) return finish(row(out), i);
+		}
+		// «[Flip cards or click drop 1] [H3] Passive» and its words
+		if (on("title_cards")) { let i = 0; const out = []; while (E[i]?.g === "flip card" && /flip\s*cards?\b[^\]]*\b\d{1,2}\s*\]\s*\[\s*h[2-5]\s*\]\W*$/i.test(E[i].red) && has(E[i].t) && E[i].t.length < 60 && E[i + 1]?.g === "body" && has(E[i + 1].t) && !URL1.test(E[i + 1].t)) { out.push(card(h(E[i].t), blk(E[i + 1].t))); i += 2; } if (out.length > 2) return finish(row(out), i); }
+		return null;
+	}
+
+	/**
+	 * CLICK DROPS READ LAST (clickDrop.late_drops; a switch for each kind): «[title of click drop 1] Agree» over «[click drop] words»; one
+	 * picture as the button, then its heading, its words and the picture beside them.
+	 */
+	static #dropLate({ bundle, templates, renderInline, renderBlock, run }) {
+		const cd = templates?.clickDrop, fc = templates?.flipCard, C = cd?.late_drops; if (!C || !renderBlock) return null;
+		const env = (typeof process !== "undefined" && process.env) || {}, on = (k) => C[k] && C[k].enabled !== false && !env[C[k].env], sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), has = (s) => /[\p{L}\p{N}]/u.test(String(s ?? "")), inline = renderInline ?? ((s) => s), URL1 = /https?:\/\/[^\s"<>)\]]+/;
+		const unred = (s) => sq(String(s ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ")), blk = (s) => [].concat(renderBlock(s)).join("\n"), ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m));
+		const E = ms.map((m, i) => ({ i, m, k: m?.type, g: m?.type === "tag" ? m.parse?.primary?.tag ?? "" : "", red: m?.type === "tag" ? unred(m.text) : "", t: String((m?.type === "tag" ? m.blackAfter : m?.type === "black" ? m.text : "") ?? "").trim() })).filter((e) => e.k === "table" || has(e.red + e.t));
+		if (E.length < 3 || E.some((e) => e.k === "nested") || E[0].g !== "click drop" || has(E[0].t) || !/^\W*click\s*-?\s*drops?\W*$/i.test(E[0].red) || (bundle.extraTypes ?? []).some((x) => !["clickDrop", "flipCard"].includes(x))) return null; const asks = [];
+		const pic = (u, what) => { const f = this.#flipImageFilename(u, fc, null); if (!f) asks.push("the picture for «" + what + "» at " + u); return this.#assetImage(f || "photo", cd, run); };
+		const finish = (html, end) => {
+			const upto = end < E.length ? E[end].i : ms.length; for (const a of new Set(asks)) (bundle._asksAfter ??= []).push(a);
+			for (let i = 0; i < upto; i++) { const m = bundle.memberItems[i]; void [m?.text, m?.blackAfter, m?.rows, m?.block]; }
+			bundle._shownToo = ms.slice(0, upto).map((m) => [m?.type === "table" ? ((m.block ?? m).rows ?? []).flat().map((c) => unred(typeof c === "string" ? c : c?.text)).join("\n") : "", m?.block?.text ?? "", m?.type === "tag" && URL1.test(m.blackAfter ?? "") ? unred(m.text).replace(/\bbutton\b/gi, " ") + " " + sq(m.blackAfter) : "", m?.type === "tag" ? m.blackAfter : m?.text].map((x) => String(x ?? "").replace(/\*/g, "")).join("\n")).join("\n");
+			bundle._shortBack = true; bundle._unread = new Set(ms.map((m, i) => i).filter((i) => i >= upto)); return html;
+		};
+		if (on("titled")) {
+			const out = [], drops = []; let i = 1; while (E[i]?.g === "click drop" && /title\s+of\s+click\s*drop\s*\d/i.test(E[i].red) && has(E[i].t) && E[i].t.length < 60 && E[i + 1]?.g === "click drop" && /^\W*click\s*drop\W*$/i.test(E[i + 1].red) && has(E[i + 1].t)) { const say = [E[i + 1].t], title = E[i].t; i += 2; while (E[i]?.k === "black" && !URL1.test(E[i].t)) say.push(E[i++].t); out.push(C.button.replace("{label}", () => inline(title))); drops.push(C.content.replace("{body}", () => say.map(blk).join("\n"))); }
+			// a die to roll: a card for each number, asked for in red over its table
+			const ask = E[i], T = E[i + 1], n = Number(/\b(\d{1,2})\s+flip\s*cards?\b/i.exec(ask?.red ?? "")?.[1]), rows = T?.k === "table" ? ((T.m.block ?? T.m).rows ?? []).map((r) => r.map((c) => unred(typeof c === "string" ? c : c?.text))) : [], faces = [];
+			if (out.length > 1 && fc?.late_cards && n > 2 && ask.k === "tag" && !has(ask.t) && rows.length === n + 1 && /^flip\s*card$/i.test(rows[0][0]) && rows.every((r, j) => r.length === 2 && has(r[1]) && (!j || new RegExp("^" + j + "\\b").test(r[0])))) {
+				for (let j = 1; j <= n; j++) faces.push(fc.late_cards.card.replace("{noBG}", " noBG").replace("{flip}", " flipImage").replace("{front}", () => this.#assetImage("photo", cd, run).replace('alt=""', 'alt="' + j + '"')).replace("{back}", () => blk(rows[j][1])));
+				for (const x of [ask.red, rows[1][0]]) asks.push("«" + sq(x.replace(/[[\]]/g, " ")) + "»"); i += 2; if (!E.slice(i).some((e) => e.k === "table")) { for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true; }
+			}
+			if (out.length > 1) return finish([...out, ...drops, ...(faces.length ? [fc.late_cards.open, ...faces, "</div>"] : [])].join("\n"), i);
+		}
+		if (on("picture_button") && E[1].g === "button" && /image\s+button/i.test(E[1].red) && URL1.test(E[1].t) && E[2]?.g === "click drop" && /drop\s*down\s+text/i.test(E[2].red)) {
+			let i = 3; const say = has(E[2].t) ? [blk(E[2].t)] : []; let head = "", side = ""; if (/^h[2-5]$/.test(E[i]?.g ?? "") && has(E[i].t)) { head = E[i].t; say.push("<" + E[i].g + ">" + inline(sq(head)) + "</" + E[i].g + ">"); i++; }
+			while (E[i] && (E[i].k === "black" || E[i].g === "body") && has(E[i].t) && !URL1.test(E[i].t)) say.push(blk(E[i++].t)); if (E[i]?.g === "image" && URL1.test(E[i].t)) { side = pic(URL1.exec(E[i].t)[0], sq(head) || "the panel"); if (has(E[i].t.replace(URL1, ""))) asks.push(sq(E[i].t.replace(URL1, ""))); i++; }
+			if (say.length > 1) { const b = pic(URL1.exec(E[1].t)[0], "the button").replace('class="img-fluid"', 'class="img-fluid clickDrop"'); return finish([b, C.content.replace("{body}", () => (side ? C.beside.replace("{words}", () => say.join("\n")).replace("{picture}", () => side) : say.join("\n")))].join("\n"), i); }
+		}
+		return null;
+	}
+
+
+
+	/**
+	 * POP-UPS READ LAST (modal.late_popups; a switch for each kind): «[modal 1 button title]», «[modal 1 text]», «[modal 1 image]»; a table
+	 * with the buttons in one row and their words in the next; a table of pictures, each with words under it and beside it; a pop-up alert.
+	 */
+	static #popLate({ bundle, templates, renderInline, renderBlock, run }) {
+		const fc = templates?.flipCard, C = templates?.modal?.late_popups; if (!C || !renderBlock) return null;
+		const env = (typeof process !== "undefined" && process.env) || {}, on = (k) => C[k] && C[k].enabled !== false && !env[C[k].env], sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), has = (s) => /[\p{L}\p{N}]/u.test(String(s ?? "")), inline = renderInline ?? ((s) => s), URL1 = /https?:\/\/[^\s"<>)\]]+/;
+		const unred = (s) => sq(String(s ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ")), blk = (s) => [].concat(renderBlock(s)).join("\n"), ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)), asks = [];
+		const E = ms.map((m, i) => ({ i, m, k: m?.type, g: m?.type === "tag" ? m.parse?.primary?.tag ?? "" : "", red: m?.type === "tag" ? unred(m.text) : "", t: String((m?.type === "tag" ? m.blackAfter : m?.type === "black" ? m.text : "") ?? "").trim() })).filter((e) => e.k === "table" || has(e.red + e.t));
+		if (!E.length || E.some((e) => e.k === "nested") || (bundle.extraTypes ?? []).some((x) => x !== "modal")) return null;
+		const cells = (e) => ((e.m.block ?? e.m).rows ?? []).map((r) => (r ?? []).map((c) => String(typeof c === "string" ? c : c?.text ?? ""))), pic = (u, what) => { const f = u ? this.#flipImageFilename(u, fc, null) : null; if (!f) asks.push("the picture for «" + what + "»" + (u ? " at " + u : "")); return this.#assetImage(f || "photo", templates.clickDrop, run); };
+		const pop = (label, body, size) => C.button.replace("{label}", () => inline(sq(label.replace(/\*\*/g, "")))) + "\n" + C.panel.replace("{size}", size || "M").replace("{body}", () => body), RED = /\u{1f534}\s*\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\s*\u{1f534}/gu, size = /\bmodal\s+(XL|L|M|S)\b/i.exec(E[0].red)?.[1]?.toUpperCase();
+		const finish = (html, end) => {
+			const upto = end < E.length ? E[end].i : ms.length; for (const a of new Set(asks)) (bundle._asksAfter ??= []).push(a);
+			for (let i = 0; i < upto; i++) { const m = bundle.memberItems[i]; void [m?.text, m?.blackAfter, m?.rows, m?.block]; } if (!ms.slice(upto).some((m) => m?.type === "table")) { for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true; }
+			bundle._shownToo = ms.slice(0, upto).map((m) => (m?.type === "table" ? cells({ m }).flat().map((c) => c.split(/\n| \/ /).map(unred).join("\n")).join("\n") : [m?.block?.text ?? "", m?.type === "tag" ? m.blackAfter : m?.text].map((x) => String(x ?? "").replace(/\*/g, "")).join("\n"))).join("\n");
+			bundle._shortBack = true; bundle._unread = new Set(ms.map((m, i) => i).filter((i) => i >= upto)); return html;
+		};
+		if (on("numbered") && E[0].g === "modal") {
+			const K = (e, k) => (e?.g === "modal" && !URL1.test(e.red) ? new RegExp("^\\W*modal\\s*(\\d{1,2})" + (k ? "\\s+" + k : "") + "\\W*$", "i").exec(e.red)?.[1] : undefined), out = []; let i = has(E[0].t) || K(E[0], "") ? 0 : 1, bad = false;
+			while (E[i]) {
+				let j = i; if (K(E[j], "") && !has(E[j].t)) j++; const n = K(E[j], "button(?:\\s+title)?"); if (!n || !has(E[j].t)) break; const title = E[j].t; j++; if (K(E[j], "text") !== n || !has(E[j].t)) { bad = true; break; }
+				const say = [E[j++].t]; while (E[j]?.k === "black" && !URL1.test(E[j].t)) say.push(E[j++].t); let p = ""; if (K(E[j], "image") === n && URL1.test(E[j].t)) p = pic(URL1.exec(E[j++].t)[0], sq(title)); out.push(pop(title, [p, ...say.map(blk)].filter(Boolean).join("\n"), size)); i = j;
+			}
+			if (!bad && out.length > 1) return finish(out.join("\n"), i);
+		}
+		if (on("table_buttons") && E.length > 1 && E[0].g === "modal" && !has(E[0].t) && E[1].k === "table") {
+			const R = cells(E[1]), at = (c, k) => new RegExp("^\\W*modal\\s*(\\d{1,2})\\s+" + k + "\\W", "i").exec(unred(c) + " ")?.[1];
+			if (R.length === 2 && R[0].length > 1 && R[0].length < 7 && R[0].length === R[1].length && R[0].every((c, j) => at(c, "button") === String(j + 1) && at(R[1][j], "text") === String(j + 1))) {
+				const out = R[0].map((c, j) => { const reds = [...c.matchAll(RED)].map((x) => unred(x[1])), u = URL1.exec(c)?.[0], bare = sq(c.replace(RED, " ").replace(URL1, " ").replace(/\s\/\s/g, " ")), body = R[1][j].replace(RED, " ").replace(/^\s*\/\s*/, "").trim(); if (!has(bare) || bare.length > 60 || !has(body) || URL1.test(body)) return null;
+					const say = reds.slice(1).join(" ").replace(/\[\s*image\s*\]/gi, " ").replace(/[[\]]/g, " "); if (has(say)) asks.push(bare + ": " + sq(say)); return C.column.replace("{body}", () => (u ? pic(u, bare) + "\n" : "") + pop(bare, body.split(/\n| \/ /).filter(has).map(blk).join("\n"), size)); });
+				if (out.every(Boolean)) return finish(['<div class="row">', ...out, "</div>"].join("\n"), 2);
+			}
+		}
+		if (on("picture_rows") && E.length > 1 && E[0].g === "modal" && !has(E[0].t) && E[1].k === "table") {
+			const R = cells(E[1]), h = (R[0] ?? []).map(unred); if (R.length > 2 && h.length === 3 && /^\W*image\W*$/i.test(h[0]) && /\bunder(?:neath)?\b/i.test(h[1]) && /\bbeside\b/i.test(h[2]) && R.slice(1).every((r) => r.length === 3 && URL1.test(r[0]) && has(r[1]) && has(r[2]))) {
+				const rows = R.slice(1).map((r) => { return C.picture_row.replace("{picture}", () => pic(URL1.exec(r[0])[0], unred(r[1])) + C.caption.replace("{text}", () => inline(sq(r[1])))).replace("{words}", () => r[2].split(/\n| \/ /).filter(has).map(blk).join("\n")); });
+				asks.push("the words for the button that opens the pop-up"); return finish(pop(C.untitled, rows.join("\n"), size || "L"), 2);
+			}
+		}
+		if (on("alert_popup")) {
+			const ask = /^\W*(?:activity\s+)?alert\s+pop\s*-?\s*up\W*$/i, e = E[0]; let body = "", end = 1;
+			if (e.g === "modal" && ask.test(e.red) && has(e.t) && !URL1.test(e.t)) body = blk(e.t);
+			else if (e.k === "table" && E.length === 1) { const R = cells(e), c = R.length === 1 && R[0].length === 1 ? R[0][0] : "", L = c.split(/\n| \/ /).map((x) => x.trim()).filter(has); if (L.length > 1 && ask.test(unred(L[0])) && !URL1.test(c)) { let ok = true; body = L.slice(1).map((x) => { const m = /^\u{1f534}\s*\[RED TEXT\]\s*\[\s*(h[2-5])\s*\]\s*\[\/RED TEXT\]\s*\u{1f534}\s*(\S.*)$/iu.exec(x); if (m) return "<" + m[1].toLowerCase() + ">" + inline(sq(m[2])) + "</" + m[1].toLowerCase() + ">"; if (/\u{1f534}/u.test(x)) ok = false; return blk(x); }).join("\n"); if (!ok) body = ""; } }
+			if (has(body)) return finish(C.alert.replace("{body}", () => body), end);
+		}
+		return null;
+	}
+
+
+
+
+
+
+
+
+
+
+
+
+	/**
+	 * TASKS NO TAG NAMES, READ LAST (unclassified.late_tables; a switch for each kind): a tick, a cross or a coloured box a row under two
+	 * headings; «True/False» or «☐ Yes / ☐ No» beside each statement, the right one bold or coloured; a question over a row of choices, the
+	 * right one coloured; cells of a coloured word over its meaning, to be matched. With `test` it only names the type it would build.
+	 */
+	static #plainLate({ bundle, templates, renderInline, renderBlock, run, test }) {
+		const C = templates?.unclassified?.late_tables, q = templates?.multiChoiceQuiz, rq = templates?.radioQuiz, fc = templates?.flipCard, dd = templates?.dragAndDrop; if (!C || !q || !rq || !fc) return null;
+		const env = (typeof process !== "undefined" && process.env) || {}, on = (k) => C[k] && C[k].enabled !== false && !env[C[k].env], sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), has = (s) => /[\p{L}\p{N}]/u.test(String(s ?? "")), inline = renderInline ?? ((s) => s), fill = (t, v) => Utils.FillTemplate(t, v), URL1 = /https?:\/\/[^\s"<>)\]]+/, RED = /\u{1f534}\s*\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\s*\u{1f534}/gu;
+		const unred = (s) => sq(String(s ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ")), low = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""), clean = (s) => sq(String(s ?? "").replace(/^\s*(?:[•●▪]|\(?[A-Ha-h][.)])\s*/, "")), ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)), asks = [];
+		if ((bundle.extraTypes ?? []).length) return null;
+		const E = ms.map((m, i) => { const b = m?.block ?? m, rows = m?.type === "table" ? (b.rows ?? []).map((r) => (r ?? []).map((c) => String(typeof c === "string" ? c : c?.text ?? ""))) : null; return { i, m, k: m?.type, rows, hl: rows ? rows.map((r, y) => r.map((c, x) => (b.cellMarks?.[y]?.[x] ?? []).filter((z) => z?.kind === "hl").map((z) => z.text))) : null, g: m?.type === "tag" ? m.parse?.primary?.tag ?? "" : "", red: m?.type === "tag" ? unred(m.text) : "", t: String((m?.type === "tag" ? m.blackAfter : m?.type === "black" ? m.text : "") ?? "").trim() }; }).filter((e) => e.k === "table" || has(e.red + e.t));
+		if (!E.length || E.some((e) => e.k === "nested")) return null;
+		const finish = (html, end) => {
+			const upto = end < E.length ? E[end].i : ms.length; for (const a of new Set(asks)) (bundle._asksAfter ??= []).push(a);
+			for (let i = 0; i < upto; i++) { const m = bundle.memberItems[i]; void [m?.text, m?.blackAfter, m?.rows, m?.block]; } if (!ms.slice(upto).some((m) => m?.type === "table")) { for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true; }
+			bundle._shownToo = E.filter((e) => e.i < upto).map((e) => (e.rows ? e.rows.flat().flatMap((c) => [unred(c), ...c.split(/\n|\s\/\s/).map(unred)]).join("\n") : [e.red, e.t].map((x) => x.replace(/\*/g, "")).join("\n"))).join("\n");
+			bundle._shortBack = true; bundle._unread = new Set(ms.map((m, i) => i).filter((i) => i >= upto)); return html;
+		};
+		const key = /\b(?:correct\s+answers?|answers?)\b[^\]]*\b(?:yellow|green|highlight)/i, a = E[0].k === "tag" && E.length > 1 && !has(E[0].t) && (key.test(E[0].red) || /^\W*activity(?:\W*embedded)?\W*$/i.test(E[0].red)) ? 1 : 0, T = E[a], R = T?.rows, H = T?.hl;
+		const radio = (t, f, d, S) => [rq.open, C.headings.replace("{t}", () => inline(t)).replace("{f}", () => inline(f)).replace("{d}", () => inline(d)), ...S.map((s) => C.row.replace("{answer}\"", () => String(s[1]) + '"' + (s[2] ? ' hint="' + sq(s[2].replace(/[*_]/g, "")).replace(/&/g, "&amp;").replace(/"/g, "&quot;") + '"' : "")).replace("{text}", () => inline(s[0]))), rq.buttons, rq.close].join("\n");
+		if (R && R.length > 3) {
+			const n = Math.max(...R.map((r) => r.length)), B = R.slice(1), hd = R[0].map((c) => sq(c.replace(RED, " ").replace(/\*\*/g, "")));
+			// a mark a row under one of two headings
+			if (on("mark_grid") && n > 2 && n < 5 && R.every((r) => r.length === n)) {
+				const box = (c) => /^[☐□✓✔✅xX]?$/u.test(unred(c)), mark = (y, x) => /^[✓✔✅xX]$/u.test(unred(B[y][x])) || H[y + 1][x].length > 0, cols = [...Array(n).keys()].filter((x) => B.every((r) => box(r[x]))), m = cols.filter((x) => has(hd[x]) && !URL1.test(hd[x])), s = [...Array(n).keys()].filter((x) => B.every((r) => has(r[x]) && !box(r[x])));
+				if (m.length === 2 && s.length === 1 && cols.length + 1 === n && B.every((r, y) => mark(y, m[0]) !== mark(y, m[1])) && !B.some((r) => URL1.test(r[s[0]]) || /\[RED TEXT\]/.test(r[s[0]]))) {
+					if (test) return "radioQuiz"; for (const x of cols) if (!m.includes(x) && has(R[0][x])) asks.push("«" + unred(R[0][x]) + "»"); return finish(radio(hd[m[0]], hd[m[1]], hd[s[0]] || "Description", B.map((r, y) => [clean(r[s[0]]), mark(y, m[0])])), a + 1);
+				}
+			}
+			// a tick box and its feedback under each heading, «Yes, you're correct» under the right one
+			if (on("feedback_grid") && n === 3 && R.every((r) => r.length === 3) && has(hd[1]) && has(hd[2]) && B.every((r) => has(r[0]) && !/\[RED TEXT\]/.test(r[0]) && [1, 2].every((x) => /\[\s*checkbox\s*\]/i.test(r[x])))) {
+				const say = (c) => sq(c.replace(RED, " ").replace(/[*]/g, "").replace(/\s\/\s/g, " ").replace(/^\s*\/\s*/, "")), yes = (c) => /^yes\b|you.re correct/i.test(say(c)); if (B.every((r) => yes(r[1]) !== yes(r[2]))) { if (test) return "radioQuiz"; return finish(radio(hd[1], hd[2], hd[0] || "Description", B.map((r) => [clean(r[0]), yes(r[1]), say(yes(r[1]) ? r[1] : r[2])])), a + 1); }
+			}
+			// the two choices in the second column
+			if (on("two_choices") && n === 2 && R.every((r) => r.length === 2)) {
+				const parts = B.map((r, y) => { let bold = false; const o = [], raw = r[1].replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " "); for (const p of raw.split("/")) { let hit = false; for (const z of p.split(/(\*\*)/)) { if (z === "**") bold = !bold; else if (bold && has(z)) hit = true; } const w = sq(p.replace(/[*☐□]/gu, "")); o.push([w, hit, H[y + 1][1].some((h) => low(h) && low(h) === low(w))]); } return o; });
+				if (parts.every((o) => o.length === 2 && has(o[0][0]) && low(o[0][0]) === low(parts[0][0][0]) && low(o[1][0]) === low(parts[0][1][0]) && o[0][0].length < 30) && low(parts[0][0][0]) !== low(parts[0][1][0]) && B.every((r) => has(r[0]) && !URL1.test(r[0]) && !/\[RED TEXT\]/.test(r[0]))) {
+					const w = [1, 2].find((z) => parts.every((o) => o[0][z] !== o[1][z])); if (w) { if (test) return "radioQuiz"; return finish(radio(parts[0][0][0], parts[0][1][0], hd[0] || "Description", B.map((r, y) => [clean(r[0]), parts[y][0][w]])), a + 1); }
+				}
+				// neither marked: the feedback under each statement names the right one
+				const told = B.map((r, y) => { const f = [...r[0].matchAll(RED)].map((x) => unred(x[1])).filter((x) => /^yes\b/i.test(x)), o = parts[y]; if (f.length !== 1 || o.length !== 2) return null; const hit = o.map((x) => new RegExp("(?:^|[^\\p{L}])" + x[0].replace(/[^\p{L}\p{N} ]/gu, "") + "(?:$|[^\\p{L}])", "iu").test(f[0])); return hit[0] === hit[1] ? null : [clean(r[0].replace(RED, " ").replace(/\s\/(?=\s|$)/g, " ")), hit[0], f[0]]; });
+				if (told.every(Boolean) && parts.every((o) => has(o[0][0]) && has(o[1][0]) && low(o[0][0]) === low(parts[0][0][0]) && low(o[1][0]) === low(parts[0][1][0]))) { if (test) return "radioQuiz"; if (B.some((r) => /try again/i.test(unred(r[0])))) asks.push("«Try again.» for a wrong answer"); return finish(radio(parts[0][0][0], parts[0][1][0], hd[0] || "Description", told), a + 1); }
+			}
+		}
+		// «[Tick]» beside each thing, its feedback under it: true or false
+		if (on("tick_feedback") && E[0].k === "tag" && !has(E[0].t) && /\bselect\s+the\s+correct\s+answers?\s+with\s+a\s+tick/i.test(E[0].red) && E[1]?.rows && E.length > 1) {
+			const V = E[1].rows, S = []; let ok = V.every((r) => r.length % 2 === 0); if (ok) for (const r of V) for (let x = 0; x < r.length; x += 2) { const f = [...r[x + 1].matchAll(RED)].map((z) => unred(z[1])), t = clean(r[x + 1].replace(RED, " ").replace(/\s\/(?=\s|$)/g, " ")); if (!/^\W*tick\W*$/i.test(unred(r[x])) || f.length !== 1 || !/^(?:yes|no)\b/i.test(f[0]) || !has(t)) { ok = false; break; } S.push([t, /^yes/i.test(f[0]), f[0]]); }
+			if (ok && S.length > 3) { if (test) return "radioQuiz"; bundle._pictureNames = []; return finish(radio("T", "F", "Description", S), 2); }
+		}
+		// a coloured word over its meaning in every cell: match them
+		if (on("word_matches") && a === 0 && R && R.length > 1 && R.flat().length > 5) {
+			const cells = R.flatMap((r, y) => r.map((c, x) => ({ c, m: /^\s*\*\*([^*]{2,40})\*\*\s*(?:\n|\/|\s\/\s)\s*(\*[\s\S]+)$/.exec(c), h: H[y][x] }))).filter((z) => has(z.c));
+			if (cells.length > 5 && cells.every((z) => z.m && !URL1.test(z.c) && !/\[RED TEXT\]/.test(z.c) && z.h.some((h) => low(h) === low(z.m[1])))) {
+				if (test) return "dragAndDrop"; const side = (s) => sq(s.replace(/\*\s*(?:\n|\s\/\s|\/)\s*\*/g, " ").replace(/^\*|\*$/g, "")); return finish([dd.open, ...cells.map((z) => dd.question.replace("{label}", () => inline(sq(z.m[1])))), dd.mid, ...cells.map((z, i) => dd.drop.replace("{n}", i + 1)), dd.drag_open, ...cells.map((z, i) => dd.drag.replace("{n}", i + 1).replace("{answer}", () => inline(side(z.m[2])))), dd.button_row.close_inner, dd.button_row.html, dd.button_row.close_outer].join("\n"), 1);
+			}
+		}
+		// each cell holds numbered questions over lettered answers, the right one marked «[correct]» or «Answer»
+		if (on("quiz_cells") && E.filter((e) => e.rows).length === 1 && T?.rows && !E.some((e, i) => i < a && has(e.t))) {
+			const KEY = /^\W*(?:correct(?:\s+answer)?|answer)\W*$/i, SAY = /^\W*(?:\[?\s*(?:h\d|body(?:\s+text)?)\s*\]?|\[?\s*(?:multi(?:ple)?[\s-]*choice)\b[^\]:]*:?\s*\]?:?)\W*$/i, OPT = /^\(?([A-Ea-e])[.)]\s*(\S.*)$/, parts = [], dropped = [], lead = [], tail = []; let ok = true, qs = 0, marks = 0, none = 0, said = false;
+			for (const c of T.rows.flat()) {
+				if (!has(c)) continue; const bare = c.replace(RED, (_, w) => { const u = unred(w); if (KEY.test(u)) return "\u0001"; if (SAY.test(u)) { if (/choice/i.test(u)) said = true; return " \n "; } return "\u0002" + u + "\u0002"; }), L = bare.split(/\n|\s\/\s/).map((x) => sq(x.replace(/\*\*/g, ""))).filter((x) => has(x) || x === "\u0001"), G = []; let head = [], cur = null, carry = false;
+				if (!L.some((x) => OPT.test(x.replace(/\u0001/g, "").trim()))) { if (/https?:|\[RED TEXT\]/.test(c)) { if (URL1.test(c)) asks.push("the picture at " + URL1.exec(c)[0]); else { const k = sq(c.replace(RED, " ").replace(/^\s*\/|\/\s*$/g, "").replace(/\s\/\s*$/, "")); if (has(k)) (parts.length ? tail : lead).push(k); for (const z of c.matchAll(RED)) if (!SAY.test(unred(z[1])) && !/^\W*multiple\s+choice\b/i.test(unred(z[1]))) asks.push("«" + unred(z[1]) + "»"); } } else if (parts.length && !/^phase\b/i.test(sq(c))) tail.push(sq(c.replace(/\s\/\s/g, " "))); else dropped.push(["", c]); continue; }
+				for (const l0 of L) {
+					if (/\u0002/.test(l0) || URL1.test(l0)) { ok = false; break; } const hit = l0.includes("\u0001"), l = sq(l0.replace(/\u0001/g, "")), o = OPT.exec(l);
+					if (!l) { const p = cur?.o.at(-1); if (p) p[1] = true; else carry = true; continue; }
+					if (o && cur) { cur.o.push([o[2], hit || carry]); carry = false; } else if (/^\(?\d{1,2}[.)]\s*\S|^[•●▪]\s*\S/.test(l) && !(cur && !cur.o.length)) G.push(cur = { q: l.replace(/^\(?\d{1,2}[.)]\s*|^[•●▪]\s*/, ""), o: [] }); else if (cur && !cur.o.length) cur.q += "<br />" + l; else if (cur) { ok = false; break; } else head.push(l);
+				}
+				if (!ok || !G.length || G.some((x) => x.o.length < 2 || x.o.filter((y) => y[1]).length > 1)) { ok = false; break; }
+				qs += G.length; for (const x of G) if (x.o.some((y) => y[1])) marks++; else none++; parts.push({ head, G });
+			}
+			if (ok && qs > 3 && said && (marks > none || !marks)) {
+				if (test) return "multiChoiceQuiz"; for (const d of dropped) { const w = sq(d[1].replace(/\*\*/g, "")); if (!/^phase\b/i.test(w)) asks.push("«" + w + "»"); else asks.push("the column heading «" + w + "»"); }
+				if (!marks) asks.push("the right answer to each question, which the writer did not mark"); else if (none) for (const p of parts) for (const x of p.G) if (!x.o.some((y) => y[1])) asks.push("the right answer to «" + x.q.replace(/<br \/>/g, " ") + "», which the writer did not mark");
+				const go = E[a + 1]?.k === "tag" && !has(E[a + 1].t) && /^\W*button\W+go\s+to\s+(?:the\s+)?quiz\W*$/i.test(E[a + 1].red); if (go) asks.push("a button: «Go to quiz»");
+				const one = (G) => [fill(q.group_open, { autocheck: "" }), ...G.flatMap((x) => [q.question_open, fill(q.question_text, { text: x.q.split("<br />").map(inline).join("<br />") }), q.options_open, ...x.o.map((o) => fill(o[1] ? q.option_correct : q.option, { text: inline(o[0]) })), q.options_close, q.question_close]), q.group_close].join("\n");
+				return finish([...lead.map((x) => "<p>" + inline(x) + "</p>"), ...(parts.some((p, i) => i && p.head.length > 0 && /quiz/i.test(p.head[0])) ? parts.map((p) => p.head.map((h, i) => (i || h.length > 60 ? "<p>" : "<h4>") + inline(h) + (i || h.length > 60 ? "</p>" : "</h4>")).join("\n") + "\n" + one(p.G)) : [parts[0].head.map((h) => "<p>" + inline(h) + "</p>").join("\n"), one(parts.flatMap((p) => p.G))]), ...tail.map((x) => "<p>" + inline(x) + "</p>")].filter(Boolean).join("\n"), go ? a + 2 : a + 1);
+			}
+		}
+		// a thing beside its own short answer in red, no two alike (a row of tiles may stand first); a word beside its definition: match them
+		{
+			const p = E[0].k === "tag" && !has(E[0].t) && /^\W*dra[pg]\s+and\s+drop\W*$/i.test(E[0].red) ? 1 : 0, bank = p && E[p]?.rows?.length === 1 && E[p].rows[0].length > 2 && E[p].rows[0].every((c) => has(c) && !/\[RED TEXT\]/.test(c) && !URL1.test(c)) ? E[p].rows[0].map(clean) : [], at = p + (bank.length ? 1 : 0), V = E[at]?.rows;
+			if (V && V.length > 3 && V.length < 12 && V.every((r) => r.length === 2 && has(r[0]) && has(r[1]) && !/\[RED TEXT\]/.test(r[0]) && !URL1.test(r.join(" ")))) {
+				const bold = V[0].every((c) => /^\s*\*\*[^*]+\*\*\s*$/.test(c)), defs = /^\W*(?:kupu|words?|terms?|vocabulary)\W*$/i.test(V[0][0]) && /^\W*(?:definitions?|meanings?)\W*$/i.test(V[0][1]), W = bold || defs ? V.slice(1) : V, tidy = (c) => clean(c.replace(/\s\/\s/g, " "));
+				const red = !defs && on("answer_pairs") ? W.map((r) => { const w = [...r[1].matchAll(RED)].map((x) => unred(x[1])).filter(has); return w.length === 1 && !has(r[1].replace(RED, "")) && !/[[\]]|^\s*(?:item|media|slide|see|insert)\b|\d+\s*\/\s*\d+/i.test(w[0]) && w[0].length < 60 ? [tidy(r[0]), w[0]] : null; }) : [null], P = red.every(Boolean) ? red : defs && on("word_definitions") && at === 0 && W.every((r) => !/\[RED TEXT\]/.test(r[1]) && r[0].length < 40) ? W.map((r) => [tidy(r[0]), tidy(r[1])]) : [];
+				if (P.length > 3 && new Set(P.map((x) => low(x[1]))).size === P.length && new Set(P.map((x) => low(x[0]))).size === P.length && P.every((x) => low(x[0]) !== low(x[1]) && x[0].length < 160)) {
+					if (test) return "dragAndDrop"; const spare = bank.filter((b) => !P.some((x) => low(x[1]) === low(b))); return finish([dd.open, ...P.map((x) => dd.question.replace("{label}", () => inline(x[0]))), dd.mid, ...P.map((x, i) => dd.drop.replace("{n}", i + 1)), dd.drag_open, ...P.map((x, i) => dd.drag.replace("{n}", i + 1).replace("{answer}", () => inline(x[1]))), ...spare.map((x, i) => dd.drag.replace("{n}", P.length + 1 + i).replace("{answer}", () => inline(x))), dd.button_row.close_inner, dd.button_row.html, dd.button_row.close_outer].join("\n"), at + 1);
+				}
+			}
+		}
+		// a question over a row of choices, the right one coloured; a story and its picture may stand between
+		if (on("choice_rows")) {
+			let all = 0; const TICK = /^\s*\u{1f534}\s*\[RED TEXT\]\s*\[\s*tick\s*\]\s*\[\/RED TEXT\]\s*\u{1f534}/iu, choice = (e) => { if (!e?.rows || e.rows.length !== 1 || e.rows[0].length < 3 || e.rows[0].length > 6 || !e.rows[0].every((c) => has(c) && !URL1.test(c) && !/\[RED TEXT\]/.test(c.replace(TICK, "")))) return null; const o = e.rows[0].map((c, x) => [clean(c.replace(TICK, "")), e.hl[0][x].length > 0]); return o.filter((x) => x[1]).length < 2 && e.rows[0].filter((c) => /^\s*(?:[•●▪]|\(?[A-Ha-h][.)])\s*\S/.test(c)).length > 1 || e.rows[0].some((c) => TICK.test(c)) || all > 0 && o.some((x) => x[1]) ? o : null; };
+			const out = []; let i = 0, Q = [], marked = 0;
+			const quiz = () => { if (Q.length) out.push([fill(q.group_open, { autocheck: "" }), ...Q.flatMap((x) => [q.question_open, ...(x.q ? [fill(q.question_text, { text: inline(x.q) })] : []), q.options_open, ...x.o.map((o) => fill(o[1] ? q.option_correct : q.option, { text: inline(o[0]) })), q.options_close, q.question_close]), q.group_close].join("\n")); Q = []; };
+			while (E[i]) {
+				const e = E[i]; let j = i, say = []; if (e.k === "black" && !URL1.test(e.t)) { while (E[j]?.k === "black" && !URL1.test(E[j].t)) say.push(E[j++].t); while (E[j]?.k === "tag" && key.test(E[j].red) && !has(E[j].t)) j++; }
+				const o = choice(E[j]); if (o && (say.length < 4)) { all++; if (o.some((x) => x[1])) marked++; else asks.push("the right answer to «" + (sq(say.at(-1)) || o[0][0]) + "», which the writer did not mark"); Q.push({ q: sq(say.join(" ").replace(/^\s*\d{1,2}[.)]\s*/, "")), o }); i = j + 1; continue; }
+				if (e.rows?.length === 1 && e.rows[0].length === 2 && e.rows[0].some((c) => URL1.test(c) && /\bimage\b/i.test(c)) && e.rows[0].some((c) => !URL1.test(c) && c.replace(RED, " ").split(/\s+/).length > 12)) { quiz(); const w0 = e.rows[0].find((c) => !URL1.test(c)), w = w0.replace(RED, " ").replace(/^\s*(?:\/\s*)?/, ""), u = URL1.exec(e.rows[0].find((c) => URL1.test(c)))[0]; for (const z of w0.matchAll(RED)) asks.push("«" + unred(z[1]).replace(/[[\]]/g, "") + "»"); out.push(test ? "" : C.story.replace("{words}", () => w.split(/\n|\s\/\s/).filter(has).map((z) => [].concat(renderBlock(z)).join("\n")).join("\n")).replace("{picture}", () => { const f = this.#flipImageFilename(u, fc, null); if (!f) asks.push("the picture at " + u); return this.#assetImage(f || "photo", templates.clickDrop, run); })); i++; continue; }
+				if (e.g === "body" && has(e.t) && !URL1.test(e.t) && E.slice(i + 1).some((z) => choice(z))) { quiz(); out.push(test ? "" : [].concat(renderBlock(e.t)).join("\n")); i++; continue; }
+				break;
+			}
+			quiz(); if (all && marked * 2 > all && !E.slice(i).some((z) => choice(z))) { if (test) return "multiChoiceQuiz"; return finish(out.join("\n"), i); }
+		}
+		return null;
+	}
+
+
+
+	/**
+	 * QUIZZES LEFT AFTER THE LAST READER (multiChoiceQuiz.later_quizzes; a switch for each kind): a question over a one-row table of its
+	 * choices, the right one coloured or ticked, with an «[Answers]» row for things to put in order; questions over numbered choices, the
+	 * right letters in an «[answer guide]»; a table whose second column the writer asks to have jumbled.
+	 */
+	static #quizLater({ bundle, templates, renderInline }) {
+		const q = templates?.multiChoiceQuiz, C = q?.later_quizzes, ro = templates?.reorder?.table_form, dd = templates?.dragAndDrop; if (!C || !dd) return null;
+		const env = (typeof process !== "undefined" && process.env) || {}, on = (k) => C[k] && C[k].enabled !== false && !env[C[k].env], sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), has = (s) => /[\p{L}\p{N}]/u.test(String(s ?? "")), inline = renderInline ?? ((s) => s), fill = (t, v) => Utils.FillTemplate(t, v), URL1 = /https?:\/\/[^\s"<>)\]]+/;
+		const unred = (s) => sq(String(s ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ")), low = (s) => String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""), clean = (s) => sq(String(s ?? "").replace(/[✅✔]/gu, "").replace(/^\s*(?:[•●▪]|\(?[A-Ha-h][.)])\s*/, "")), ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)), asks = [];
+		const E = ms.map((m, i) => { const b = m?.block ?? m, rows = m?.type === "table" ? (b.rows ?? []).map((r) => (r ?? []).map((c) => String(typeof c === "string" ? c : c?.text ?? ""))) : null; return { i, m, k: m?.type, rows, hl: rows ? rows.map((r, y) => r.map((c, x) => (b.cellMarks?.[y]?.[x] ?? []).some((z) => z?.kind === "hl"))) : null, red: m?.type === "tag" ? unred(m.text) : "", t: String((m?.type === "tag" ? m.blackAfter : m?.type === "black" ? m.text : "") ?? "").replace(/\s+$/, "") }; }).filter((e) => e.k === "table" || has(e.red + e.t));
+		if (E.length < 2 || E[0].k !== "tag" || E.some((e) => e.k === "nested")) return null;
+		const finish = (html, end) => {
+			const upto = end < E.length ? E[end].i : ms.length; for (const a of new Set(asks)) (bundle._asksAfter ??= []).push(a);
+			for (let i = 0; i < upto; i++) { const m = bundle.memberItems[i]; void [m?.text, m?.blackAfter, m?.rows, m?.block]; } if (!ms.slice(upto).some((m) => m?.type === "table")) { for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true; }
+			bundle._shownToo = E.filter((e) => e.i < upto).map((e) => (e.rows ? e.rows.flat().flatMap((c) => [unred(c), ...c.split(/\n|\s\/\s/).map(unred)]).join("\n") : [e.red, e.t].map((x) => x.replace(/\*/g, "")).join("\n"))).join("\n");
+			bundle._shortBack = true; bundle._unread = new Set(ms.map((m, i) => i).filter((i) => i >= upto)); return html;
+		};
+		const quiz = (Q) => [fill(q.group_open, { autocheck: "" }), ...Q.flatMap((x) => [q.question_open, ...(x.q ? [fill(q.question_text, { text: inline(x.q) })] : []), q.options_open, ...x.o.map((o) => fill(o[1] ? q.option_correct : q.option, { text: inline(o[0]) })), q.options_close, q.question_close]), q.group_close].join("\n"), num = /^\s*\d{1,2}[.)]\s*/, row1 = (e) => e?.rows?.length === 1 && e.rows[0].length > 2 && e.rows[0].every((c) => has(c) && !URL1.test(c));
+		// a question over a row of choices; «[Answers]» gives the order of a row of things
+		if (on("choice_tables") && ro && !has(E[0].t) && /^\W*multi(?:ple)?[\s-]*choice(?:\s+quiz)?\W*$/i.test(E[0].red)) {
+			const out = []; let Q = [], i = 1, ok = true, n = 0; const flush = () => { if (Q.length) out.push(quiz(Q)); Q = []; };
+			while (ok && E[i]) {
+				const say = []; while (E[i]?.k === "black" && !URL1.test(E[i].t)) say.push(sq(E[i++].t.replace(num, ""))); if (!row1(E[i]) || !say.length || say.length > 3) { ok = false; break; } const R = E[i].rows[0];
+				if (/\[RED TEXT\]/.test(R.join(" "))) { ok = false; break; }
+				if (E[i + 1]?.k === "tag" && /^\W*answers?\W*$/i.test(E[i + 1].red) && !has(E[i + 1].t) && row1(E[i + 2]) && E[i + 2].rows[0].every((c) => R.some((x) => low(x) === low(unred(c)))) && E[i + 2].rows[0].length === R.length) { flush(); out.push("<p>" + inline(say.join(" ")) + "</p>", ro.open, ...E[i + 2].rows[0].map((c) => ro.item.replace("{paras}", () => "<p>" + inline(unred(c)) + "</p>")), ro.buttons, ro.close); i += 3; n++; continue; }
+				const o = R.map((c, x) => [clean(c), /[✅✔]/u.test(c) || E[i].hl[0][x]]), w = o.filter((x) => x[1]).length; if (w > 1 || !R.every((c) => /^\s*(?:[•●▪]|\(?[A-Ha-h][.)])\s*\S/.test(c))) { ok = false; break; }
+				if (!w) asks.push("the right answer to «" + say.at(-1) + "», which the writer did not mark"); for (const l of say.slice(0, -1)) { flush(); out.push("<p>" + inline(l) + "</p>"); } Q.push({ q: say.at(-1), o }); n++; i++;
+			}
+			flush(); if (ok && n > 2) return finish(out.join("\n"), E.length);
+		}
+		asks.length = 0;
+		// questions over numbered choices, the right letters listed in an «[answer guide]»
+		if (on("answer_guide")) {
+			const g = E.findIndex((e) => e.k === "tag" && /^\W*answer\s+guide\W*$/i.test(e.red)), L = []; let ok = g > 1 && !E.some((e) => e.rows);
+			for (const e of ok ? E.slice(0, g) : []) { if (e.k === "tag" && /\bbutton\b/i.test(e.red) && /^\W*(?:check(?:\s+answers?)?|reset|undo)\W*$/i.test(e.t)) continue; if (e.k === "tag" && /^\W*image\b/i.test(e.red)) { const u = URL1.exec(e.t)?.[0]; asks.push("the picture" + (u ? " at " + u : "") + (/copyright|caption/i.test(e.red) ? ", with a caption for its copyright" : "")); } else if (e.k === "tag" && !/^\W*(?:interactive|body(?:\s+text)?|quiz)\W*$/i.test(e.red)) { ok = false; break; } for (const l of e.t.replace(new RegExp(URL1.source + "\\S*", "g"), "").split("\n")) if (has(l)) L.push(l); }
+			const A = ok ? [E[g].t, ...E.slice(g + 1).map((e) => (e.k === "black" ? e.t : "?"))].join("\n").split("\n").filter(has).map((l) => /^\s*(\d{1,2})[.)]\s*([A-Ha-h])\s*$/.exec(l)) : [], Q = [];
+			for (const l of ok ? L : []) { const x = sq(l.replace(num, "")); if (/^\s+\d{1,2}[.)]\s/.test(l) && Q.length && !/\?$/.test(x)) Q.at(-1).o.push([x, false]); else if (/\?/.test(x)) Q.push({ q: x, o: [] }); else { ok = false; break; } }
+			if (ok && Q.length > 2 && A.length === Q.length && A.every((a, i) => a && Number(a[1]) === i + 1 && Q[i].o.length > 1 && Q[i].o[a[2].toLowerCase().charCodeAt(0) - 97])) { A.forEach((a, i) => { Q[i].o[a[2].toLowerCase().charCodeAt(0) - 97][1] = true; }); return finish(quiz(Q), E.length); }
+		}
+		asks.length = 0;
+		// two columns, the second one «(please jumble these)»: match them
+		if (on("jumbled_column") && E.length > 1 && E.at(-1).rows && E.slice(1, -1).every((e) => e.k === "black" && !URL1.test(e.t)) && !has(E[0].t)) {
+			const R = E.at(-1).rows, W = R.slice(1); if (W.length > 3 && W.length < 11 && R.every((r) => r.length === 2 && has(r[0]) && has(r[1])) && /\bjumble\b|\bscramble\b|\brandomi[sz]e\b/i.test(unred(R[0][1])) && !W.some((r) => /\[RED TEXT\]/.test(r.join("")) || URL1.test(r.join(" "))) && new Set(W.map((r) => low(r[1]))).size === W.length) {
+				const auto = /auto|self[\s-]*mark/i.test(E[0].red); return finish([...E.slice(1, -1).map((e) => "<p>" + inline(sq(e.t)) + "</p>"), auto ? dd.open.replace('class="dragAndDrop"', 'class="dragAndDrop autoCheck"') : dd.open, ...W.map((r) => dd.question.replace("{label}", () => r[0].split(/\n|\s\/\s/).filter(has).map((l) => inline(sq(l))).join("<br />"))), dd.mid, ...W.map((r, i) => dd.drop.replace("{n}", i + 1)), dd.drag_open, ...W.map((r, i) => dd.drag.replace("{n}", i + 1).replace("{answer}", () => inline(sq(r[1])))), dd.button_row.close_inner, dd.button_row.html, dd.button_row.close_outer].join("\n"), E.length);
+			}
+		}
+		return null;
+	}
+
+	static #QUIZ_LAST = new WeakSet();
+	static #quizAtLast(args) {   // once every other reading has declined
+		// a task no tag names is the quiz or the cards its table shows (unclassified.late_tables: a switch for each kind)
+		if (["unclassified", "interactive"].includes(args?.bundle?.type) && args.templates?.unclassified?.late_tables && !args.bundle._untagged) {
+			const b = args.bundle, was = b.type, as = this.#plainLate({ ...args, test: true }); if (as) { b._untagged = true; b.type = as; try { const h = this.#build(args); if (h) return h; } finally { delete b._untagged; } b.type = was; } return null;
+		}
+		const b = args?.bundle, t = args?.templates; if (!b || b._looseQuiz || !(t?.multiChoiceQuiz?.more_quizzes && ["multiChoiceQuiz", "selectionBox"].includes(b.type) || t?.flipCard?.more_cards && ["flipCard", "carousel"].includes(b.type) || t?.clickDrop?.more_drops && b.type === "clickDrop" || t?.accordion?.more_panels && ["accordion", "tabs"].includes(b.type) || t?.dropDown?.more_quizzes && ["dropDown", "typing"].includes(b.type) || t?.dragAndDrop?.late_forms && b.type === "dragAndDrop" || t?.modal?.late_popups && b.type === "modal" || t?.multiChoiceQuiz?.late_quizzes && ["radioQuiz", "memoryGame"].includes(b.type))) return null;
+		this.#QUIZ_LAST.add(b); try { return this.#build(args); } finally { this.#QUIZ_LAST.delete(b); }
+	}
+	static #quizMore({ bundle, tpl, templates, renderInline, run }) {
+		const C = tpl?.more_quizzes, rt = templates?.radioQuiz; if (!C || !rt) return null;
+		const env = (typeof process !== "undefined" && process.env) || {}, on = (c) => c && c.enabled !== false && !env[c.env], re = (s) => new RegExp(s, "iu"), fill = (t, v) => Utils.FillTemplate(t, v), inline = renderInline ?? ((s) => s);
+		const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu, sq = (s) => String(s ?? "").replace(/\s+/g, " ").trim(), has = (s) => /[\p{L}\p{N}]/u.test(String(s ?? "").replace(/\*\*/g, "")), low = (s) => sq(String(s ?? "").toLowerCase().replace(/[^\p{L}\p{N}$%]+/gu, " "));
+		const unred = (s) => sq(String(s ?? "").replace(RED, " $1 ").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ")), ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)), tagOf = (m) => (m?.type === "tag" ? m.parse?.primary?.tag ?? "" : "");
+		const opened = /^(?:mcq|interactive|checklist)$/.test(tagOf(ms[0])) && !/checkbox/i.test(String(ms[0]?.text)); if (!ms.length || (bundle.extraTypes ?? []).some((x) => x !== bundle.type)) return null;
+		// several quizzes in one task, the words between them on the page
+		const heads = ms.map((m, i) => i).filter((i) => tagOf(ms[i]) === "mcq");
+		if (heads.length > 1 && heads[0] === 0) {
+			const out = []; let left = null;
+			for (const [q, i] of heads.entries()) {
+				const to = heads[q + 1] ?? ms.length, items = bundle.memberItems.slice(i, to), sub = { ...bundle, memberItems: items, tables: items.map((m) => this.#peekMember(m)).filter((m) => m?.type === "table").map((m) => m.block), extraTypes: [], instructions: [], _asksAfter: [], _outer: ms };
+				const html = this.#quizMore({ bundle: sub, tpl, templates, renderInline, run }); if (html === null) return null; out.push(html);
+				bundle.instructions = [...(bundle.instructions ?? []), ...sub.instructions]; if (sub._asksAfter.length) (bundle._asksAfter ??= []).push(...sub._asksAfter); bundle._shownToo = [bundle._shownToo, sub._shownToo].filter(Boolean).join("\n");
+				const rest = [...(sub._unread ?? [])].sort((x, y) => x - y); if (q === heads.length - 1) { left = new Set(rest.map((x) => x + i)); continue; }
+				const list = []; const flush = () => { if (list.length) out.push("<ul>\n" + list.splice(0).map((t) => "<li>" + inline(t) + "</li>").join("\n") + "\n</ul>"); };
+				for (const x of rest) { const m = this.#peekMember(items[x]), g = tagOf(m); if (m?.type === "red" || !has(unred(String(m?.text ?? "") + String(m?.blackAfter ?? "")))) continue; if (g === "button") return null; if (m.type !== "black" && g !== "body") return null; void items[x].text; void items[x].blackAfter; for (const l of String(g ? m.blackAfter : m.text).split("\n").filter(has)) { if (/https?:|\[/.test(l)) return null; const b = /^\s*[•●▪]\s*(.*)$/.exec(l); if (b) list.push(sq(b[1])); else { flush(); out.push("<p>" + inline(sq(l)) + "</p>"); } } }
+				flush();
+			}
+			this.#redTaken(bundle, out.join("\n")); for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true; bundle._unread = left; return out.join("\n");
+		}
+		// each paragraph once, whole, with the places it holds
+		const bl = []; for (const [i, m] of ms.entries()) { const b = m?.block ?? m; if (bl.at(-1)?.b === b) bl.at(-1).to = i + 1; else bl.push({ b, m, at: i, to: i + 1, tags: [] }); if (m?.type === "tag") bl.at(-1).tags.push(tagOf(m)); }
+		const outer = bundle._outer ?? ms, piece = (m) => (m?.type === "tag" ? "\u{1f534}[RED TEXT]" + String(m.text ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "") + "[/RED TEXT]\u{1f534}" + (m.blackAfter ?? "") : String(m?.text ?? ""));
+		const textOf = (x) => { if (!x.at && opened || outer.filter((m) => (m?.block ?? m) === x.b).length > x.to - x.at) return ms.slice(x.at, x.to).map(piece).join(""); const t = String(x.b.text ?? x.m?.text ?? ""), a = ms.slice(x.at, x.to).map((m) => (m?.type === "tag" ? String(m.blackAfter ?? "") : "")).sort((p, q) => q.length - p.length)[0] ?? ""; return a.includes("\n") && !t.includes(a.trim()) && !/https?:/.test(a) ? "\u{1f534}[RED TEXT]" + String(x.m.text ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "") + "[/RED TEXT]\u{1f534}" + a : t; };
+		const whole = bl.map((x) => unred(textOf(x))).join(" ¦ "), notes = [];
+		if (re(C.refuse).test(whole)) return null;
+		const auto = (tpl.autocheck_words ?? []).some((w) => whole.toLowerCase().includes(w)) ? tpl.autocheck_class ?? " autoCheck" : "", TICK = /[✓✔✅☑]\uFE0F?/gu, right = re(C.right), wrong = re(C.wrong);
+		const done = (html, end, lead) => {
+			const seen = new Set((bundle.instructions ?? []).map(low)); bundle.instructions = [...(bundle.instructions ?? [])];
+			for (const n of new Set(notes.map((x) => sq(x.replace(/[[\]]+/g, " "))))) if (has(n) && !re(C.label).test(n) && !seen.has(low(n))) { seen.add(low(n)); bundle.instructions.push(n); }
+			this.#redTaken(bundle, html); for (const t of bundle.tables ?? []) void t?.rows; bundle.realisedTables = true;
+			bundle._shownToo = notes.reduce((z, n) => z.split(sq(n)).join("\n"), ms.slice(0, end).map((m) => unred(m?.type === "tag" ? m.text + " " + (m.blackAfter ?? "") : m?.text)).join("\n"));
+			for (let i = 0; i < end; i++) { void bundle.memberItems[i].text; void bundle.memberItems[i].blackAfter; void bundle.memberItems[i].rows; }
+			bundle._unread = new Set(ms.map((m, i) => i).filter((i) => i >= end));
+			return [...lead.map((t) => (/^<h/.test(t) ? t : "<p>" + inline(t) + "</p>")), html].join("\n");
+		};
+		// one line as its parts: the words, how much of them is red, the marks beside them; null = something no quiz line holds
+		const part = (raw, marks) => {
+			const o = { t: "", ok: null, box: false }; let red = "", blk = ""; const hl = (marks ?? []).filter((k) => ["hl", "green", "blue", "yellow"].includes(k?.kind) && has(k.text)).map((k) => low(k.text.replace(/\[[^\]]*\]/g, " ")));
+			for (const [j, s] of raw.split(/([\u0002\u0003])/).entries()) { void j; if (s === "\u0002") o.in = true; else if (s === "\u0003") o.in = false; else if (o.in) { const w = s.replace(/\[([^\][]*)\]/g, (q, x) => { if (right.test(sq(x))) o.ok = true; else if (wrong.test(sq(x))) o.ok = o.ok ?? false; else if (/^checkbox$/i.test(sq(x))) o.box = true; else if (re(C.skip).test(sq(x))) return " "; else if (sq(x).split(" ").length <= 2 && !re(C.kinds).test(x)) o.note = sq(x); else o.bad = o.bad ?? sq(x); return " "; }); if (/[[\]]/.test(w)) o.bad = o.bad ?? w; if (right.test(sq(w))) o.ok = true; else if (wrong.test(sq(w))) o.ok = o.ok ?? false; else { red += w; o.t += w; } } else { blk += s; o.t += s; } }
+			if (TICK.test(o.t)) { o.ok = true; o.t = o.t.replace(TICK, " "); } TICK.lastIndex = 0;
+			const num = /^\s*(?:\*\*)?\s*(?:(\d{1,2})\s*[.)]|([a-h])\s*[.)]|([•●▪◦☐]))\s*(?=\S)/i.exec(o.t); o.pre = o.t; if (num) { o.n = num[1] ? +num[1] : null; o.l = num[2]?.toLowerCase() ?? null; o.dot = !!num[3]; o.t = (/^\s*\*\*/.test(num[0]) ? "**" : "") + o.t.slice(num[0].length); }
+			o.t = sq(o.t).replace(/ ([.,;!?])(?=\s|$)/g, "$1").replace(/^\*\*\s*\*\*/, ""); const len = low(o.t).length, r = low(red.replace(/^\W*(?:\d{1,2}|[a-h])\s*[.)]?\s+/i, "")).length;
+			if (o.ok === null && len && (r >= len * 0.7 && !(low(blk).length > 2) || hl.some((h) => h && (h.replace(/^(?:\d{1,2}|[a-h]) /, "") === low(o.t) || low(o.t).length > 1 && (h.includes(low(o.t)) || low(o.t).includes(h.replace(/^(?:\d{1,2}|[a-h]) /, "")) && h.length >= len * 0.6))))) o.ok = true;
+			else if (has(red) && has(blk) && low(red).length > 1) o.mix = sq(red);
+			return o;
+		};
+		// a line «a. … b. … c. …», or «4 [5] 6 7», as its choices
+		const along = (s, marks) => {
+			const flat = s.replace(/[\u0002\u0003]/g, ""), at = []; let want = "b", from = 0;
+			for (;;) { const m = new RegExp(`(?:^|[\\s\\u0002\\u0003])(${want})[\\s\\u0002\\u0003]*[.)](?=[\\s\\u0002\\u0003]*\\S)`, "u").exec(s.slice(from)); if (!m) break; at.push(from + m.index); from += m.index + m[0].length; want = String.fromCharCode(want.charCodeAt(0) + 1); }
+			if (at.length > 1 && /^\s*(?:1|a)\s*[.)]/i.test(flat)) { const out = []; let red = false; for (const [i, x] of [0, ...at].entries()) { const seg = s.slice(x, at[i] ?? s.length); out.push((red ? "\u0002" : "") + seg + ((seg.match(/\u0002/g) ?? []).length + (red ? 1 : 0) > (seg.match(/\u0003/g) ?? []).length ? "\u0003" : "")); red = (seg.match(/\u0002/g) ?? []).length + (red ? 1 : 0) > (seg.match(/\u0003/g) ?? []).length; } return out; }
+			if (/\u0002/.test(s) && !/[^\d\s\u0002\u0003.$%]/.test(s) && flat.trim().split(/\s+/).length > 2) return s.replace(/\u0002([^\u0003]*)\u0003/g, (q, x) => " " + x.trim().split(/\s+/).map((y) => "\u0002" + y + "\u0003").join(" ") + " ").trim().split(/\s+/).map((x) => " " + x);
+			return null;
+		};
+		const raw = (s) => String(s ?? "").replace(RED, (q, x) => "\u0002" + x + "\u0003").replace(/\u0003(\s*)\u0002/g, "$1").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, " ");
+		const strip = (s) => sq(s).replace(/^(\*\*)?\s*\d{1,2}\s*[.)]\s*/, "$1"), opt = (o) => fill(o.ok ? tpl.option_correct : tpl.option, { text: inline(o.t) });
+
+		// 1. questions and their choices, line by line
+		const cl = C.lines;
+		if (on(cl)) {
+			const lead = [], qs = []; let bad = false, end = ms.length, cur = null, boxes = false;
+			const start = (o) => { cur = { t: [o.t], opts: [], n: o.n }; qs.push(cur); };
+			walk: for (const [i, x] of bl.entries()) {
+				if (x.m?.type === "table" || x.b.rows) {
+					const rows = (x.b.rows ?? []).map((r, y) => (r ?? []).map((c, z) => ({ s: raw(typeof c === "string" ? c : c?.text), k: x.b.cellMarks?.[y]?.[z] }))).filter((r) => r.some((c) => has(c.s)));
+					if (rows.length !== 1 || rows[0].length < 2 || !cur || cur.opts.length || rows[0].some((c) => !has(c.s) || /https?:|\s\/\s|\[(?:IMAGE|LINK)/.test(c.s))) { bad = true; break; }
+					for (const c of rows[0]) { const o = part(c.s, c.k); if (o.bad || o.mix) { bad = true; break walk; } cur.opts.push(o); } cur.shut = true; continue;
+				}
+				const tg = x.tags.filter(Boolean), txt = textOf(x);
+				if (!has(unred(txt))) continue;
+				if (tg[0] === "button") { if (re(C.button).test(unred(txt).replace(/^\W*button\W*/i, ""))) continue; if (qs.length && cur.opts.length > 1) { end = x.at; break; } bad = true; break; }
+				if (/https?:\/\/|\[(?:IMAGE|LINK)\b/i.test(txt)) { bad = true; break; }
+				let s = raw(txt);
+				if (!i && opened) {   // the quiz's own line: what is asked of the designer, and the words the learner reads
+					const nl = s.indexOf("\n", s.indexOf("\u0003")), top = nl < 0 ? s : s.slice(0, nl); s = nl < 0 ? "" : s.slice(nl + 1);
+					notes.push(...[...top.matchAll(/\u0002([^\u0003]*)\u0003/g)].map((y) => y[1]).join(" ").split(/\]\s*/).map((y) => y.replace(/[[\]]/g, " ")).filter((y) => sq(y).split(" ").length > 4));
+					const t = sq(top.replace(/\u0002[^\u0003]*\u0003/g, " ")); if (has(t)) { if (/^\W*1\s*[.)]/.test(t) && /\?\W*$/.test(t)) start(part(t)); else lead.push(t); }
+					if (!has(s)) continue;
+				}
+				const h = tg.find((y) => /^h[2-5]$/.test(y)), body = tg.includes("body");
+				if ((i || !opened) && tg.some((y) => !/^(?:body|h[2-5]|correct|checklist|answer|data marker|format|question)$/.test(y))) { if (qs.length && cur.opts.length > 1 && !bad) { end = x.at; break; } bad = true; break; }
+				if (h) { if (qs.length) { end = x.at; break; } const t = sq(s.replace(/\u0002[^\u0003]*\u0003/g, " ")); if (has(t)) lead.push(`<${h}>${inline(t)}</${h}>`); continue; }
+				if (body) s = s.replace(/^\s*\u0002\s*\[\s*body[^\]]*\]\s*/i, "\u0002").replace(/\u0002\s*\u0003/g, " ");
+				s = s.replace(/^\s*\[\s*body(?:\s+text)?\s*\]\s*/i, "");
+				const lines = s.split("\n").filter((y) => has(y.replace(/[\u0002\u0003]/g, "")));
+				// a red run over several lines is red on each
+				let inRed = false; for (const [q, l] of lines.entries()) { const a = (inRed ? "\u0002" : "") + l, d = (a.match(/\u0002/g) ?? []).length - (a.match(/\u0003/g) ?? []).length; lines[q] = d > 0 ? a + "\u0003" : a; inRed = d > 0; }
+				for (const l of lines) {
+					const many = cur && !cur.opts.length ? along(l, x.b.marks) : null;
+					if (many) { for (const y of many) { const o = part(y, x.b.marks); if (o.bad || !has(o.t)) { bad = true; break walk; } cur.opts.push(o); } continue; }
+					const two = cur && !cur.opts.length ? l.split(/\s+(?:or|\/)\s+/) : [], p2 = two.length > 1 && two.length < 5 ? two.map((y) => part(y, x.b.marks)) : [];
+					if (p2.filter((o) => o.ok).length === 1 && p2.every((o) => has(o.t) && !o.bad && !o.mix && o.t.split(" ").length < 5)) { cur.opts.push(...p2); continue; }
+					const o = part(l, x.b.marks);
+					if ((o.bad || o.mix) && qs.length && qs.every((q) => q.opts.length > 1) && !o.n && !o.l && !o.dot && /^\s*\u0002/.test(l)) { end = x.at; break walk; }   // the next thing begins
+					if (o.bad) { bad = true; break walk; } if (o.note) notes.push(o.note);
+					if (!has(o.t)) { if (o.ok !== null && cur?.opts.length) { cur.opts.at(-1).ok = o.ok; continue; } if (o.n && !has(o.t)) continue; bad = true; break walk; }
+					if (o.mix) { bad = true; break walk; }
+					boxes ||= o.box; const asks = /(?:[?…:]|\.{3}|_{2,})\s*\W{0,3}$/.test(o.t) && !o.ok, k = cur?.opts.length ?? 0, prev = cur?.opts.at(-1);
+					if (!cur && o.box) start({ t: "" });
+					if (cur && o.box) { cur.opts.push(o); continue; }
+					const next = o.n && (o.n === (cur?.n ?? 0) + 1 || o.n === 1) && k >= 2 && o.n !== (prev?.n ?? -9) + 1;
+					if (!cur) { if (asks && !(body && !o.n && /:\W*$/.test(o.t)) || o.n === 1) start(o); else if (o.l || o.dot || o.ok !== null) { bad = true; break walk; } else lead.push(o.pre.trim()); }
+					else if ((asks && !o.l) || next || (cur.shut && !o.l)) { if (!k && !cur.shut) { if (o.n && cur.n) { bad = true; break walk; } cur.t.push(o.t); cur.n ??= o.n; } else start(o); }
+					else cur.opts.push(o);
+				}
+			}
+			const good = !bad && qs.length && qs.every((q) => q.opts.length >= 2 && q.opts.length <= cl.max_options && (q.t.some(has) || boxes) && q.opts.every((o) => low(o.t).split(" ").length <= cl.max_option_words && !/https?:|_{3,}/.test(o.t)) && new Set(q.opts.map((o) => low(o.t))).size === q.opts.length && !q.opts.every((o) => o.ok));
+			const keyed = qs.filter((q) => q.opts.some((o) => o.ok)), none = !keyed.length, numbered = qs.every((q) => q.n);
+			if (good && qs.every((q) => q.t.join(" ").split(" ").length <= cl.max_question_words) && (none ? (qs.length >= cl.min_open || re(C.no_answer).test(whole)) && qs.every((q) => q.opts.every((o) => o.l || o.dot || o.n) || q.opts.length <= 5 && /\?\W*$/.test(q.t.at(-1))) : keyed.length >= qs.length / 2)) {
+				if (keyed.length < qs.length && !re(C.no_answer).test(whole)) for (const q of keyed.length ? qs.filter((q) => !keyed.includes(q)) : [null]) (bundle._asksAfter ??= []).push(q ? "the writer gave no right answer for «" + q.t.at(-1).replace(/\*\*/g, "") + "»" : "the writer has not marked the right answers of the quiz «" + (qs[0].t.filter(has).at(-1) ?? "").replace(/\*\*/g, "") + "»");
+				const some = qs.some((q) => q.opts.filter((o) => o.ok).length > 1) ? " mcqSomeSelected" : "";
+				const html = [fill(tpl.group_open, { autocheck: some + auto }), ...qs.map((q) => [tpl.question_open, ...(q.t.some(has) ? [fill(tpl.question_text, { text: q.t.filter(has).map((t) => inline(t)).join("<br />") })] : []), tpl.options_open, ...q.opts.map(opt), tpl.options_close, tpl.question_close].join("\n")), tpl.group_close].join("\n");
+				void numbered; return done(html, end, lead);
+			}
+			notes.length = 0;
+		}
+
+		// 2. a lettered column a choice, the answers listed after the table
+		const le = C.lettered, ti = ms.findIndex((m) => m?.type === "table");
+		if (on(le) && ti > 0 && bundle.tables?.length === 1) {
+			const b = ms[ti].block ?? ms[ti], rows = (b.rows ?? []).map((r) => (r ?? []).map((c) => String(typeof c === "string" ? c : c?.text ?? ""))), h = (rows[0] ?? []).map((c) => low(unred(c))), w = h.length, body = rows.slice(1).filter((r) => r.some((c) => has(unred(c))));
+			const tail = ms.slice(ti + 1).map((m) => unred(m?.type === "tag" ? m.text + " " + (m.blackAfter ?? "") : m?.text)).find((t) => /answers?\s*:/i.test(t)), key = new Map([...String(tail ?? "").replace(/^.*?answers?\s*:/i, "").matchAll(/(\d{1,2})\s*[.)]?\s*([a-h])\b/gi)].map((m) => [+m[1], m[2].toLowerCase()]));
+			if (w > 2 && !h[0] && h.slice(1).every((x, j) => x === String.fromCharCode(97 + j)) && body.length > 1 && body.every((r) => r.length === w && r.slice(1).every((c) => has(unred(c)) && !/https?:|\u{1f534}/u.test(c))) && key.size === body.length && body.every((r, j) => key.has(j + 1) && key.get(j + 1).charCodeAt(0) - 97 < w - 1)) {
+				const ic = templates?.flipCard, qs = body.map((r, j) => { const u0 = /https?:\/\/[^\]"<>|]+/.exec(r[0].replace(/\u{1f534}|\[\/?RED TEXT\]/gu, ""))?.[0], u = u0?.replace(/\s+(?:\/\s+)?/g, "").replace(/\/$/, ""), f = u ? this.#flipImageFilename(u, ic, null) : null, t = sq(r[0].split(/\s\/\s*(?=\u{1f534})|\u{1f534}\[RED TEXT\]\s*\[?\s*(?:image|picture)/iu)[0].replace(RED, " ").replace(/https?:\/\/\S+/g, " ").replace(/\s\/(?=\s|$)/g, " ").replace(/^\W*(?:[•●▪]|\d{1,2}[.)])\s*/, "")); return { u, pic: f ? this.#assetImage(f, ic, run) : null, t, opts: r.slice(1).map((c, z) => ({ t: sq(c), ok: key.get(j + 1).charCodeAt(0) - 97 === z })) }; });
+				if (qs.every((q) => has(q.t) && (!q.u || q.pic))) {
+					const lead = ms.slice(1, ti).map((m) => sq(m?.type === "tag" ? m.blackAfter : m?.text)).filter(has); let end = ti + 1; while (end < ms.length && (/^\W*(?:answers?|correct)\b/i.test(unred(ms[end].text)) || tagOf(ms[end]) === "button" && re(C.button).test(sq(ms[end].blackAfter)))) end++;
+					if (!lead.some((t) => /https?:|\[/.test(t))) return done([fill(tpl.group_open, { autocheck: auto }), ...qs.map((q) => [tpl.question_open, ...(q.pic ? [q.pic] : []), fill(tpl.question_text, { text: inline(q.t) }), tpl.options_open, ...q.opts.map(opt), tpl.options_close, tpl.question_close].join("\n")), tpl.group_close].join("\n"), end, lead);
+				}
+			}
+		}
+
+		// 3. statements to say yes or no to, no right answer typed
+		const op = C.open_pairs;
+		if (on(op) && !bundle.tables?.length) {
+			const pair = /\byes\s*(?:\/|or|and)?\s*no\b/i.test(whole) ? ["Yes", "No"] : /\btrue\s*(?:\/|or|and)\s*false\b/i.test(whole) ? ["True", "False"] : null, lead = [], st = []; let end = ms.length, bad = !pair;
+			for (const [i, x] of bl.entries()) {
+				if (bad) break; const txt = textOf(x); if (!i && opened || !has(unred(txt))) { if (!i && opened) { const s = sq(txt.replace(RED, " ")); if (has(s)) lead.push(s); } continue; }
+				const tg = x.tags.filter(Boolean);
+				if (/https?:|\[(?:IMAGE|LINK)\b/.test(txt)) { bad = true; break; }
+				if (tg.length && !tg.every((y) => y === "body")) { if (tg[0] === "button" && re(C.button).test(unred(txt).replace(/^\W*button\W*/i, ""))) { end = x.to; if (st.length) break; continue; } end = x.at; break; }
+				const s = txt.replace(/\u{1f534}\[RED TEXT\]\s*\[?\s*body[^\]]*\]?\s*\[\/RED TEXT\]\u{1f534}/giu, " "); if (/RED TEXT/.test(s)) { bad = true; break; }
+				for (const l of s.split("\n").filter(has)) { const m = /^\s*(?:\*\*)?\s*(\d{1,2})\s*[.)]\s*(.*)$/.exec(l), t = sq(m ? m[2] : l).replace(new RegExp(`\\s*[([]?\\s*${pair[0]}\\s*(?:/|or)?\\s*${pair[1]}\\s*[)\\]]?\\s*$`, "i"), ""); if (m && +m[1] === st.length + 1 && has(t)) st.push(t); else if (!st.length && !m) lead.push(sq(l)); else { end = x.at; break; } }
+				if (end < ms.length) break;
+			}
+			if (!bad && st.length >= op.min_statements && st.every((t) => t.split(" ").length <= 40 && !/^(?:yes|no|true|false)\W*$/i.test(t))) {
+				if (!re(C.no_answer).test(whole) && pair[0] === "True") (bundle._asksAfter ??= []).push("the writer has not marked which statements are true");
+				return done([rt.open.replace(/\n?<!-- autoCheck -->/, ""), fill(rt.headings, { t: pair[0], f: pair[1], d: pair[0] === "True" ? "Statement" : /\?\W*$/.test(st[0]) ? "Question" : "Statement" }), ...st.map((t) => fill(rt.row, { answer: "", text: inline(t) }).replace(' answer=""', "")), rt.buttons.replace(/\n<div class="activityButton checkAnswer hidden">[^<]*<\/div>/, ""), rt.close].join("\n"), end, lead);
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * QUIZZES READ BY WHAT THEY ARE MADE OF, where no reader before could: pictures each marked right or wrong (multiChoiceQuiz.picture_marks;
+	 * env MCQPICMARK_OFF), sentences whose last mark is the choice (.endings; env DROPENDINGS_OFF), one picture beside rows of choices or a
+	 * picture a question with a lettered choice a row (.picture_rows; env MCQPICROWS_OFF) and statements rated on one scale with no right
+	 * answer (.scale; env SCALEROWS_OFF). Nothing is guessed: a picture with no address, a choice with no mark anywhere or any other red
+	 * word keeps the box.
+	 */
+	static #quizForms({ bundle, tpl, templates, renderInline, run }) {
+		const on = (c) => c && c.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[c.env]), ft = templates?.flipCard;
+		const RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu, inline = renderInline ?? ((s) => s), URL = /https?:\/\/[^\s"<>|\]]+/;
+		const ms = (bundle.memberItems ?? []).map((m) => this.#peekMember(m)), flat = (s) => String(s ?? "").replace(RED, " $1 ").replace(/\s+/g, " ").trim();
+		const bare = (s) => String(s ?? "").replace(RED, " ").replace(/\s+/g, " ").trim(), wordy = (s) => /[\p{L}\p{N}]/u.test(String(s ?? "").replace(/\*\*/g, "")), tagOf = (m) => (m?.type === "tag" ? m.parse?.primary?.tag ?? "" : "");
+		const rowsOf = (m) => ((m.block ?? m).rows ?? []).map((r) => (r ?? []).map((x) => String(typeof x === "string" ? x : x?.text ?? "")));
+		const k0 = ms.findIndex((m) => m && (m.type !== "black" || wordy(m.text))), ask = ms[k0]?.type === "tag" ? flat(ms[k0].text) : "", notes = [], cl = (s) => bare(s).replace(/^\W*(?:[•●▪]|\d{1,2}[.)]|[a-z][.)])\s*/i, "");
+		if (k0 < 0 || !ask) return null;
+		const auto = (tpl.autocheck_words ?? []).some((w) => ask.toLowerCase().includes(w));
+		const done = (html, end) => {
+			if (!html) return null;
+			const asks = notes.map((x) => x.replace(/[[\]]+/g, " ").replace(/\s+/g, " ").trim()).filter(wordy); if (asks.length) bundle._asksAfter = [...new Set(asks)];   // what the writer asks of the designer is named under the set
+			this.#redTaken(bundle, html);
+			for (const t of bundle.tables ?? []) void t?.rows;
+			bundle.realisedTables = true;
+			bundle._tagsUsed = new Set(ms.slice(k0, end).filter((m) => m?.type === "tag" && ["image", "body", "correct"].includes(tagOf(m))).map((m) => m.text));   // the labels and marks of the pictures are not requests left over
+			const rest = ms.map((m, k) => k).filter((k) => k >= end); if (rest.length) bundle._unread = new Set(rest);
+			return html;
+		};
+		const pic = (it) => { const f = it.file ?? (it.url ? this.#flipImageFilename(it.url, ft, null) : it.owed && it.words.length ? Utils.Slugify(it.words.at(-1).replace(/\*/g, "")) + ".jpg" : null); return f ? this.#assetImage(f, ft, run) : null; };
+
+		// 1 · pictures, each marked right or wrong
+		const pm = tpl.picture_marks;
+		if (on(pm) && bundle.type === "multiChoiceQuiz" && !new RegExp(pm.refuse, "i").test(ask)) {
+			const items = [], lead = []; let end = ms.length, bad = false, cur = null;
+			const said = (it, s) => { const t = String(s).trim(), m = new RegExp(pm.mark, "i").exec(t); if (!m) return false; it.mark = !/^in/i.test(m[1]); const w = t.slice(m.index + m[0].length).replace(/[\])(\[]/g, " ").trim(); if (w) it.choice = w; return true; };
+			const label = (s) => String(s).replace(/\[\s*(?:image|picture|photo|body|caption|media\s*list)\b[^\]]*\]?/gi, " ").replace(/\s+/g, " ").trim();
+			const cell = (raw) => {
+				const it = { words: [], mark: null };
+				for (const ln of raw.replace(RED, (w) => w.replace(/\s\/\s|\n/g, " ")).split(/\s\/\s|\n/)) {
+					const link = /\[LINK:\s*([^\]]*)\]/.exec(ln), u = URL.exec(ln)?.[0], name = /([\w-]+\.(?:png|jpe?g|svg|webp))\b/i.exec(bare(ln).replace(/_{2}/g, "").replace(URL, " "))?.[1];
+					if (name) { if (it.url || it.file) return null; it.file = name; } else if (u) { if (it.url || it.file) return null; it.url = u; }
+					for (const r of [...ln.replace(/\[\/RED TEXT\]\u{1f534}\s*\u{1f534}\[RED TEXT\]/gu, "").matchAll(RED)].map((x) => label(x[1]))) { if (!wordy(r) || (/^\(?answer\)?$/i.test(r))) continue; if (said(it, r)) continue; if (u || name || link) notes.push(r); else return null; }
+					if (u || name) { if (wordy(bare(ln).replace(URL, " ").replace(/\[LINK:[^\]]*\]/, " ").replace(/__/g, "").replace(name ?? "\u0000", " "))) return null; continue; }
+					const t = bare(ln); if (wordy(t)) it.words.push(t);
+				}
+				return it;
+			};
+			if (ms[k0 + 1]?.type === "table") {
+				let at = k0 + 1;
+				for (; ms[at]?.type === "table"; at++) for (const r of rowsOf(ms[at])) {
+					const cs = r.map((x) => (flat(x) ? cell(x) : null));
+					if (r.some((x, i) => flat(x) && !cs[i])) { bad = true; break; }
+					const pics = cs.filter((x) => x && (x.url || x.file)).length;
+					if (pics && cs.some((x) => x && !(x.url || x.file))) bad = true;
+					if (pics) { items.push(...cs.map((x, i) => x && Object.assign(x, { i, row: items.length })).filter(Boolean)); cur = cs; }
+					else if (!cur) bad = true;
+					else cs.forEach((x, i) => { if (!x) return; if (!cur[i] || (x.mark !== null && cur[i].mark !== null)) { bad = true; return; } if (x.mark !== null) { cur[i].mark = x.mark; cur[i].choice = x.choice; } cur[i].words.push(...x.words); });
+				}
+				end = at;
+			} else for (let k = k0 + 1; k < ms.length; k++) {
+				const m = ms[k], g = tagOf(m); if (!m || (m.type === "black" && !wordy(m.text))) continue;
+				const said1 = m.type === "tag" ? flat(m.text) : "", after = m.type === "tag" ? String(m.blackAfter ?? "").trim() : "", u = URL.exec(after)?.[0];
+				if (g === "image" && !/^\W*caption/i.test(said1)) { if (items.length && !items.at(-1).words.length) { bad = true; break; } const r = label(said1); if (!u && (wordy(after) || !wordy(r))) { bad = true; break; } if (!u) notes.push(r); items.push({ url: u, owed: !u, words: [], mark: null, k }); continue; }
+				if (!items.length) { if (g === "body" && after && !/https?:/.test(after)) { lead.push(after); continue; } if (g === "correct" && !wordy(after)) continue; bad = true; break; }
+				const it = items.at(-1);
+				if ((g === "body" || g === "image" || g === "correct") && !it.words.length) { if (/https?:|\n/.test(after)) { bad = true; break; } const r = g === "image" ? said1.replace(/^\W*caption[^\]\[]*/i, " ") : label(said1); if (wordy(r) && !said(it, r)) { bad = true; break; } if (wordy(after)) it.words.push(after); continue; }
+				end = k; break;
+			}
+			if (items.at(-1)?.owed && !items.at(-1).words.length && items.length > 1) { end = items.pop().k + 1; }   // a request about the whole set, not a picture: it stays a note
+			const its = items, marked = its.filter((x) => x.mark !== null), names = [...new Set(its.map((x) => x.choice?.toLowerCase()).filter(Boolean))];
+			if (!bad && its.length >= pm.min_pictures && marked.length && (its[0].words.length ? its.every((x) => x.words.length === its[0].words.length || x.words.length) : its.every((x) => !x.words.length && x.mark !== null))) {
+				const pics = its.map(pic), cap = (s) => s[0].toUpperCase() + s.slice(1), out = lead.map((t) => "<p>" + inline(t) + "</p>");
+				if (pics.every(Boolean) && names.length > 1 && its.every((x) => x.mark && x.choice && x.words.length) && names.length <= 4) {
+					// each picture has its own choice («(correct answer) thumbs down»): one question a picture
+					const sorted = names.sort();
+					out.push(Utils.FillTemplate(tpl.group_open, { autocheck: auto ? tpl.autocheck_class : "" }), ...its.map((x, i) => [pm.question_open, pics[i], Utils.FillTemplate(tpl.question_text, { text: x.words.map((w) => inline(w)).join("<br />") }), tpl.options_open, ...sorted.map((n) => Utils.FillTemplate(n === x.choice.toLowerCase() ? tpl.option_correct : tpl.option, { text: inline(cap(n)) })), tpl.options_close, tpl.question_close].join("\n")), tpl.group_close);
+					return done(out.join("\n"), end);
+				}
+				if (pics.every(Boolean) && !names.length && its.some((x) => x.mark) && its.some((x) => !x.mark)) {
+					out.push(Utils.FillTemplate(pm.open, { some: its.filter((x) => x.mark).length > 1 ? pm.some_class : "", autocheck: auto ? tpl.autocheck_class : "" }), ...its.map((x, i) => Utils.FillTemplate(x.mark ? tpl.option_correct : tpl.option, { text: [pics[i], ...x.words.map((w) => inline(w))].join("<br />").replace("<br />", "") })), pm.close);
+					return done(out.join("\n"), end);
+				}
+			}
+			notes.length = 0;
+		}
+
+		// 2 · sentences whose last mark or word is the choice, the choices named in the request
+		const en = tpl.endings, L = templates?.dropDown?.list_layout, dd = templates?.dropDown;
+		if (on(en) && L && dd && new RegExp(en.said, "i").test(ask)) {
+			const qs = []; let end = ms.length, bad = false;
+			for (let k = k0 + 1; k < ms.length; k++) {
+				const m = ms[k], g = tagOf(m); if (!m) continue;
+				if (m.type === "black") { const t = bare(m.text); if (!wordy(t)) continue; if (!/_{2,}\s*$/.test(t) || /\n/.test(String(m.text).trim()) || (qs.length && !qs.at(-1).a)) { bad = true; break; } qs.push({ t: t.replace(/^\W*\d{1,2}[.)]?\s+/, "").replace(/\s*_{2,}\s*$/, ""), a: "" }); continue; }
+				if (g === "correct" && qs.length && !qs.at(-1).a && String(m.blackAfter ?? "").trim()) { qs.at(-1).a = String(m.blackAfter).trim(); continue; }
+				if (g === "button" && new RegExp(tpl.picture_grid?.skip_button ?? "^$", "i").test(String(m.blackAfter ?? "").trim())) continue;
+				end = k; break;
+			}
+			const list = (new RegExp(en.list, "i").exec(ask)?.[1] ?? "").trim().split(/\s+/).filter(Boolean), right = [...new Set(qs.map((q) => q.a))];
+			if (!bad && qs.length >= en.min_questions && qs.every((q) => q.a) && right.length > 1 && right.every((a) => list.includes(a)) && list.length <= 6) {
+				bundle._shownToo = ms.slice(k0 + 1, end).filter((m) => m?.type === "black").map((m) => bare(m.text).replace(/_+/g, "").trim()).join("\n");   // the sentences stand on the page, each broken by its choice
+				const auto2 = /auto\W*(?:check|correct|mark)/i.test(ask);
+				return done([Utils.FillTemplate(L.open, { autocheck: auto2 ? dd.autocheck_class : "" }), ...qs.map((q) => Utils.FillTemplate(en.item, { question: inline(q.t), unit: Utils.FillTemplate(dd.unit, { answer: list.indexOf(q.a) + 1, placeholder: dd.placeholder_text, options: list.map((o) => Utils.FillTemplate(dd.option, { option: o })).join("\n") }) })), L.close].join("\n"), end);
+			}
+		}
+
+		// 3 · one picture beside its rows of choices, or a picture a question with a lettered choice a row
+		const pr = tpl.picture_rows, ti = ms.findIndex((m) => m?.type === "table");
+		if (on(pr) && ti > 0 && bundle.type === "multiChoiceQuiz" && !ms.slice(k0 + 1, ti).some((m) => m && !(tagOf(m) === "body" || tagOf(m) === "mcq") || (tagOf(m) === "mcq" && wordy(m.blackAfter)))) {
+			const lead = ms.slice(k0 + 1, ti).filter((m) => tagOf(m) === "body").map((m) => String(m.blackAfter ?? "").trim()).filter(wordy), tb = ms[ti].block ?? ms[ti];
+			let rows = rowsOf(ms[ti]).map((r, y) => ({ r, y }));
+			if (rows.length > 2 && !rows[0].r.some((x) => URL.test(x)) && rows[1].r.some((x) => URL.test(x))) rows = rows.slice(1);
+			const col = rows[0].r.findIndex((x) => URL.test(x)), oc = rows[0].r.length - 1, qs = []; let ok = col >= 0 && oc === col + 1 && rows.every(({ r }) => r.length === oc + 1 && !r.slice(0, col).some((x) => wordy(flat(x).replace(/\d+/g, "")))) && !lead.some((t) => /https?:/.test(t));
+			for (const { r, y } of ok ? rows : []) {
+				if (flat(r[col])) { const u = URL.exec(r[col])?.[0]; if (!u || wordy(bare(r[col]).replace(URL, " "))) { ok = false; break; } qs.push({ url: u, words: [], o: [] }); }
+				const reds = [...r[oc].matchAll(RED)].map((x) => x[1].replace(/[[\]]/g, " ").trim()).filter(wordy), hl = (tb.cellMarks?.[y]?.[oc] ?? []).some((k) => (k?.kind === "hl" || k?.kind === "green") && wordy(k.text)), t = bare(r[oc].replace(RED, " ").replace(/\s\/\s/g, "\uE0D3")).replace(/^\W*[a-h][.)]\s+/i, "").replace(/^[\s\uE0D3]+|[\s\uE0D3]+$/g, "");
+				const right = hl || /\u2705/.test(r[oc]) || reds.some((x) => new RegExp(pr.right, "i").test(x));
+				if (!wordy(t) || /https?:/.test(t) || reds.some((x) => !new RegExp(pr.right, "i").test(x) && !new RegExp(pr.label, "i").test(x.replace(/\s+/g, " ")) && x.length > 1)) { ok = false; break; }
+				qs.at(-1).o.push({ t: t.replace(/\u2705\uFE0F?/g, "").trim(), right });
+			}
+			const pics = qs.map(pic);
+			if (ok && pics.every(Boolean) && qs.every((q) => q.o.length > 1 && q.o.length < 7 && q.o.filter((o) => o.right).length === 1)) {
+				const opts = (q) => [tpl.options_open, ...q.o.map((o) => Utils.FillTemplate(o.right ? tpl.option_correct : tpl.option, { text: o.t.split("\uE0D3").map((x) => inline(x.trim())).join("<br />") })), tpl.options_close];
+				return done([...lead.map((t) => "<p>" + inline(t) + "</p>"), Utils.FillTemplate(tpl.group_open, { autocheck: auto ? tpl.autocheck_class : "" }), ...qs.map((q, i) => [tpl.question_open, pics[i], ...opts(q), tpl.question_close].join("\n")), tpl.group_close].join("\n"), ti + 1);
+			}
+		}
+
+		// 4 · statements rated on one scale, no right answer
+		const sc = tpl.scale;
+		if (on(sc) && ti === k0 + 1 && !(bundle.tables?.length > 1) && new RegExp(sc.said, "i").test(ask)) {
+			const rows = rowsOf(ms[ti]).filter((r) => r.some((x) => flat(x))), n = rows[0]?.length ?? 0; let points = null, says = null;
+			if (n > 3 && rows.length >= sc.min_rows && rows.every((r) => r.length === n)) {
+				const same = rows[0].slice(1).map((x) => bare(x));
+				if (rows.every((r) => r.slice(1).every((x, i) => bare(x) === same[i] && wordy(x)) && !this.#hasRedText(r.join(" ")))) { points = same; says = rows.map((r) => cl(r[0])); }
+				else {
+					const from = rows[0].findIndex((x) => wordy(bare(x))), c = from - 1;
+					if (c >= 0 && rows.slice(1).every((r) => wordy(bare(r[c])) && r.slice(from).every((x) => !flat(x)) && r.slice(0, c).every((x) => !wordy(bare(x))))) { points = rows[0].slice(from).map((x) => bare(x)); says = rows.slice(1).map((r) => cl(r[c])); }
+				}
+			}
+			if (points && points.length > 1 && points.length <= sc.max_points && points.every((x) => x && x.split(" ").length <= 4 && !/["<>|]|https?:/.test(x)) && says.every((x) => !/https?:/.test(x))) {
+				const cap = (s) => s[0].toUpperCase() + s.slice(1); let ends = ti + 1;
+				if (tagOf(ms[ends]) === "answer" && !wordy(ms[ends].blackAfter)) notes.push(flat(ms[ends++].text));   // «[show answer] …» is how the scale should work
+				return done(says.map((t) => Utils.FillTemplate(sc.item, { text: inline(t), points: points.map(cap).join("||") })).join("\n"), ends);
+			}
+		}
+		return null;
+	}
+
 	static #mcqPictureGrid({ bundle, tpl, templates, renderInline, run }) {
 		const c = tpl?.picture_grid, ft = templates?.flipCard;
 		if (!c?.enabled || !ft || (typeof process !== "undefined" && process.env && process.env[c.env])) return null;
@@ -25551,9 +29217,15 @@ class InteractiveBuilder {
 			if (!f) return null;
 			out.push([c.question_open[wide], this.#assetImage(f, ft, run), ...(q.stem ? [Utils.FillTemplate(tpl.question_text, { text: inline(q.stem) })] : []), tpl.options_open,
 				...q.opts.map((o) => Utils.FillTemplate(o.right ? tpl.option_correct : tpl.option, { text: inline(o.t) })), tpl.options_close,
-				...(q.words ? [Utils.FillTemplate(c.right_words, { text: inline(q.words) })] : []), tpl.question_close].join("\n"));
+				tpl.question_close].join("\n"));
 		}
-		return Utils.FillTemplate(c.open, { autocheck: this.#mcqAutocheck(bundle, tpl) || "", some: qs.some((q) => q.opts.filter((o) => o.right).length > 1) ? c.some_class : "" }) + "\n" + out.join("\n") + "\n" + tpl.group_close;
+		return Utils.FillTemplate(c.open, { autocheck: this.#mcqAutocheck(bundle, tpl) || "", some: qs.some((q) => q.opts.filter((o) => o.right).length > 1) ? c.some_class : "" }) + "\n" + out.join("\n") + "\n" + this.#quizExplained(qs.map((q) => (q.words ? inline(q.words) : "")), tpl, !!this.#mcqAutocheck(bundle, tpl));
+	}
+
+	/** The quiz's close: where the writer gave words for the right answers, its buttons and those words behind «Show explanations» (multiChoiceQuiz.explanations). */
+	static #quizExplained(words, tpl, auto) {
+		const c = tpl.explanations, li = words.flatMap((t, i) => (t ? [Utils.FillTemplate(c.item, { value: words.slice(0, i).some((x) => !x) ? ` value="${i + 1}"` : "", text: t })] : []));
+		return li.length ? tpl.group_close.replace(/<\/div>\s*$/, () => Utils.FillTemplate(auto ? c.autocheck_html : c.html, { items: li.join("\n") }) + "\n</div>") : tpl.group_close;
 	}
 
 	static #mcqReadsBetter(a, b) {
@@ -26921,7 +30593,7 @@ class InteractiveBuilder {
 	 * paragraph layout); where the one gap ends every sentence, the drop-down stands beside it (dropDown.list_layout). A gap without
 	 * exactly one marked choice, a picture or another task inside keeps the hand-off box.
 	 */
-	static #dropDownGaps({ bundle, tpl, renderInline, run }) {
+	static #dropDownGaps({ bundle, tpl, renderInline, run, more = null }) {
 		const g = tpl?.gaps, ll = tpl?.list_layout, env = (typeof process !== "undefined" && process.env) ? process.env : {};
 		if (!g || g.enabled === false || env[g.env]) return null;
 		const members = bundle?.memberItems ?? [], peek = (m) => this.#peekMember(m), re = (s, f = "iu") => new RegExp(s, f);
@@ -26936,8 +30608,9 @@ class InteractiveBuilder {
 			const t = unRed(raw); if (!t) return "";
 			const gs = t.match(/^(?:\[[^\][]*\]\s*){2,}$/) ? t.match(/\[[^\][]*\]/g) : null;
 			if (gs) return gs.map(red).join("");
-			if (re(g.mark_pattern).test(t)) return TYPED;
-			if (re(g.gap_tag_pattern).test(t)) return GAP;
+			if (re(g.mark_pattern).test(more ? t.replace(/,$/, "") : t)) return TYPED + (more && t.endsWith(",") ? "," : "");
+			if (re(g.gap_tag_pattern).test(t) || (more && re(more.gap_tag_pattern).test(t))) return GAP;
+			if (more && re(more.note_pattern).test(t)) { notes.push(t); return "\n"; }
 			if (re(g.skip_pattern).test(t)) return "\n";
 			if (re(g.note_pattern).test(t)) { if (t.split(" ").length > 3) notes.push(t.replace(/\u2705/g, "")); return "\n"; }
 			return t.startsWith("[") && !re(g.list_pattern).test(t) ? `${A}${t}${Z}` : typed ? ` \uE0D4${t}\uE0D5 ` : ` ${t} `;
@@ -26950,7 +30623,8 @@ class InteractiveBuilder {
 			const tag = String(p.type === "tag" ? p.parse?.primary?.tag ?? "" : "").toLowerCase();
 			if (p.type === "nested" || p.type === "table") return no("a table or another task inside it");
 			if (tag === "button" && typed && re(tl0.key_button_pattern).test(unRed(p.blackAfter))) { used.push(k); text += "\n\uE0D6Answers:\n"; last = null; continue; }
-			if (tag === "button" && re(g.button_pattern).test(`${p.text ?? ""} ${p.blackAfter ?? ""}`)) { used.push(k); last = null; continue; }
+			if (more && k && p.type === "black" && /^\s*https?:\S+\s*$/.test(String(p.text ?? "")) && (text.match(/^\s*\d{1,2}\s*[.)]/gm) ?? []).length > 1) break;   // a picture's address under the questions is not theirs
+			if (tag === "button" && re(more ? more.button_pattern : g.button_pattern).test(`${p.text ?? ""} ${p.blackAfter ?? ""}`)) { used.push(k); last = null; continue; }
 			// «[Insert image] – copilot prompt to …»: a request to the developer, kept as a note
 			if (tag === "image" && re(g.picture_line_pattern).test(unRed(`${p.text} ${p.blackAfter ?? ""}`))) { used.push(k); notes.push(unRed(`${p.text} ${p.blackAfter ?? ""}`)); last = null; continue; }
 			if ((g.stop_tags ?? []).includes(tag) || (typed && (tl0.stop_tags ?? []).includes(tag))) { if (/[[|(]/.test(text)) break; return no("another tag before its first line"); }
@@ -26961,6 +30635,8 @@ class InteractiveBuilder {
 			text += (k === 0 ? (() => { const t = unRed(p.text); if (t.split(" ").length > 4) notes.push(t); return "\n"; })() : red(mark(p.text))) + mark(p.blackAfter).replace(RED, (x, y) => red(y));
 		}
 		text = text.replace(/\[\s*correct(?:\s+(?:answer|q\s*\d+))?\s*\]/giu, TYPED).replace(/\uE0D1\[\uE0D2/g, "[").split("\n").filter((l) => { if (!re(g.picture_line_pattern).test(l)) return true; notes.push(l.replace(/[\u2705\uE0D0-\uE0D3]/g, "").trim()); return false; }).join("\n");
+		const open = !!more && re(more.open_pattern).test(first);
+		if (more) text = this.#dropDownMoreText(text, more, { open, first, TICK, bare: (s) => unRed(s.replace(/[\u2705\uE0D0-\uE0DF]/g, "")) });
 		if (typed) text = this.#dropDownTyped(text, tl0, first, TICK, TYPED);
 		if (/https?:|\[IMAGE|\[LINK|\.docx?\b/i.test(text)) return no("a picture or a link inside it");
 		const clean = (s) => s.replace(/[\u2705\uE0D0-\uE0D3]/g, "").replace(/\*\*\s*\*\*/g, " ").replace(/[ \t]+/g, " ").trim(), inline = renderInline ?? ((s) => s);
@@ -26971,6 +30647,7 @@ class InteractiveBuilder {
 			for (let i = ps.length - 1; i > 0; i--) if (!bare(ps[i - 1])) { ps[i] = ps[i - 1] + ps[i]; ps.splice(i - 1, 1); }
 			ps = ps.filter((x) => bare(x));
 			if (ps.length < 2 || ps.length > (g.max_choices ?? 10) || ps.some((x) => bare(x).split(" ").length > (g.max_choice_words ?? 8))) return null;
+			if (open) return { opts: ps.map(bare), a: ps.map((x, i) => i + 1).join(" ") };   // no answer is wrong: every choice is right
 			const tick = ps.map((x) => x.includes(TICK)), on = tick.filter(Boolean).length === 1 ? tick : ps.map((x) => x.includes(TYPED) || x.includes(TICK));   // a highlight tells more than a «[correct]» typed at the list's start
 			return on.filter(Boolean).length === 1 ? { opts: ps.map((x) => bare(x).replace(/^[(\[]|[)\]]$/g, "")), a: on.indexOf(true) + 1 } : { bad: true };
 		};
@@ -27039,7 +30716,132 @@ class InteractiveBuilder {
 			: [Utils.FillTemplate(tpl.paragraph_open, { autocheck: auto }), ...items.map((x) => [tpl.para_item_open, ...x.map((y, i) => (typeof y === "object" ? `${tpl.question_open}\n${unit(y)}\n${tpl.question_close}` : bare(y) ? Utils.FillTemplate(tpl.para_text, { text: say(i ? y : numbered(y)) }) : "")).filter(Boolean), tpl.para_item_close].join("\n")), tpl.paragraph_close];
 		const tl = lead.length ? /^\d{1,2}\s?[A-Z]\s*[:.–-]?\s+(\p{Lu}[^.?!:]{2,60})$/u.exec(bare(lead[0])) : null;   // «10A Check your understanding»: the activity's title
 		if (tl) lead.shift();
-		return [...(tl ? [`<h3>${inline(tl[1])}</h3>`] : []), ...lead.map(p), ...body, ...tail.map(p)].join("\n");
+		const html = [...(tl ? [`<h3>${inline(tl[1])}</h3>`] : []), ...lead.map(p), ...body, ...tail.map(p)].join("\n");
+		return more ? html.replace(/\s*\uE0D7([^\uE0D8]*)\uE0D8/gu, (x, y) => "\n" + Utils.FillTemplate(more.hint, { text: y.trim() })) : html;
+	}
+
+	/** The drop-downs every other reading left (data dropDown.gaps.more; env DDMOREFORMS_OFF): a quiz laid out on slides is one quiz, a table
+	 *  ticked under its columns is read as such, and the choices of a gap may stand in further forms (#dropDownMoreText). */
+	static #dropDownMore({ bundle, tpl, templates, renderInline, run, renderTable, renderBlock }) {
+		const more = tpl?.gaps?.more, env = (typeof process !== "undefined" && process.env) ? process.env : {};
+		if (!more?.enabled || env[more.env]) return null;
+		const members = bundle?.memberItems ?? [], peek = (m) => this.#peekMember(m), says = (m) => String(m?.text ?? "").replace(this.#redMarkerRe(), " ").replace(/\s+/g, " ").trim();
+		if (new RegExp(tpl.opener_deny_pattern, "i").test(says(peek(members[0])))) return null;
+		const tabs = members.filter((m) => peek(m)?.type === "table");
+		if (tabs.length === 1) { const html = this.#tickGrid({ bundle, templates, renderInline }) ?? this.#dropDownChoiceTable({ bundle, tpl, templates, more, table: tabs[0], renderInline, run }); return html === null ? null : this.#dropQuizButtons(html, tpl); }
+		if (tabs.length > 1) {
+			// «[slide 1]» table «[slide 2] [drop down quiz]» table: the slides' rows are one quiz's
+			const slide = new RegExp(more.slide_pattern, "i"), first = members.indexOf(tabs[0]), rows = tabs.map((m) => m.block?.rows ?? []), w = rows[0][0]?.length;
+			if (members.filter((m) => slide.test(says(peek(m)))).length !== tabs.length || rows.some((t) => t.some((x) => x.length !== w))) return null;
+			const rest = members.slice(first).filter((m) => !tabs.includes(m)).map(peek);
+			if (rest.some((p) => (p?.type !== "tag" && says(p)) || String(p?.blackAfter ?? "").trim() || (p?.type === "tag" && !slide.test(says(p)) && p.parse?.primary?.directive !== "INTERACTIVE"))) return null;
+			const b0 = tabs[0].block, block = { ...b0 }, len = b0.rows.length;
+			for (const k of Object.keys(b0)) if (Array.isArray(b0[k]) && b0[k].length === len) block[k] = tabs.flatMap((m) => m.block[k] ?? Array(m.block.rows.length).fill(null));
+			block.text = block.rows.map((x) => x.map((y) => (typeof y === "string" ? y : y?.text ?? "")).join(" ║ ")).join("\n");
+			const one = { ...bundle, memberItems: [members[0], ...members.slice(1, first).filter((m) => !slide.test(says(peek(m)))), { ...tabs[0], block }], tables: [block], extraTypes: [] };
+			const html = this.#dropDown({ bundle: one, tpl, renderInline, run, renderTable, renderBlock });
+			if (html === null) return null;
+			if (one.instructions) bundle.instructions = one.instructions;
+			bundle.builtDropDown = true;
+			return html;
+		}
+		return this.#dropDownGaps({ bundle, tpl, renderInline, run, more });
+	}
+
+	/** A table whose cells hold the choices, the right ones red or ticked (dropDown.gaps.more.table): a row of «mm / cm / m» beside its
+	 *  question or its sentence, a question at the head of every column over its choices, or whole sentences with their choices in brackets. */
+	static #dropDownChoiceTable({ bundle, tpl, templates, more, table, renderInline, run }) {
+		const c = more.table, inline = renderInline ?? ((s) => s), ic = templates?.dragAndDrop?.images;
+		if (!c || !ic || (bundle?.extraTypes ?? []).some((x) => x !== bundle.type)) return null;
+		const members = bundle.memberItems, at = members.indexOf(table), O = "\uE0D4", C = "\uE0D5", RED = /\u{1f534}\[RED TEXT\]([\s\S]*?)\[\/RED TEXT\]\u{1f534}/gu;
+		const raw = (x) => String((typeof x === "string" ? x : x?.text) ?? "").replace(RED, (y, z) => (z.trim() ? O + z.trim() + C : " ")).replace(/\*\*/g, ""), clean = (s) => s.replace(/[\uE0D4\uE0D5\u2705]\ufe0f?/gu, " ").replace(/\s+/g, " ").trim();
+		const rows = (table.block?.rows ?? []).map((x) => x.map(raw)).filter((x) => x.some((y) => clean(y))), notes = [];
+		const before = members.slice(1, at).map((m) => this.#peekMember(m)).filter((p) => String(p?.blackAfter ?? "").trim() || (p?.type === "black" && String(p.text ?? "").trim()));
+		if (rows.length < 1 || before.some((p) => p.type !== "tag" && p.type !== "black")) return null;
+		const lead = before.map((p) => `<p>${inline(String(p.type === "tag" ? p.blackAfter : p.text).trim())}</p>`), auto = (tpl.autocheck_words ?? []).some((w) => String(this.#peekMember(members[0])?.text ?? "").toLowerCase().includes(w)) ? (tpl.autocheck_class ?? " autoCheck") : "";
+		const unit = (u) => Utils.FillTemplate(tpl.unit, { answer: u.a.join(" "), placeholder: tpl.placeholder_text ?? "Select one", options: u.opts.map((o) => Utils.FillTemplate(tpl.option, { option: inline(o) })).join("\n") });
+		const after = () => {
+			// the feedback asked for under the quiz is the finisher's to place, never open text
+			const rest = members.slice(at + 1).map((m) => this.#peekMember(m)).map((p) => clean(raw(`${p?.text ?? ""} ${p?.type === "tag" ? p.blackAfter ?? "" : ""}`))).join(" ").trim();
+			if (new RegExp(c.feedback_pattern, "i").test(rest)) { notes.push(rest); if (notes.length) bundle.instructions = [...(bundle.instructions ?? []), ...new Set(notes)]; return; }
+			bundle._unread = new Set(members.map((x, i) => i).filter((i) => i > at)); if (notes.length) bundle.instructions = [...(bundle.instructions ?? []), ...new Set(notes)]; };
+		// «mm / ‹cm› / m»: a few short choices, some of them right
+		const choices = (s) => {
+			const ps = s.split(/\s+\/\s+|\n/).map((p) => ({ t: clean(p.replace(new RegExp(c.either_pattern, "giu"), " ")).replace(/[,;]$/, ""), on: /[\uE0D4\u2705]/u.test(p) })).filter((p) => p.t);
+			return ps.length > 1 && ps.length <= c.max_choices && ps.every((p) => p.t.split(" ").length <= c.max_choice_words && !/https?:|\[/.test(p.t)) && ps.some((p) => p.on) && ps.some((p) => !p.on) ? { opts: ps.map((p) => p.t), a: ps.map((p, i) => (p.on ? i + 1 : 0)).filter(Boolean) } : null;
+		};
+		// a question's own words and its picture
+		const asks = (s) => {
+			let pic = null, ok = true; const t = [];
+			for (const p of s.split(/\s\/\s|\n/)) {
+				const u = /https?:\S+/.exec(p); if (u) { const url = u[0].replace(/[\uE0D4\uE0D5].*$/, ""), f = this.#accImageFilename(url, ic, ic); if (!f || pic) ok = false; else pic = this.#ddImage({ url, filename: f, label: "" }, ic, run); continue; }
+				const q = p.replace(/\uE0D4\s*\[\s*(?:body|image|picture)\s*\]\s*\uE0D5/giu, " ").replace(/\[IMAGE:[^\]]*\]/g, " "); if (/image|picture/i.test(p) && q !== p && !clean(q)) { pic ??= ""; continue; }
+				if (/[\uE0D4\[]/.test(q)) ok = false; else if (clean(q)) t.push(clean(q));
+			}
+			// a picture asked for with no address keeps its place under its words
+			if (ok && t.length === 1 && pic === "") pic = this.#ddImage({ url: "", filename: "image", label: "" }, ic, run);
+			return ok && t.length === 1 ? { t: t[0], pic } : null;
+		};
+		const items = [], boxes = [];
+		if (rows.length >= c.min_rows) for (const x of rows) {
+			const ch = x.map(choices), k = ch.findIndex(Boolean); if (k < 0 || ch.filter(Boolean).length !== 1) { items.length = 0; break; }
+			const said = x.map((y, i) => i).filter((i) => i !== k && clean(x[i])), box = said.filter((i) => /^\s*\uE0D4\s*\[\s*alert\s*\]\s*\uE0D5/iu.test(x[i])), q = said.filter((i) => !box.includes(i));
+			const say = q.length === 1 ? asks(x[q[0]]) : null; if (!say || box.some((i) => /[\uE0D4\[]/.test(x[i].replace(/^\s*\uE0D4[^\uE0D5]*\uE0D5/u, "")))) { items.length = 0; break; }
+			boxes.push(...box.map((i) => clean(x[i].replace(/^\s*\uE0D4[^\uE0D5]*\uE0D5/u, "")))); items.push({ ...say, u: ch[k], first: k < q[0] });
+		}
+		// a question over every column, its choices numbered under it
+		if (!items.length && rows.length > c.min_rows - 1 && rows[0].length > 1 && rows[0].every((x) => /\?/.test(clean(x)) && !/[\uE0D4\[]/.test(x))) for (let j = 0; j < rows[0].length; j++) {
+			const cells = rows.slice(1).map((x) => x[j] ?? "").filter((x) => clean(x)), pics = cells.filter((x) => /https?:/.test(x)), list = cells.filter((x) => !pics.includes(x)).map((x) => ({ on: /\u2705|\uE0D4\s*\[\s*(?:Q\s*\d+\s*)?correct[^\uE0D5]*\uE0D5/iu.test(x), t: clean(x.replace(/\uE0D4\s*\[[^\uE0D5]*\uE0D5/gu, " ")).replace(/^\d{1,2}\s*[.)]?\s*\.?\s*/, "") }));
+			const pic = pics.length === 1 ? asks("x / " + pics[0]) : null;
+			if (pics.length > 1 || (pics.length && !pic?.pic) || list.length < 2 || list.some((o) => !o.t || /\[/.test(o.t)) || list.filter((o) => o.on).length !== 1) { items.length = 0; break; }
+			const h = rows[0][j].split(/\s\/\s/).map(clean).filter((t) => t && !/^question\s*\d+\W*$/i.test(t));
+			items.push({ t: h.join(" "), pic: pic?.pic ?? null, u: { opts: list.map((o) => o.t), a: [list.findIndex((o) => o.on) + 1] } });
+		}
+		if (items.length > 1) {
+			const lf = items.every((x) => x.first && x.pic === null), pf = items.some((x) => x.pic !== null), ll = tpl.list_layout, p = (t) => `<p>${inline(t)}</p>`;
+			const T = lf ? c.lead_row : pf ? c.picture : { open: ll.open, item: ll.item, close: ll.close };
+			after();
+			return [...lead, Utils.FillTemplate(T.open, { autocheck: auto }), ...items.map((x) => Utils.FillTemplate(T.item, { question: p(x.t) + (x.pic && pf ? "\n" + x.pic : ""), unit: unit(x.u) })), T.close, ...boxes.map((t) => Utils.FillTemplate(c.box, { text: inline(t) }))].join("\n");
+		}
+		// a word marked «[Correct]» in every row beside its meaning: the words are the choices of every row, in the order of the alphabet
+		if (rows.length >= c.min_rows && rows.every((x) => x.length === 2)) {
+			const mark = /\uE0D4\s*\[\s*correct[^\uE0D5]*\uE0D5/iu, k = [0, 1].find((i) => rows.every((x) => mark.test(x[i]) && !/[\uE0D4\[]/.test(x[1 - i]))), word = (x) => clean(x[k].replace(mark, " "));
+			const opts = k === undefined ? [] : [...new Set(rows.map(word))].sort((a, b) => a.localeCompare(b));
+			if (opts.length === rows.length && opts.length <= c.max_choices && opts.every((t) => t && t.split(" ").length <= c.max_choice_words && !/[\[\]]/.test(t)) && rows.every((x) => clean(x[1 - k]))) {
+				after();
+				return [...lead, this.#ddQuestionForm(rows.map((x) => ({ question: clean(x[1 - k]), options: opts, answer: opts.indexOf(word(x)) + 1 })), tpl, inline, run, auto)].join("\n");
+			}
+		}
+		// whole sentences, their choices in brackets: each cell is one
+		const cells = rows.flat().filter((x) => clean(x));
+		if (cells.length > 1 && cells.every((x) => (x.replace(/[\uE0D4\uE0D5]/g, "").match(/\[[^\[\]]*\/[^\[\]]*\]/g) ?? []).length > 1)) {
+			const orig = (table.block?.rows ?? []).flat().map((x) => String((typeof x === "string" ? x : x?.text) ?? "")).filter((x) => clean(raw(x)));
+			const line = (x) => ({ type: "black", text: raw(x).replace(/\s\/\s(?=(?:THEN|ELSE|AND|OR)\b)/g, " ").replace(/\[([^\[\]]*)\]/g, (y, z) => "[" + z.split("/").map((o) => (/\uE0D4\s*[^\s\uE0D5]|[^\s\uE0D4]\s*\uE0D5/u.test(o) ? "\u2705" : "") + clean(o)).join(" / ") + "]").replace(/[\uE0D4\uE0D5]/g, "").replace(/\s+([.,])/g, "$1") });
+			const L = orig.map(line);
+			if (L.some((x) => (x.text.match(/\[[^\[\]]*\]/g) ?? []).some((g) => (g.match(/\u2705/g) ?? []).length !== 1))) return null;
+			// the same sentence and choices in every row, each with its own answer: the first answer is what tells the rows apart, so it is printed
+			if (L.length > 1 && new Set(L.map((x) => x.text.replace(/\u2705/g, "").replace(/\s+/g, " ").trim())).size === 1 && L.every((x) => x.text.match(/\[[^\[\]]*\]/g).length > 1)) for (const x of L) x.text = x.text.replace(/\[([^\[\]]*)\]/, (y, z) => z.split("/").find((o) => o.includes("\u2705")).replace(/\u2705/g, "").trim());
+			const one = { ...bundle, memberItems: [members[0], ...members.slice(1, at), ...L], tables: [] }, html = this.#dropDownGaps({ bundle: one, tpl, renderInline, run, more });
+			if (html !== null) after();
+			return html;
+		}
+		return null;
+	}
+
+	/** The further forms, rewritten as the bracketed choices the reading knows: a gap's tag on the line under its question, «[True | Not true]»
+	 *  with one word red, «[hover translation …]» after a sentence, a line of bars that repeats the request, and one set of choices named in
+	 *  the request of a quiz where no answer is wrong. */
+	static #dropDownMoreText(src, c, { open, first, TICK, bare }) {
+		const O = "\uE0D4", C = "\uE0D5", A = "\uE0D1", Z = "\uE0D2";
+		let t = src.replace(/\n[ \t\n]*(?=\uE0D0)/g, " ");
+		t = t.replace(/\uE0D1\[\s*hover\s+translation\s*:?\s*\uE0D2\s*([^\n\uE0D1\uE0D4\]]+?)\s*(?:\uE0D4\s*\]\s*\uE0D5|\])/giu, (x, y) => "\uE0D7" + y + "\uE0D8");
+		t = t.replace(new RegExp(`${A}\\[\\s*([^\\[\\]|${Z}]+?)\\s*${Z}\\s*\\|`, "gu"), (x, y) => `[${TICK}${y} |`).replace(new RegExp(`\\|\\s*${O}\\s*([^\\]|${C}]+?)\\s*${C}\\s*\\]`, "gu"), (x, y) => `| ${TICK}${y}]`).replace(new RegExp(`${O}\\s*\\]\\s*${C}`, "gu"), "]");
+		t = t.split("\n").filter((l) => !/^\s*\|[^\u2705\uE0D0-\uE0D8]*\|\s*$/u.test(l)).join("\n");
+		if (!open) return t;
+		const yn = new RegExp(c.yes_no_pattern, "i").test(first), said = [...first.matchAll(/[\u2018\u201c'"]([^\u2018\u2019\u201c\u201d'"]{1,30})[\u2019\u201d'"]/gu)].map((m) => m[1].trim()), opts = said.length > 1 ? said : yn ? ["Yes", "No"] : [];
+		const L = t.split("\n"), isQ = (l) => /^\s*\d{1,2}\s*[.)]\s*\S/.test(l);
+		if (opts.length < 2 || L.filter(isQ).length < 2 || /[\[|]/.test(t)) return t;
+		return L.map((l) => (isQ(l) && bare(l) ? `${l.trimEnd()} [${opts.map((o) => o[0].toUpperCase() + o.slice(1)).join(" | ")}]` : l)).join("\n");
 	}
 
 	/**
@@ -27420,9 +31222,18 @@ class InteractiveBuilder {
 				const next = members.slice(at[0] + 1, at[1]).map(peek).some((p) => p && (p.type === "tag" || p.type === "black") && bare(unRed(`${p.type === "tag" ? `${p.text} ${p.blackAfter ?? ""}` : p.text ?? ""}`)).split(" ").length > 4);
 				const alert = c.forms?.enabled && !env[c.forms.env] && /\[\s*alert/i.test(String(bundle.tables[1]?.rows?.[0]?.[0]?.text ?? bundle.tables[1]?.rows?.[0]?.[0] ?? ""));   // the table after it is the page's own alert box
 				if (!(next || alert) || T[0].length < 4) return no("not one table");
+				// a later table under a request of its own is a second task: each is built by itself (read.several.second_task)
+				const st = c.several.second_task;
+				if (st?.enabled && !env[st.env] && members.slice(at[0] + 1, at[1]).some((m) => m?.type === "tag" && m.parse?.primary?.directive === "INTERACTIVE" && !re(st.not).test(String(m.text ?? "")))) return no("a second task inside it");
 				pick = 0;
 			}
 			ti = at[pick]; table = bundle.tables[pick];
+		}
+		// three columns or more with the writer's «[Correct]» in every row of one alone: that column moves, the others stay (read.several.marked_column)
+		const mk = c.several?.marked_column;
+		if (bankCol < 0 && !bankAll && mk?.enabled && !env[mk.env] && (table?.rows ?? []).length > 2 && table.rows[0].length > 2) {
+			const on = (x) => /\[\s*correct\s*\]/i.test(String(typeof x === "string" ? x : x?.text ?? "")), k = table.rows[1].findIndex(on);
+			if (k >= 0 && table.rows.slice(1).every((w) => w.every((x, i) => on(x) === (i === k)))) bankCol = k;
 		}
 		const last = this.#DD_LAST.has(bundle) || !!set, wide = last && c.wide?.enabled && !env[c.wide.env] ? c.wide : null, plain = last && c.plain?.enabled && !env[c.plain.env] ? c.plain : null;
 		// a cell: its words, what the writer's labels say, the partner's name
@@ -27723,6 +31534,9 @@ class InteractiveBuilder {
 			else if (ps.every(([, b]) => b.alt && ps.some(([a]) => low(a.t) === low(b.alt)))) part = ps.map(([, b]) => ps.findIndex(([a]) => low(a.t) === low(b.alt)));   // the picture's own words name its partner
 			const say2 = ps.map(([a, b]) => [a.pic || low(a.t), b.pic || low(b.t)]);
 			if ((!set && new Set(say2.map((x) => x[0])).size !== ps.length) || say2.some(([a, b]) => a === b)) return no("the same item twice");
+			// «v» is velocity and «V» is volume: labels only their capitals tell apart stay apart (opener_rule.worded_drag.capitals)
+			const caps = DataService.Data.BoundaryBank?._meta?.opener_rule?.worded_drag, typed = ps.some(([a]) => a.pic) ? [] : ps.map(([a]) => bare(a.t ?? ""));
+			if (caps?.capitals && !(typeof process !== "undefined" && process.env && process.env[caps.env]) && new Set(say2.map((x) => x[0])).size < new Set(typed).size) say2.forEach((x, i) => { if (typed[i]) x[0] = typed[i]; });
 			const first = new Map(say2.map(([, b], i) => [b, i]).reverse()), opt = say2.map(([, b], i) => first.get(b));   // one answer for two items: either tile fits
 			if (set && new Set(say2.map((x) => x[0])).size !== ps.length) {               // one statement typed for two answers: either of them fits either place
 				if (new Set(say2.map((x) => x[1])).size !== ps.length) return no("the same item twice");
@@ -28314,12 +32128,18 @@ class InteractiveBuilder {
 			if (items.some((x) => x.front && re(part.two_answers).test(x.label ?? ""))) return no("two answers for a picture");
 			if (items.some((x) => (!x.back && !x.pic2) || nw(x.back) > part.tile_words || nw(x.front) > part.tile_words || re(part.no_answer).test(low(x.back)))) return no("a picture with no words to match it");
 			if (new Set(items.map((x) => low(x.back) + (x.pic2?.url ?? ""))).size !== items.length || (!items[0].front && new Set(files).size !== files.length)) return no("the same answer twice");
+			// a bold line that leads on to the grid, typed over its first picture alone, is the heading over it (kinds.dragAndDrop.lead_heading)
+			let lead = "";
+			if (part.lead_heading) {
+				const own = lines(items[0].front), h = /^\*\*([^*]+)\*\*$/.exec(own[0] ?? "")?.[1].trim();
+				if (h && own.length > 1 && re(part.lead_heading).test(h) && items.slice(1).every((x) => lines(x.front).length === own.length - 1)) { lead = `<h4>${inline(h)}</h4>\n`; items[0] = { ...items[0], front: own.slice(1).join("\n") }; }
+			}
 			const ps = tpl.picture_sorts, icfg = tpl.image_column, ic = { ...icfg, ...c }, F = Utils.FillTemplate, auto = re(ps.auto_check).test(said) ? " autoCheck" : "";
 			const p = (s) => lines(s).map((x) => `<p>${inline(x)}</p>`).join("\n"), out = [F(ps.match_open, { auto })];
 			for (const x of items) out.push(F(ps.question, { image: join(picture(x.pic, ic), p(x.front)) }));
 			out.push(ps.match_mid, ...items.map((x, i) => F(tpl.drop, { n: i + 1 })), tpl.drag_open);
 			items.forEach((x, i) => out.push(F(icfg.drag, { n: i + 1, image: join(x.pic2 ? picture(x.pic2, ic) : "", p(x.back)) })));
-			html = [...out, ...this.#ddClose(tpl)].join("\n");
+			html = lead + [...out, ...this.#ddClose(tpl)].join("\n");
 			// the answers typed again as a word bank are the tiles
 			const bank = new Set(items.map((x) => low(x.back)).filter(Boolean)), again = bare.map((m, k) => (m && m.type !== "table" && k > g.at && bank.has(low(unRed(`${m.type === "tag" ? "" : m.text ?? ""} ${m.blackAfter ?? ""}`))) ? k : -1)).filter((k) => k >= 0);
 			if (again.length >= bank.size) g.used.push(...again);
@@ -28656,7 +32476,7 @@ class InteractiveBuilder {
 			for (let i = 0; i < items.length; i += 2) {
 				out.push('<div class="row">');
 				for (const [k, x] of items.slice(i, i + 2).entries()) {
-					const f = this.#flipImageFilename(x.url, ft, null); if (!f) return null;
+					const f = MediaBuilder.OtherStock(x.url, DataService.Data.EmitTemplates.image)?.filename ?? this.#flipImageFilename(x.url, ft, null); if (!f) return null;
 					out.push(k ? c.col_right : c.col_left, this.#assetImage(f, ft, run), ...line(x), "</div>");
 				}
 				out.push("</div>");
@@ -29991,7 +33811,9 @@ class InteractiveBuilder {
 					const alts = idx.map((i) => L.segs[i].t.replace(/\s+/g, " ").trim());
 					if (deny && alts.some((a) => deny.test(a))) return null;
 					if (fib && alts.length > 1) return null;          // one drop takes one answer
-					L.segs.splice(idx[0], idx.length, { k: "a", t: alts.join("||"), pre: true, post: false });
+					// «has [correct] three [correct] 3 lines of symmetry.»: the words after the last one-word answer are the sentence's
+					const ta = lab.tail_after_answers, tail = ta?.enabled && !(typeof process !== "undefined" && process.env && process.env[ta.env]) && alts.length > 1 && alts.slice(0, -1).every((a) => nWords(a) === 1) && nWords(alts.at(-1)) >= ta.min_words ? /^(\S+)(\s[\s\S]*)$/.exec(alts.at(-1)) : null; if (tail) alts[alts.length - 1] = tail[1];
+					L.segs.splice(idx[0], idx.length, { k: "a", t: alts.join("||"), pre: true, post: false }, ...(tail ? [{ k: "t", t: tail[2] }] : []));
 					continue;
 				}
 				const segs = [];

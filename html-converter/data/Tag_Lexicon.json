@@ -274,6 +274,7 @@
 			"pattern": "\\b(?:answer|typing|typeable|type)\\s+box(?:es)?\\b.*\\bfor\\s+(?:each|every)\\s+question\\b|\\bbox(?:es)?\\s+to\\s+(?:write|type)\\s+in\\b.*\\bfor\\s+(?:each|every)\\s+question\\b",
 			"as_tag": "self check"
 		},
+		"body_layout": { "_doc": "A BODY TAG THAT SAYS HOW ITS TEXT LOOKS. «[Body – please emphasise/highlight all text in bold]» (XGF9002, three times) was read as a request for a highlight-the-words task, so the paragraph after it left the page; the published pages print it. A bracket that opens with «Body» and goes on only about the look of the text is a [Body] tag. Env BODYLAYOUT_OFF.", "enabled": true, "env": "BODYLAYOUT_OFF", "pattern": "^\\s*body(?:\\s+text)?\\s*[–—,:-]+\\s*(?:please\\s+)?(?:emphasi[sz]e|highlight|bold)\\b" },
 		"activity_course_reference": {
 			"_doc": "AN ACTIVITY IN ANOTHER COURSE IS A REFERENCE, NOT A BOX. The writer names where merged content came from inside a red bracket: «[Current JPO201 Module 3 Activity 7D]» (JPFUN02 activity 1B, after «[Merged item]»). Its words hold «activity» and a number, so the reader took it as the opener of a new activity box: the click-to-reveal's content was cut off there and a box numbered 1C opened, pushing every later activity one number up. A bracket whose words name a course code (2–5 letters then 3–4 digits) BEFORE the word activity names another course's activity: its activity tag is dropped and its words are kept as a remainder (a note). A bracket that OPENS with the word «activity» («[Activity from MXO443 Activity 3B]» after «Activity 3C») is this activity's own marker carrying its source, and still opens the box.",
 			"enabled": true,
@@ -323,6 +324,12 @@
 			"env": "ACTNOTEOPEN_OFF",
 			"pattern": "^(?:this activity\\s+(?:was|is|has|does|will|can|could|needs|comes)|please can it be)\\b",
 			"whole_span_pattern": "^\\s*\\[?\\s*please can it be\\b"
+		},
+		"open_in_tab": {
+			"_doc": "«[insert website links – have them open in separate tabs]» (ENGC404 4.1) says how the links open; it asks for no tabs. The phrase is left out before the words are matched. Env TABSOPEN_OFF.",
+			"enabled": true,
+			"env": "TABSOPEN_OFF",
+			"pattern": "\\s*[–—,-]?\\s*(?:(?:please\\s+)?have\\s+(?:them|it)\\s+|to\\s+|that\\s+|which\\s+)?opens?\\s+in\\s+(?:separate|new|different|other)\\s+(?:browser\\s+)?tabs\\b"
 		},
 		"closer_notes": {
 			"_doc": "A red note that says where merged or earlier-level content ends is not a closing tag: it must not end the page or a box. Env CLOSERNOTE_OFF.",

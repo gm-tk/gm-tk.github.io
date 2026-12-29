@@ -72,6 +72,19 @@ class TablesAndGrids {
 	 *        canonical name; needed to detect structural tags inside cells
 	 * @returns {string} the rendered <table> (or row>col grid) HTML
 	 */
+	/** A table of nothing but short words in small letters («baked beans · apples · cheese») has no heading row
+	 *  (elements.table.first_row_header.word_row; env TBLWORDROW_OFF). */
+	static wordRow(rows, frh, plainOf, wordsOf) {
+		const c = frh?.word_row;
+		if (!c || c.enabled === false || (typeof process !== "undefined" && process.env && process.env[c.env ?? "TBLWORDROW_OFF"])) return false;
+		if (rows.length < 2 || rows[0].length < 2) return false;
+		const cells = rows.flat().map((x) => plainOf(x)), word = new RegExp(c.cell, "u");
+		if (cells.length < (c.min_cells ?? 6) || cells.some((x, i) => (i < rows[0].length || x) && (!word.test(x) || wordsOf(x) > (c.max_words ?? 3)))) return false;
+		// «ir words · ur words» names its columns
+		const last = new Set(rows[0].map((x) => plainOf(x).split(/\s+/)).map((w) => (w.length > 1 ? w.pop().toLowerCase() : "")));
+		return !(last.size === 1 && !last.has(""));
+	}
+
 	/** A row of «Link for photo» under a row of pasted pictures gives those pictures' addresses: one picture each, over its name (elements.table.link_rows; env PLAINTASK_OFF). */
 	static #linkRows(block, c) {
 		const rows = block.rows ?? [], text = (x) => String(typeof x === "string" ? x : x?.text ?? "").trim();
@@ -155,7 +168,8 @@ class TablesAndGrids {
 			|| boldRow
 			|| !rows[0].some((c) => wordsOf(c) >= (frh.data_row_min_words ?? 9)))
 			&& !(awCfg && rows.length && this.cellAudioWord(rows[0], 0, awCfg))
-			&& !(!insidePlaceholder && block?.firstRowData && !boldRow);
+			&& !(!insidePlaceholder && block?.firstRowData && !boldRow)
+			&& !(!insidePlaceholder && !boldRow && this.wordRow(rows, frh, plainOf, wordsOf));
 		// MERGED CELLS: the writer's Word merges (the extractor's cellSpans side-channel) — a cell merged across
 		// columns carries colspan, a cell merged down rows carries rowspan and its EMPTY continuation cells are
 		// omitted. FREE-BODY tables only; null (the plain form) when the side-channel does not line up with these rows.

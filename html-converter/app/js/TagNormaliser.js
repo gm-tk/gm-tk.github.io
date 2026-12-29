@@ -295,7 +295,8 @@ class TagNormaliser {
 	 *                     [] when nothing resolved
 	 */
 	#resolveFragment(fragment) {
-		const f = fragment.trim();
+		const ot = this.#lexicon._meta?.open_in_tab;
+		const f = ot && ot.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[ot.env ?? "TABSOPEN_OFF"]) ? fragment.replace(new RegExp(ot.pattern, "iu"), "").trim() || fragment.trim() : fragment.trim();
 
 		// 1. instruction guard — "[CS please make this pink]" etc.
 		if (this.#addresseeRegex.test(f)) {
@@ -523,7 +524,10 @@ class TagNormaliser {
 			// capture numbering BEFORE it gets stripped (activity/lesson ids)
 			for (const n of frag.matchAll(/#?(\d+(?:\.\d+)*[a-z]?)\b/g)) numbers.push(n[1]);
 
-			let resolved = this.#resolveFragment(frag);
+			// «[Body – please emphasise/highlight all text in bold]»: the words after the dash say how the text looks, they name no task (_meta.body_layout)
+			const bl = this.#lexicon?._meta?.body_layout;
+			let resolved = this.#resolveFragment(bl && bl.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[bl.env || "BODYLAYOUT_OFF"])
+				&& new RegExp(bl.pattern, "i").test(frag) ? "body" : frag);
 			// another course's activity named in the bracket («[Current JPO201 Module 3 Activity 7D]») opens no box (activity_course_reference)
 			const acr = this.#lexicon?._meta?.activity_course_reference;
 			if (acr && acr.enabled !== false && acr.pattern && !(typeof process !== "undefined" && process.env && process.env[acr.env || "TAGCOURSEREF_OFF"])

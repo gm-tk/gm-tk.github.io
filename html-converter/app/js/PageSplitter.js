@@ -585,13 +585,13 @@ class PageSplitter {
 		}
 		// A SHORT TITLE TYPED AFTER «[Lesson Overview]» IS THE LESSON'S TITLE: CEDW501 types «[Lesson Overview] Steps to Strengthening my
 		// Hauora» and the published page's h1 is those words; the marker kept them as page text. The item is read as the lesson's title
-		// bar, so the page title takes the words. Data page_split.lesson_boundary_guard.lesson_overview_title; env LOTITLE_OFF.
+		// bar, so the page title takes the words. Data page_split.lesson_boundary_guard.lesson_overview_title; env LOWORDSTITLE_OFF.
 		{
 			const _lot = DataService.Data.EmitTemplates.page_split?.lesson_boundary_guard?.lesson_overview_title;
 			if (_lot && _lot.enabled !== false && normaliser
-				&& !(typeof process !== "undefined" && process.env && process.env[_lot.env || "LOTITLE_OFF"])) {
+				&& !(typeof process !== "undefined" && process.env && process.env[_lot.env || "LOWORDSTITLE_OFF"])) {
 				const _tbParse = (() => { try { return normaliser.Parse("[Title bar]"); } catch { return null; } })();
-				const _denyRe = new RegExp(_lot.deny_pattern ?? "[.:!?]\\s*$");
+				const _denyRe = new RegExp(_lot.deny_pattern ?? "[.:!]\\s*$");
 				if (_tbParse?.primary?.tag === "title bar") {
 					for (const it of items) {
 						if (it.type !== "tag" || it.parse?.primary?.tag !== "lesson overview") continue;

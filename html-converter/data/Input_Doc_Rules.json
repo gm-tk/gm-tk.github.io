@@ -525,6 +525,7 @@
 				"h6"
 			],
 			"box_tags": {
+				"heading_after": { "_doc": "HPCH401 ends each lesson with «[Alert] [H3] Lesson summary» typed in black: the box and its heading, as published.", "enabled": true, "env": "BLACKBOXHEAD_OFF", "pattern": "^\\s*\\[\\s*(h[1-6])\\s*\\]" },
 				"_doc": "A box tag the writer typed in black at the head of a paragraph («[Side Alert] If you are …», DTC1005) is the writer's tag, not lesson text. Env BLACKBOXTAG_OFF.",
 				"enabled": true,
 				"read_as": {
@@ -783,6 +784,23 @@
 		"min_share": 0.8,
 		"plain_fills": "^(?:auto|f{6})?$",
 		"mark": "🔴[RED TEXT] ✔ [/RED TEXT]🔴"
+	},
+	"pop_link_cells": {
+		"_doc": "A POP-UP THAT IS A TITLE AND ONE LINK, TYPED IN THE LESSON'S OWN READING. ENGI401 sets a paragraph beside a picture and types «[modal] Report writing https://…» under it: the paragraph is the page's, the pop-up a button.",
+		"enabled": true,
+		"env": "CELLPOPLINK_OFF",
+		"max_rows": 3,
+		"min_reading": 60,
+		"title_max": 60,
+		"not_link": "youtu\\.?be|vimeo",
+		"note": "Please make the button above a pop-up that shows its page",
+		"tag": "button"
+	},
+	"colour_pairs": {
+		"_doc": "THE PAIRS OF A MATCHING TASK TOLD BY THE COLOUR OF THE CELLS. OSSC301 3A types «Keep it locked» beside «Think very carefully …» and writes «matching colours are correct»: the cell of each tip has the colour of its explanation, further down the other column. The second column is set in the order of the first, so each row is a pair.",
+		"enabled": true,
+		"env": "COLOURPAIRS_OFF",
+		"min_rows": 3
 	},
 	"answer_pictures": {
 		"_doc": "THE ANSWER MARKED BY A PASTED TICK. ENGC201 2A, 3B, 3C and MXFU402 5A give the answers of a tick table by pasting one small tick picture into the right cell of each row («Scenario ║ Formal ║ Informal»); ENGI302 1A the same with several ticks a row. A picture that small is left out as decoration, so the quiz arrived with no answers and stayed on the hand-off page. In a table where nearly every row holds the SAME picture in a cell with no words, beside a cell left empty, under headings, in more than one column, those cells carry the writer's tick. Env ANSWERPICTURE_OFF.",
@@ -1329,6 +1347,17 @@
 				},
 				"manifest_line": "Follows the writer's red instruction: it may show what the writer is asking for rather than a picture for the page."
 			},
+			"place_after_words": {
+				"_doc": "THE PICTURE THE WRITER PASTED UNDER THEIR WORDS SITS UNDER THOSE WORDS. A picture pasted on a line of its own after a line of the lesson is placed straight after that line. Measured on the pasted pictures whose neighbouring words both stand on the published page: the published page shows a picture there for 81, and none for 50, of which about half are the stills, icons and faces left out here (not_after, not_before): a still of a video, a button icon, a row of faces, a picture beside an address or a request. Placed only when the line stands once on the page and nothing is shown there already; the rest stay on the interactives file list. Env PASTEDWORDPIC_OFF.",
+				"enabled": true,
+				"env": "PASTEDWORDPIC_OFF",
+				"min_chars": 6,
+				"video_still": ["480x360"],
+				"no_alt": "automatically generated|AI-generated|stock (?:image|photo)",
+				"not_after": "https?:|drag and drop|^\\W*(?:from resource|\\(?source)\\b\\W*:|[–-]\\s*English\\s+(?:000|NCEA)|\\bvideos?\\b|\\bwatch\\b|\\bclip\\b|\\[\\s*button|\\bemojis?\\b|how was this learning|media item|\\[\\s*image|speech\\s*bubble|whakatau[kā]",
+				"not_before": "^\\W*(?:RED TEXT\\W*)?https?:|drag and drop|media item|audio animation",
+				"not_inside": "cv2-interactive|dragAndDrop|dropQuiz|radioQuiz|multiChoiceQuiz|memoryGame|flipCard|hintSlider|carousel|bubble|alertImage"
+			},
 			"place_in_cells": {
 				"_doc": "THE PICTURE THE WRITER PASTED INTO A TABLE CELL SITS IN THAT CELL. A picture pasted into a table cell from the module's content start on (the same filter as every pasted picture: inline, at least min_px on both sides, more than min_bytes, not a template graphic, not inside a mostly red paragraph) is the cell's own content — a labelled photo in a comparison table, a pictured step — and the human page shows it in the cell on most of the rows PageForge keeps as a table. The cell gains the picture's line («[image] pasted:<name>») where the writer pasted it, and the kept-cell path renders it as <img class=\"img-fluid\" loading=\"lazy\" src=\"images/<name>\"> with its file in images/; a picture that reaches a cell leaves the interactives file's list. A table before the content start keeps no line. Pictures outside tables stay files only. Env PASTEDCELLPIC_OFF keeps every cell picture a file only.",
 				"enabled": true,
@@ -1430,6 +1459,13 @@
 		]
 	},
 	"answer_marks": {
+		"own_colours": {
+			"_doc": "THE WRITER'S OWN COLOURS. A right answer is often told by its colour alone: blue (ENGI303, ENGS201), a green highlighter (CHWHA, FRNO902), light green (WJFUN205). Every text colour that is not the template's red, its guidance green, a link blue or near black, and every highlighter, is recorded beside the paragraph (block.tints) and beside the table (block.cellTints, each cell by its own text); the text is untouched. min_spread is how far apart the colour's red, green and blue must stand, so a grey is no mark. Read by interactive_builders._colour_key. Env COLOURKEY_OFF.",
+			"enabled": true,
+			"env": "COLOURKEY_OFF",
+			"not_a_mark": "^(?:000000|316757|1155cc|0563c1|0000ff|0000ee|467886|3494ba|0e2740|131313|ff0000|ee0000|c00000)$",
+			"min_spread": 48
+		},
 		"enabled": true,
 		"green_hex_values": [
 			"00b050"

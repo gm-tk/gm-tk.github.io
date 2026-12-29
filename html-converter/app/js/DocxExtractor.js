@@ -2044,7 +2044,10 @@ class DocxExtractor {
 			const sra = bx?.side_read_as;
 			if (bxOn && sra && sra.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[sra.env ?? "BLACKSIDE_OFF"])
 				&& sra.tags?.[String(tag).toLowerCase()]) { word = sra.tags[String(tag).toLowerCase()]; b._sideBlack = sra; }
-			b.text = m[1] + "\u{1f534}[RED TEXT] [" + word + "] [/RED TEXT]\u{1f534}" + (m[2] ?? "") + b.text.slice(m[0].length);
+			// a black box tag with its heading's level after it («[Alert] [H3] Lesson summary»): both are tags (box_tags.heading_after; env BLACKBOXHEAD_OFF)
+			const ha = bx?.heading_after, hm = bxOn && ha?.enabled && (bx.tags ?? []).includes(String(tag).toLowerCase()) && !(typeof process !== "undefined" && process.env && process.env[ha.env]) ? new RegExp(ha.pattern, "iu").exec(b.text.slice(m[0].length)) : null;
+			if (hm) b.text = m[1] + red(word) + " " + red(hm[1]) + (m[2] ?? "") + b.text.slice(m[0].length + hm[0].length);
+			else b.text = m[1] + "\u{1f534}[RED TEXT] [" + word + "] [/RED TEXT]\u{1f534}" + (m[2] ?? "") + b.text.slice(m[0].length);
 			n++;
 			if (bxOn && (bx.tags ?? []).includes(String(tag).toLowerCase()) && bx.end_before) boxes.push(b);
 		}
@@ -3360,6 +3363,7 @@ class DocxExtractor {
 	static #admitPastedFiles(pp, block, blocks, state, isTable = false) {
 		if (!pp || pp.mode !== "files") return;
 		const pics = pp.pending.splice(0);
+		if (isTable && state) { state.lastTable = true; for (const w of state.waiting ?? []) w.next = null; state.waiting = []; }
 		// a table before the content start keeps none of its cell picture lines (files_only.place_in_cells)
 		if (isTable && block.cellPics && !(state && state.seen)) delete block.cellPics;
 		if (!pics.length || !state) return;
@@ -3382,8 +3386,9 @@ class DocxExtractor {
 			const rec = pp.byName.get(p.name);
 			if (!rec) continue;
 			if (!rec.admitted && afterRed) rec.afterRed = true;
+			rec.uses = (rec.uses ?? 0) + 1;
 			rec.admitted = true;
-			if (!rec.where) { rec.w = p.w; rec.h = p.h; rec.order = pp.nextOrder = (pp.nextOrder ?? 0) + 1; rec.where = { page: state.lastPage ?? null, after: state.lastText ?? "" }; }
+			if (!rec.where) { rec.w = p.w; rec.h = p.h; rec.order = pp.nextOrder = (pp.nextOrder ?? 0) + 1; rec.where = { page: state.lastPage ?? null, after: state.lastText ?? "", raw: isTable || state.lastTable ? null : state.lastRaw ?? null, own: isTable ? null : block.text }; if (!isTable) (state.waiting ??= []).push(rec.where); }
 		}
 	};
 
@@ -3470,6 +3475,8 @@ class DocxExtractor {
 			// files only: the block goes in as it is; the pictures it carried are admitted on the registry (the words they follow noted)
 			if (state) {
 				state.lastText = this.#pastedContext(block.text);
+				// the paragraph a picture follows and the one after it, as typed (files_only.place_after_words)
+				if (String(block.text ?? "").trim()) { state.lastRaw = block.text; state.lastTable = false; for (const w of state.waiting ?? []) w.next = block.text; state.waiting = []; }
 				state.lastPage = block.wtPage ?? state.lastPage ?? null;
 			}
 			this.#admitPastedFiles(pp, block, blocks, state);
@@ -4635,6 +4642,11 @@ class DocxExtractor {
 				}
 				pieces.push(vert ? { text, red, bold, italic, mark, markColor, hyper: hyperRed, vert } : { text, red, bold, italic, mark, markColor, hyper: hyperRed });
 				if (under) pieces[pieces.length - 1].under = true;
+				// every colour of the writer's own, text or highlighter, rides beside the words (Input_Doc_Rules.answer_marks.own_colours; env COLOURKEY_OFF)
+				if (amOn && am.own_colours?.enabled && (!red || mark === "hl") && !(typeof process !== "undefined" && process.env && process.env[am.own_colours.env])) {
+					const own = markColor && mark === "hl" ? "hl:" + markColor : color && !new RegExp(am.own_colours.not_a_mark).test(color) && ((v) => Math.max(...v) - Math.min(...v) >= am.own_colours.min_spread)([0, 2, 4].map((i) => parseInt(color.slice(i, i + 2), 16))) ? color : null;
+					if (own) pieces[pieces.length - 1].own = own;
+				}
 			}
 		}
 
@@ -5228,6 +5240,17 @@ class DocxExtractor {
 
 		const blk = { kind: "para", text: out, links, wtPage: page.current, list, listLevel };
 		if (marks.length) blk.marks = marks;
+		// the writer's coloured words, neighbours of one colour joined (answer_marks.own_colours; a side-channel, the text is untouched)
+		{
+			const tints = []; let last = null;
+			for (const p of pieces) {
+				if (p.own && last && last.color === p.own) last.text += p.text;
+				else if (p.own) tints.push(last = { text: p.text, color: p.own });
+				else if (last && !p.text.trim()) last.text += p.text;
+				else last = null;
+			}
+			const kept = tints.filter((t) => t.text.trim()); if (kept.length) blk.tints = kept;
+		}
 		// the share of this paragraph's characters typed in red (the template's instruction colour) — a side-channel the
 		// pasted-picture rule reads (a picture inside a red instruction, or right after one, is the writer's note, not content)
 		{
@@ -5348,6 +5371,7 @@ class DocxExtractor {
 		const tablePage = page.current;
 
 		let anyCellMark = false;
+		const cellTints = [];   // the cells holding coloured words, each by its own text (answer_marks.own_colours)
 		const cellMarks = [];   // rows-aligned: cellMarks[r][c] = [{text,kind}] (the answer-mark side-channel)
 		// The merged-cell side-channel, rows-aligned: cellSpans[r][c] = { span, vmerge, col } — the cell's
 		// w:gridSpan width, its w:vMerge state ("restart" / "continue" / null) and its grid column (after the
@@ -5403,7 +5427,7 @@ class DocxExtractor {
 				const ccfg = rules.list_numbering?.cell_count, cellCount = ccfg && ccfg.enabled !== false
 					&& !(typeof process !== "undefined" && process.env && process.env[ccfg.env]) ? new Map() : null;
 				if (cellCount) numbered.counts = [];
-				const cm = [];
+				const cm = [], ct = [];
 				const pics = [];
 				for (const pm of cellMatch[0].matchAll(/<w:p[ >][\s\S]*?<\/w:p>/g)) {
 					const pend0 = cellPicsOn ? rels.pictures.pending.length : 0;
@@ -5433,10 +5457,12 @@ class DocxExtractor {
 					}
 					links.push(...block.links);
 					thisRowLinks.push(...block.links);
+					if (block.tints) ct.push(...block.tints);
 					if (block.marks) cm.push(...block.marks.map((mk) => (typeof mk.nth === "number" && before
 						? { ...mk, nth: mk.nth + Utils.CountOccurrences(before, mk.text) } : mk)));   // the answer-mark side-channel
 				}
 				cells.push(paras.join(rules.table_markers.in_cell_line_break));
+				if (ct.length) cellTints.push({ r: rows.length, c: cells.length - 1, cell: cells.at(-1), tints: ct });
 				if (fills) thisRowFills.push(!paras.length && !pics.length && !/<w:(?:drawing|pict|sym|object)\b/.test(cellMatch[0]) ? (props.match(/<w:shd\b[^>]*w:fill="([^"]*)"/)?.[1] ?? "").toLowerCase().replace(new RegExp(shade.plain_fills), "") : null);
 				// every cell's own colour, "" when it is plain (answer_cells)
 				if (cellFills) thisRowCellFills.push((props.match(/<w:shd\b[^>]*w:fill="([^"]*)"/)?.[1] ?? "").toLowerCase().replace(new RegExp(acCfg.plain_fills), ""));
@@ -5508,6 +5534,28 @@ class DocxExtractor {
 			for (const [i, j] of hit) rows[i][j] = rows[i][j] ? rows[i][j] + " " + acCfg.mark : acCfg.mark;
 		}
 
+		// TWO COLUMNS THAT PAIR BY COLOUR (colour_pairs; env COLOURPAIRS_OFF): every cell of the first has its own colour and the second has the
+		// same colours in another order; the second column is set so that each row holds a pair
+		const cp = rules.colour_pairs;
+		if (cellFills && cp?.enabled && !(typeof process !== "undefined" && process.env && process.env[cp.env]) && rows.every((r) => r.length === 2)) {
+			const at = rows.map((r, i) => i).filter((i) => cellFills[i][0] && cellFills[i][1] && rows[i][0] && rows[i][1] && cellFills[i][0] !== cellFills[i][1] || (cellFills[i][0] && cellFills[i][0] === cellFills[i][1] && i > 0));
+			const A = at.map((i) => cellFills[i][0]), B = at.map((i) => cellFills[i][1]);
+			if (at.length >= cp.min_rows && at.length >= rows.length - 1 && at.every((i, k) => i === at[0] + k) && new Set(A).size === A.length && new Set(B).size === B.length && A.every((x) => B.includes(x)) && A.some((x, k) => x !== B[k]) && !at.some((i) => (rowLinks[i] ?? []).length)) {
+				const from = A.map((x) => at[B.indexOf(x)]);
+				for (const t of cellTints) if (t.c === 1 && at.includes(t.r)) t.r = at[from.indexOf(t.r)];
+				for (const g of [rows, cellMarks, cellParas, cellNumbered, cellPics]) { const col = from.map((i) => g?.[i]?.[1]); at.forEach((i, k) => { if (g?.[i] && col[k] !== g[i][1]) { g[i] = [...g[i]]; g[i][1] = col[k]; } }); }
+			}
+		}
+
+		// A POP-UP THAT IS A TITLE AND ONE LINK, INSIDE THE LESSON'S OWN READING (pop_link_cells; env CELLPOPLINK_OFF): a button with that link
+		const pl = rules.pop_link_cells;
+		if (pl?.enabled && !(typeof process !== "undefined" && process.env && process.env[pl.env]) && rows.length <= pl.max_rows) {
+			const R = "\u{1f534}\\[RED TEXT\\]", E = "\\[\\/RED TEXT\\]\u{1f534}", all = new RegExp(`${R}\\s*\\[\\s*(?:modal|pop[\\s-]?(?:up|out))\\b`, "giu"), one = new RegExp(`(${R}\\s*\\[\\s*)(?:modal|pop[\\s-]?(?:up|out))(\\s*\\]\\s*${E}\\s*[^\\u{1f534}\\n]{3,${pl.title_max}}?https?:\\/\\/)`, "giu"), reads = new RegExp(`${R}\\s*\\[\\s*body\\s*\\]\\s*${E}\\s*[^\\u{1f534}]{${pl.min_reading},}`, "iu");
+			// the title and its first address are the button; what else is typed on that line (where the page came from) is a note under it
+			const lb = rules.table_markers.in_cell_line_break, swap = (t) => { if (!t.match(one)) return [t]; const k = t.replace(one, `$1${pl.tag}$2`), m = /^([\s\S]*?https?:\/\/[^\s\u{1f534}\]]+(?:\s*\[LINK:[^\]]*\])?)([\s\S]*)$/u.exec(k), rest = (m?.[2] ?? "").replace(/\[LINK:[^\]]*\]|\u{1f534}?\[\/?RED TEXT\]\u{1f534}?|__/gu, " ").replace(/https\s*:/g, "https:").replace(/\s+/g, " ").trim(); return [...(m && /[\p{L}]/u.test(rest) ? [m[1], `\u{1f534}[RED TEXT] ${rest} [/RED TEXT]\u{1f534}`] : [k]), `\u{1f534}[RED TEXT] ${pl.note} [/RED TEXT]\u{1f534}`]; };
+			rows.forEach((r, i) => r.forEach((x, j) => { if (!reads.test(x) || (x.match(all) ?? []).length !== (x.match(one) ?? []).length || new RegExp(pl.not_link, "i").test(x)) return; r[j] = x.split(lb).flatMap(swap).join(lb); if (cellParas[i]?.[j]) cellParas[i][j] = cellParas[i][j].flatMap(swap); }));
+		}
+
 		// the corpus text form — what the tag pipeline scans
 		const tm = rules.table_markers;
 		const text = [
@@ -5517,6 +5565,7 @@ class DocxExtractor {
 		].join("\n");
 
 		const blk = { kind: "table", rows, rowLinks, links, wtPage: tablePage, text };
+		if (cellTints.length) blk.cellTints = { rows: rows.length, list: cellTints };
 		if (anyCellMark) blk.cellMarks = cellMarks;   // the answer-mark side-channel
 		if (anySpan) blk.cellSpans = cellSpans;       // the merged-cell side-channel
 		if (anyParas) blk.cellParas = cellParas;      // the cell-paragraph side-channel

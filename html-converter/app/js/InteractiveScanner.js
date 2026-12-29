@@ -130,6 +130,8 @@ class InteractiveScanner {
 		// opener and its numbered panels, re-tagged in place. Data: BoundaryBank._meta.opener_rule.count_led_accordion   Env: ACCCOUNTLED_OFF
 		this.#bodyThenHeadingTags(items, normaliser, run);
 		this.#requestBeforeHeading(items, normaliser, run);
+		this.#wordedDrag(items, normaliser, run);
+		this.#boardTiles(items, normaliser, run);
 		this.#countLedAccordions(items, normaliser, run);
 		// «[Accordion – Tab 3]» is panel 3's tag.  Data: opener_rule.accordion_dash_number   Env: ACCDASHNUM_OFF
 		this.#accordionWordNumbers(items, normaliser, run);
@@ -283,6 +285,9 @@ class InteractiveScanner {
 					if (peek.type === "table" && peek.block?._readingTable) continue;
 					// the table of a one-cell activity whose own tag names the interactive (tables.widget_activity_table; env WIDGETACTTABLE_OFF)
 					if (peek.type === "table" && peek.block?._widgetActivityTable) break;
+					// a table to read, its cells all filled in black, with a widget of its own tag after it («This table shows …», then
+					// «[multichoice]»): the lesson's own table (interactive_builders.unclassified.table_to_read; env READWIDGETTABLE_OFF)
+					if (peek.type === "table" && InteractiveScanner.#tableToRead(items, i, j, absolute)) continue;
 					if (peek.type === "table") { tableAhead = true; break; }
 					if (peek.type !== "tag") continue;
 					const pp = peek.parse.primary;
@@ -1458,6 +1463,51 @@ class InteractiveScanner {
 			if (bundle.type === "flipCard" && !(bundle.tables ?? []).length) {
 				const fr = InteractiveScanner.#faceRun(items, i + 1);
 				if (fr && fr.end > bundle.endIndex) { bundle._faceRun = fr; bundle.memberItems = items.slice(i + 1, fr.end); bundle.endIndex = fr.end; }
+			}
+			// a numbered slider set runs past a sound request typed in one of its rows (hintSlider.last_forms.numbered_side; env HSLLASTFORMS_OFF)
+			const hlf = bundle.type === "hintSlider" ? DataService.Data.EmitTemplates.interactive_builders?.hintSlider?.last_forms : null;
+			if (hlf && hlf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[hlf.env ?? "HSLLASTFORMS_OFF"])) {
+				const sideRe = new RegExp(hlf.numbered_side, "iu"), num = (x) => (x?.type === "tag" && x.parse?.primary?.tag === "hint slider" ? Number(sideRe.exec(String(x.text ?? ""))?.[1] ?? 0) : 0);
+				let last = num(items[bundle.startIndex]), end = bundle.endIndex;
+				if (last === 1) {
+					for (let k = bundle.startIndex + 1; k < items.length; k++) {
+						const x = items[k], n = num(x);
+						if (n && (n === last || n === last + 1)) { last = n; end = Math.max(end, k + 1); continue; }
+						if ((x.type === "black" && new RegExp(hlf.sound_rest, "iu").test(String(x.text ?? "").trim())) || x.parse?.primary?.tag === "info trigger") { if (end === k) end = k + 1; continue; }
+						if ((x.type === "black" || !x.parse?.primary) && !/[\p{L}\p{N}]/u.test(String(x.text ?? "").replace(/\[\/?RED TEXT\]/g, "") + String(x.blackAfter ?? ""))) continue;
+						break;
+					}
+					if (end > bundle.endIndex) { bundle.memberItems = items.slice(i, end); bundle.endIndex = end; }
+				}
+			}
+			// the first statement of a list whose words pop out stands on the line before the list (modal.statements; env POPSAYS_OFF)
+			const pst = bundle.type === "modal" ? DataService.Data.EmitTemplates.interactive_builders?.modal?.statements : null;
+			if (pst && pst.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[pst.env ?? "POPSAYS_OFF"]) && bundle.startIndex === i && i > 0) {
+				const popRe = new RegExp(pst.pop, "iu"), prev = items[i - 1];
+				if (popRe.test(String(items[i].text ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").trim()) && prev?.type === "black" && prev.consumedBy === undefined && /[\p{L}\p{N}]/u.test(String(prev.text ?? ""))
+					&& (bundle.memberItems ?? []).filter((m) => m?.type === "tag" && popRe.test(String(m.text ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").trim())).length >= pst.min) {
+					bundle.startIndex = i - 1; bundle.memberItems = [prev, ...bundle.memberItems];
+				}
+				// that line taken by the box that only asks for this list («[Insert quiz with two choices, with pop-outs]»): the two are one
+				const ask = bundles.at(-1), said = (m) => /[\p{L}\p{N}]/u.test(String((m?.type === "black" ? m.text : m?.blackAfter) ?? ""));
+				if (prev?.type === "black" && ask && prev.consumedBy === bundles.length - 1 && ask.endIndex === i && ask.type !== "dragAndDrop" && !(ask.tables ?? []).length && popRe.test(String(items[i].text ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "").trim())
+					&& new RegExp(pst.ask, "iu").test(items.slice(ask.startIndex, i).map((m) => String(m.text ?? "")).join(" ")) && items.slice(ask.startIndex, i - 1).every((m) => !said(m)) && said(prev)) {
+					bundles.pop();
+					for (const k of ["activityOwner", "activityId", "headingText", "activityLeadItems"]) if (bundle[k] === undefined || bundle[k] === null || bundle[k] === "") bundle[k] = ask[k];
+					bundle.startIndex = ask.startIndex; bundle.memberItems = [...items.slice(ask.startIndex, i), ...bundle.memberItems];
+				}
+			}
+			if (pst && pst.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[pst.env ?? "POPSAYS_OFF"]) && Array.isArray(bundle.activityLeadItems) && bundle.memberItems?.[0]?.type === "black") bundle.activityLeadItems = bundle.activityLeadItems.filter((m) => !(m?.type === "black" && bundle.memberItems.includes(m)));
+			// a slider ends with its own line: the scale typed on its tag, or the last of its numbered statements (slider.last_forms.ends; env SLDLASTFORMS_OFF)
+			const slf = bundle.type === "slider" ? DataService.Data.EmitTemplates.interactive_builders?.slider?.last_forms : null;
+			if (slf && slf.enabled !== false && !(typeof process !== "undefined" && process.env && process.env[slf.env ?? "SLDLASTFORMS_OFF"])) {
+				let end = 0;
+				if (new RegExp(slf.ends.line, "u").test(String(items[i].blackAfter ?? ""))) end = i + 1;
+				else for (let k = i + 1, n = 1; k + 1 < bundle.endIndex; k += 2) {
+					if (Number(/^\s*(\d+)[.)]\s+\S/.exec(items[k].type === "black" ? String(items[k].text) : "")?.[1]) !== n || !new RegExp(slf.ends.pair, "u").test(String(items[k + 1].text ?? "").replace(/\u{1f534}|\[\/?RED TEXT\]/gu, "")) || items[k + 1].parse?.primary) break;
+					n++; end = n > 2 ? k + 2 : 0;
+				}
+				if (end && end < bundle.endIndex) { bundle.memberItems = items.slice(i, end); bundle.endIndex = end; bundle.tables = []; }
 			}
 			// a drop-down quiz whose choices are lines ends at the writer's «[End activity]» (loose_question_run.drop_down; env DDLINES_OFF)
 			this.#dropLinesEnd(bundle, items);
@@ -2896,6 +2946,120 @@ class InteractiveScanner {
 			n++;
 		}
 		return n;
+	}
+
+	/** «Drag and drop the term to match its example.» over a filled-in table is the request itself (opener_rule.worded_drag; env WORDEDDRAG_OFF). */
+	static #wordedDrag(items, normaliser, run) {
+		const c = DataService.Data.BoundaryBank?._meta?.opener_rule?.worded_drag;
+		if (!c || c.enabled === false || !normaliser || (typeof process !== "undefined" && process.env && process.env[c.env ?? "WORDEDDRAG_OFF"])) return;
+		const cl = (x) => String(x ?? "").replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, " ").replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim(), re = (k) => new RegExp(c[k], "iu");
+		const said = (x) => cl(x?.type === "tag" ? x.blackAfter : x?.text), asks = (x) => x?.type === "tag" && (x.parse?.primary?.directive === "INTERACTIVE" || re("own_tag").test(cl(x.text))), tag = (x) => String(x?.type === "tag" ? x.parse?.primary?.tag ?? "" : "");
+		const grid = (y) => (items[y].block?.rows ?? []).map((r) => (r ?? []).map((x) => cl(typeof x === "string" ? x : x?.text)));
+		const filled = (y) => { const rows = grid(y), body = rows.slice(1).flat(); return rows.length > 1 && (rows[0] ?? []).length > 1 && body.filter(Boolean).length >= body.length * c.filled; };
+		// its first row names the columns and every answer stands under or beside its own; any other table goes to the hand-off box
+		const ready = (y) => {
+			const raw = (items[y].block?.rows ?? []).map((r) => (r ?? []).map((x) => String((typeof x === "string" ? x : x?.text) ?? "").trim())), g = grid(y), marked = (x) => /^(?:\*\*|__)[\s\S]*(?:\*\*|__)$/.test(x) || /\[RED TEXT\]/.test(x);
+			const names = g[0].every((x, n) => x && !/\n|\s\/\s/.test(raw[0][n]) && x.split(" ").length <= c.name_words && !/[.?!]$/.test(x) && (marked(raw[0][n]) || x.split(" ").length <= 2));
+			if (!names || raw.slice(1).some((r) => r.length > 1 && r.every((x) => /^\*\*[^*]+\*\*$/.test(x)))) return false;
+			const pics = (n) => raw.slice(1).every((r) => /\[image\]|istockphoto|\[IMAGE:/i.test(r[n] ?? ""));
+			if (g[0].length === 2 && (pics(0) !== pics(1) || (g.slice(1).some((r) => !r[0]) && g.slice(1).some((r) => !r[1])))) return false;
+			return g[0].every((x, n) => { const col = g.slice(1).map((r) => !!r[n]); return col[0] && !col.some((v, q) => v && q && !col[q - 1]); });   // a gap inside a column is a blank to fill
+		};
+		for (let i = 0; i < items.length; i++) {
+			if (items[i].type === "table" || items[i].consumedBy !== undefined || !re("line").test(said(items[i])) || re("not_line").test(said(items[i]))) continue;
+			let at = i + 1;
+			while (at < items.length && at - i <= c.table_within && items[at].type !== "table" && !asks(items[at]) && !re("stops").test(tag(items[at]))) at++;
+			if (items[at]?.type !== "table" || items[at].consumedBy !== undefined || (items[at + 1]?.type === "tag" && re("answers_after").test(cl(items[at + 1].text)))) continue;
+			// a widget asked for just above, or in the line's own tag, reads the table itself
+			let k = i, seen = false;
+			for (; k >= 0 && i - k <= c.look_back; k--) { if (k < i && !cl(items[k].text).startsWith("[") && cl(items[k].text).length > 60) continue; if (asks(items[k]) || (k < i && items[k].type === "table")) { seen = asks(items[k]); break; } if (k < i && /^(?:lesson|end[ _]page|page|h[12]|end[ _]activity)$/.test(tag(items[k]))) break; }
+			// the request typed over the line with nothing beside it («[Drag and drop] The words are in their correct columns.»): it goes down to its table
+			if (seen && k < i && c.tag_above !== false && !/^\W*\[\s*drag\b[^\]]*\]\W*$/i.test(cl(items[k].text)) && items[k].consumedBy === undefined && !said(items[k]) && re("own_tag").test(cl(items[k].text)) && tag(items[i]) && filled(at) && ready(at) && !grid(at).flat().some((x) => /\[\s*correct\b/i.test(x))) {
+				const [t] = items.splice(k, 1);
+				items.splice(at - 1, 0, t);
+				t._saidAbove = said(items[i - 1]);
+				run?.AddNote?.("info", "InteractiveScanner", "«" + cl(t.text).slice(0, 60) + "» stood over the line that explains it: read straight above its table (worded_drag).");
+				i = at;
+				continue;
+			}
+			if (seen || !filled(at) || grid(at).flat().some((x) => re("own_tag").test(x) || /\[\s*correct\b/i.test(x))) continue;   // …or in the table itself, whose answers may be marked «[correct]»
+			// …or typed after it, before the next activity or heading
+			const next = items.slice(at + 1, at + 1 + c.table_within), stop = next.findIndex((x) => re("stops").test(tag(x)));
+			if ((stop < 0 ? next : next.slice(0, stop)).some((x) => asks(x) && re("tag_after").test(cl(x.text)))) continue;
+			// …or the activity's own tag says it («[Activity 5A – self auto mark]»), or the answers stand in a second table
+			const own = items.slice(Math.max(0, i - c.look_back), i + 1).reverse().find((x) => tag(x) === "activity" || /^\W*activity\b/i.test(cl(x.text)));
+			if (items.slice(i, at).some((x) => re("noted").test(cl(x.text) + " " + said(x))) || (own && re("asked_in_activity").test(cl(own.text) + " " + said(own))) || next.find((x) => x.type === "table" || cl(x.text) || said(x))?.type === "table") continue;
+			const rows = grid(at);
+			// a first column with only a name over it («Leadership style») labels the row, it is no box to fill
+			const t = items[at];
+			if (rows[0].length > 2 && rows.slice(1).every((r) => !r[0]) && !t.block.cellSpans && !(t.block.links ?? []).length) items[at] = { ...t, block: { ...t.block, rows: t.block.rows.map((r) => r.slice(1)) } };
+			const hand = !ready(at), made = (x, more) => ({ ...items[i], type: "tag", text: " [" + x + "] ", parse: normaliser.Parse(" [" + x + "] "), blackAfter: "", ...more });
+			if (hand) items.splice(at + 1, 0, made("End interactive"));   // the box holds its table and nothing after it
+			items.splice(at, 0, made("Drag and drop", { _saidAbove: said(items[i]), _handOff: hand }));
+			run?.AddNote?.("info", "InteractiveScanner", "«" + said(items[i]).slice(0, 80) + "» asks for a drag and drop of the table under it (worded_drag).");
+			i = at + 1;
+		}
+	}
+
+	/** The tiles typed under the empty board they go on, each with its place in brackets, stay with it (opener_rule.board_tiles; env DDBOARD_OFF). */
+	static #boardTiles(items, normaliser, run) {
+		const c = DataService.Data.BoundaryBank?._meta?.opener_rule?.board_tiles;
+		if (!c || c.enabled === false || !normaliser || (typeof process !== "undefined" && process.env && process.env[c.env ?? "DDBOARD_OFF"])) return;
+		const cl = (x) => String(x ?? "").replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, " ").replace(/\*\*|__/g, "").replace(/\s+/g, " ").trim(), re = (k) => new RegExp(c[k], "iu");
+		const name = (x) => cl(typeof x === "string" ? x : x?.text).replace(/https?:\S+/g, " ").replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim(), low = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+		const tag = (x) => String(x?.type === "tag" ? x.parse?.primary?.tag ?? "" : ""), asks = (x) => x?.type === "tag" && x.parse?.primary?.directive === "INTERACTIVE" && !re("inline").test(cl(x.text));
+		for (let t = 1; t < items.length; t++) {
+			if (items[t].type !== "table" || items[t].consumedBy !== undefined) continue;
+			const rows = (items[t].block?.rows ?? []).map((r) => (r ?? []).map(name)), w = rows[0]?.length ?? 0;
+			if (w < 2 || rows.length < 2) continue;
+			const cols = rows[0].every(Boolean) && rows.slice(1).flat().every((x) => !x), side = !cols && w === 2 && rows.slice(1).every((r) => r[0] && !r[1]);
+			if (!cols && !side) continue;
+			let k = t - 1; while (k >= 0 && t - k <= c.look_back && items[k].type !== "table" && !asks(items[k]) && !re("stops").test(tag(items[k]))) k--;
+			if (!asks(items[k]) || !re("asked").test(cl(items[k].text))) continue;
+			const names = (cols ? rows[0] : rows.map((r) => r[0])).map(low), place = (x) => [...cl(x).matchAll(/\[([^\[\]]*)\]/g)].some((m) => { const p = low(m[1].replace(re("answer_prefix"), "")); return p.length > 1 && names.some((n) => n === p || (p.length > 3 && (n.includes(p) || p.includes(n)))); });
+			const dark = (i, more) => { const x = items[i]; items[i] = { ...x, type: "black", text: "\u{1f534}[RED TEXT]" + String(x.text ?? "") + "[/RED TEXT]\u{1f534}" + String(x.blackAfter ?? ""), parse: undefined, blackAfter: "", ...more }; };
+			// «Definitely include [static]»: how the place behaves is no part of its name
+			const still = (y) => { const f = (s) => String(s ?? "").replace(re("still_mark"), " ").replace(/\u{1f534}\[RED TEXT\]\s*\[\/RED TEXT\]\u{1f534}/gu, " "); return typeof y === "string" ? f(y) : { ...y, text: f(y?.text) }; };
+			const plain = () => { items[t] = { ...items[t], _board: true, block: { ...items[t].block, rows: items[t].block.rows.map((x) => x.map(still)) } }; };
+			const end = (i) => { let e = i; while (e < items.length && ((items[e].type === "tag" && re("own_button").test(cl(items[e].text) + " " + cl(items[e].blackAfter))) || (items[e].type === "black" && !cl(items[e].text)))) e++; if (asks(items[e])) { items.splice(i, e - i); return i - 1; }   // the next request ends it
+				items.splice(i, e - i, { ...items[i - 1], type: "tag", text: " [End interactive] ", parse: normaliser.Parse(" [End interactive] "), blackAfter: "", block: undefined, consumedBy: undefined }); return i; };
+			// the tiles typed over the board («a. Auckland is growing quickly. [Population growth]»)
+			let up = 0; for (let i = k + 1; i < t; i++) if (place(items[i].text)) up++;
+			// only a heading, a hover note or a place that reads as another tag («[Less important]») parts the board and its tiles: any other board is read whole already
+			const parts = (x) => x.type === "tag" && !!x.parse?.primary && ((x.parse.primary.directive === "INTERACTIVE" && re("inline").test(cl(x.text))) || (place(x.text) && !re("answer_tag").test(tag(x))));
+			const f = items.findIndex((x, i) => i > k && place(x.text)), h = up >= c.min_tiles ? items.slice(k + 1, f).findIndex((x) => /^h[1-6]$|^heading$/.test(tag(x)) && cl(x.blackAfter).split(" ").length <= c.label_words) : -1;
+			if (up >= c.min_tiles && h < 0 && !items.slice(f, t).some(parts)) continue;
+			if (up >= c.min_tiles) {
+				for (let i = k + 1; i < t; i++) if (items[i].type === "tag" && (i >= f || i - k - 1 >= h && h >= 0) && !asks(items[i])) { if (i - k - 1 === h) items[i] = { ...items[i], type: "black", text: String(items[i].blackAfter ?? "").split("\n").slice(1).join("\n"), parse: undefined, blackAfter: "" }; else dark(i); }
+				plain(); t = end(t + 1);
+				run?.AddNote?.("info", "InteractiveScanner", up + " tiles typed over their board stay with it (board_tiles).");
+				continue;
+			}
+			let first = t + 1, last = -1, n = 0;
+			while (first < items.length && first - t <= c.within && items[first].type !== "table" && !asks(items[first]) && !place(items[first].text)) first++;
+			if (first >= items.length || !place(items[first].text)) {
+				// every tile in one line under the board («Answers: Renewable = solar energy, … Non-Renewable = soil, …»): the board ends with that line
+				let a = t + 1; while (a < items.length && items[a].type !== "table" && !cl(items[a].text) && !cl(items[a].blackAfter)) a++;
+				const said = cl(items[a]?.text);
+				if (items[a]?.type !== "table" && re("key_line").test(said) && names.every((n) => (" " + low(said.replace(/=/g, " equals ")) + " ").includes(" " + n + " equals ")) && !cl(items[a].blackAfter)) { items[t] = { ...items[t], _board: true }; t = end(a + 1); }
+				continue;
+			}
+			for (let i = first, miss = 0; i < items.length && miss <= c.gap && items[i].type !== "table" && !re("stops").test(tag(items[i])); i++) { if (place(items[i].text)) { n++; last = i; miss = 0; } else if (cl(items[i].text)) miss++; }
+			if (n < c.min_tiles) continue;
+			// a heading over the tiles («Sentences [Draggable]») is only their label
+			const over = items.slice(t + 1, first), heads = over.filter((x) => /^h[1-6]$|^heading$/.test(tag(x)));
+			if (heads.some((x) => cl(x.blackAfter).split(" ").length > c.label_words && !/\n/.test(String(x.blackAfter)))) continue;
+			if (!heads.length && !items.slice(first, last + 1).some(parts)) continue;
+			for (let i = t + 1; i <= last; i++) {
+				const x = items[i]; if (x.type !== "tag") continue;
+				if (heads.includes(x)) { const rest = String(x.blackAfter ?? "").split("\n").slice(1).join("\n"); items[i] = { ...x, type: "black", text: rest, parse: undefined, blackAfter: "" }; continue; }
+				dark(i);
+			}
+			const own = items[last].block; let e = last + 1; while (e < items.length && own && items[e].block === own && items[e].type !== "table") e++;
+			plain(); e = end(e);
+			run?.AddNote?.("info", "InteractiveScanner", n + " tiles typed under their board stay with it (board_tiles).");
+			t = e;
+		}
 	}
 
 	/** A request typed above its activity's heading is read after it (opener_rule.request_before_heading; env REQHEAD_OFF). */
@@ -7579,7 +7743,9 @@ class InteractiveScanner {
 		if (new RegExp(c.quiz_pattern, "i").test(all)) return false;
 		if (c.refuse_said && new RegExp(c.refuse_said, "i").test(all.replace(/\u{1f534}?\[\/?RED TEXT\]\u{1f534}?/gu, "").replace(/\s+/g, " "))) return false;
 		const words = all.replace(new RegExp(c.words, "giu"), " ").replace(new RegExp(cfg.any_family.ignore_pattern, "gi"), " ").replace(new RegExp(cfg.plain_task.words, "gi"), " ");
-		return ![cfg.any_family.deny_pattern, cfg.widget_pattern, cfg.request_pattern, cfg.plain_task.deny_pattern, cfg.developer_pattern].some((p) => p && new RegExp(p, "i").test(words));
+		if ([cfg.any_family.deny_pattern, cfg.widget_pattern, cfg.request_pattern, cfg.plain_task.deny_pattern, cfg.developer_pattern].some((p) => p && new RegExp(p, "i").test(words))) return false;
+		for (const [i, t] of tables.entries()) if (t.block && rows[i][0]?.some((x) => /^\s*https?:\/\/\S*(?:istock|shutterstock)/i.test(x))) t.block.firstRowData = true;   // its pictures are the row's content, not column labels
+		return true;
 	}
 
 	// a run of bubbles that are words alone, each on its own tag's line, stands before a «[Button]» of the page's own
@@ -7759,6 +7925,25 @@ class InteractiveScanner {
 	 * @param {string} [key] - which pattern to test
 	 * @returns {boolean}
 	 */
+	/** A table the learner reads before a widget: three rows or more, every cell filled, no red run, link, tick box or gap, no word of a sorting or matching task in the
+	 *  lines above it, and a widget's own tag after it in the same activity. Data interactive_builders.unclassified.table_to_read; env READWIDGETTABLE_OFF. */
+	static #tableToRead(items, from, at, absolute) {
+		const cfg = DataService.Data.EmitTemplates?.interactive_builders?.unclassified?.table_to_read;
+		if (!cfg || cfg.enabled === false || (typeof process !== "undefined" && process.env && process.env[cfg.env ?? "READWIDGETTABLE_OFF"])) return false;
+		const rows = (items[at]?.block?.rows ?? []).map((r) => (Array.isArray(r) ? r : []).map((c) => String(typeof c === "string" ? c : c?.text ?? "").trim())), deny = new RegExp(cfg.deny_cell_pattern, "iu");
+		if (rows.length < cfg.min_rows || rows.some((r) => r.length < 2 || r.some((c) => !c || deny.test(c)))) return false;
+		const lead = items.slice(from, at).map((x) => String(x.type === "tag" ? (x.text ?? "") + " " + (x.blackAfter ?? "") : x.text ?? "")).join("\n");
+		if (new RegExp(cfg.deny_lead_pattern, "iu").test(lead)) return false;
+		for (let k = at + 1; k < items.length; k++) {
+			const y = items[k], pp = y.type === "tag" ? y.parse?.primary : null;
+			if (y.consumedBy !== undefined || y.type === "table") return false;
+			if (!pp) continue;
+			if (pp.directive === "INTERACTIVE") return new RegExp(cfg.widget_pattern, "i").test(pp.tag);
+			if (pp.tag === "activity" || absolute.has(pp.tag) || pp.directive === "PAGE_BOUNDARY") return false;
+		}
+		return false;
+	}
+
 	/** A table of one row and one cell holding only the writer's own words (no red run, no square-bracket tag): a box round the text.
 	 *  Data interactive_builders.unclassified.callout_table_is_layout.prose_box; env PROSEBOXTABLE_OFF. */
 	static #proseBoxTable(item) {
@@ -8233,16 +8418,23 @@ class InteractiveScanner {
 		if (c.quiz_content && re("quiz_content").test(src.map((m) => (m.type === "tag" ? says(m) : "")).join(" "))) return null;
 		if (c.quiz_answer && src.some((m) => m.type === "tag" && re("quiz_answer").test(says(m)))) return null;   // the school's own quiz: each question has its own answer box, and they stay together
 		if (c.quiz_sheet && src.some((m) => m.type === "black" && re("quiz_sheet").test(String(m.text ?? "")))) return null;   // the quiz's own box to write in
+		// two tasks of one kind, each under its own request and with its own table; the lines between them lead into the second (two_tasks.same_kind)
+		const sk = c.two?.same_kind, same = !!sk?.enabled && !(typeof process !== "undefined" && process.env && process.env[sk.env]) && !src.some((m) => m.type === "tag" && new RegExp(sk.whole, "i").test(says(m))), isAsk = (m) => m.type === "tag" && m.parse?.primary?.directive === "INTERACTIVE" && !new RegExp(sk.not, "i").test(says(m));
+		const tasked = (m) => { const k = src.indexOf(m); return same && !!cur?.tables.length && src.some((x, i) => i > k && isAsk(x) && src.slice(i + 1).some((y) => y.type === "table")); };
 		const start = (type, canon) => {
 			cur = { type, canonTag: canon, modifier: null, activityId: bundle.activityId ?? null, headingText: bundle.headingText ?? "", openerItems: [], memberItems: [], tables: [], instructions: [], media: [], redFlags: [], positionContext: bundle.positionContext, startIndex: bundle.startIndex, endIndex: bundle.endIndex, nested: true };
 			out.push({ type: "nested", nestedBundle: cur }); subs++; if (type !== "unclassified") named++;
 		};
 		const feed = (m) => { this.#collectMember(cur, m, run); if (m.type === "table") cur.tables.push(m.block); };
+		const lq = c.two?.line_quiz, lineQuiz = (b) => !!lq && !(typeof process !== "undefined" && process.env && process.env[lq.env]) && b.memberItems.filter((x) => x.type === "tag" && new RegExp(lq.key, "i").test(says(x))).length >= lq.min;
 		const page = (m, n = 0) => { cur = null; plain += n; out.push(m); };
 		// an empty table whose heads are the places of the drag-and-drop asked for right under it goes with it
 		const heads = (type) => { const l = out.at(-1), r = l?._page ? l.block?.rows ?? [] : []; if (c.filled_gap && type === "dragAndDrop" && r.length > 1 && r[0].length > 1 && r.slice(1).flat().every((x) => !str(x).trim())) { out.pop(); return l; } return null; };
 		const asks = (t) => { const p = normaliser.Parse(t); return p.primary?.directive === "INTERACTIVE" && !/^[_\W]*$/.test(t) ? { type: this.#widgetTypeFor(p.primary.tag, p.primary.alias, normaliser), tag: p.primary.tag } : null; };
 		const cut = (b, from, to) => { const x = { ...b }; for (const k of Object.keys(x)) if (Array.isArray(x[k]) && x[k].length === b.rows.length) x[k] = x[k].slice(from, to); x.text = x.rows.map((r) => r.map(str).join(" ║ ")).join("\n"); return x; };
+		// a pop-up whose whole content is one linked page, document or video is complete: what follows it is the next task's (two_tasks.linked_popup; env LINKEDPOPUP_OFF)
+		const lp = c.two?.linked_popup, lpOn = !!lp?.enabled && !(typeof process !== "undefined" && process.env && process.env[lp.env]);
+		const linked = (b) => { if (!lpOn || b?.type !== "modal" || b.tables.length) return false; const t = (b.memberItems ?? []).map((m) => `${m.type === "tag" ? m.blackAfter ?? "" : m.text ?? ""}`).join("\n"), u = new Set((t.match(/https?:\/\/[^\s\]]+/g) ?? [])); return u.size === 1 && words(t.replace(/\[LINK:[^\]]*\]/g, " ")) <= lp.max_words && !(b.memberItems ?? []).some((m) => m.type === "nested"); }, linkedPop = () => linked(cur);
 		for (const m of src) {
 			if (m.type === "nested") { cur = null; out.push(m); subs++; continue; }
 			if (m.type === "table") {
@@ -8291,7 +8483,7 @@ class InteractiveScanner {
 				// a question typed under its first empty [Checkbox] stands over the choices
 				const no = /^\s*(?:\*\*)?\d{1,2}[.)]\s+\p{L}/u.test(String(m.text ?? ""));
 				if (cur?.type === "selectionBox" && no && !cur.tables.length) { if (cur.memberItems.length === 1 && !String(cur.memberItems[0].blackAfter ?? "").trim()) { out.pop(); subs--; } page(m, words(m.text)); continue; }
-				if (cur) feed(m); else page(m, words(m.text)); continue;
+				if (cur && !(tasked(m) && words(m.text))) feed(m); else page(m, words(m.text)); continue;
 			}
 			if (m.type !== "tag") return null;
 			const p = m.parse?.primary, t = says(m);
@@ -8301,10 +8493,12 @@ class InteractiveScanner {
 				const kind = this.#widgetTypeFor(p.tag, p.alias, normaliser), type = kind === "dragAndDrop" && re("order").test(t) ? "reorder" : kind;
 				// the question typed over a drop-down menu goes with it
 				if (type === "dropDown" && !cur && out.at(-1)?.type === "black" && /\?\W*$/.test(String(out.at(-1).text ?? ""))) { const q = out.pop(); start(type, p.tag); feed(q); feed(m); continue; }
-				if (cur && (cur.type === type || cur.tables.length <= (cur._places ? 1 : 0))) { feed(m); continue; }
-				const places = heads(type);
+				if (linkedPop() && type !== "modal") { start(type, p.tag); feed(m); continue; }
+				if (cur && ((cur.type === type && !(same && isAsk(m) && cur.tables.length && src.slice(src.indexOf(m) + 1).some((y) => y.type === "table"))) || (cur.tables.length <= (cur._places ? 1 : 0) && !(c.two && cur.type === "multiChoiceQuiz" && type !== cur.type && lineQuiz(cur))))) { feed(m); continue; }
+				const places = heads(type);   // (a quiz typed as lines is whole once its right answers are marked: SCBI401 7B)
 				start(type, p.tag); feed(m); if (places) { feed({ ...places, _page: undefined }); cur._places = true; } continue;
 			}
+			if (/^(?:body|h[1-6])$/.test(p?.tag ?? "") && linkedPop()) { page(m, words(m.blackAfter)); continue; }
 			if (/^(?:body|h[1-6])$/.test(p?.tag ?? "") && (!cur || cur.tables.length > (cur._places ? 1 : 0))) { page(m, words(m.blackAfter)); continue; }
 			if (cur) { feed(m); continue; }
 			if (re("undone").test(t) || (p?.tag === "button" && /^\W*(?:go\s+to\s+(?:the\s+)?)?quiz\b/i.test(String(m.blackAfter ?? "").trim()))) return null;   // the school's own quiz and its questions
@@ -8325,10 +8519,10 @@ class InteractiveScanner {
 			// the questions of the school's own quiz stay together, and a task that opens with another activity's number («7B Choose …») and has left its table outside is not this box's
 			if (c.two.whole && src.some((m) => m.type === "tag" && new RegExp(c.two.whole, "i").test(says(m)))) return null;
 			if (c.two.next_number && src.some((m, i) => { if (src.slice(i + 1).some((x) => x.type === "table" || x.type === "nested")) return false; const n = new RegExp(c.two.next_number, "u").exec(String((m.type === "tag" ? m.blackAfter : m.text) ?? "")); return n && n[1] !== String(bundle.activityId ?? "").replace(/\s/g, ""); })) return null;
-			const boxes = out.filter((m) => m.type === "nested").map((m) => m.nestedBundle), full = (x) => x.tables?.length || words((x.memberItems ?? []).map((m) => (m.type === "black" ? m.text : m.blackAfter) ?? "").join(" ")) >= c.two.min_words;
+			const boxes = out.filter((m) => m.type === "nested").map((m) => m.nestedBundle), full = (x) => linked(x) || x.tables?.length || words((x.memberItems ?? []).map((m) => (m.type === "black" ? m.text : m.blackAfter) ?? "").join(" ")) >= c.two.min_words;
 			// «… ║ [accordion] …»: the table's last cell ran on past it, so the second task is the first one's own
 			if (c.quiz_answer && boxes[0]?.tables.some((t) => (t.rows ?? []).some((r) => r.length > 1 && r.flatMap((x) => [...str(x).matchAll(RED)].map((y) => asks(y[1])).filter(Boolean)).some((y) => y.type === boxes[1]?.type && y.type !== boxes[0].type)))) return null;
-			return new Set(boxes.map((x) => x.type)).size > 1 && boxes.every(full) && boxes[0].type === bundle.type ? out : null;
+			return (new Set(boxes.map((x) => x.type)).size > 1 || (same && boxes.length > 1 && boxes.every((x) => x.tables?.length))) && boxes.every(full) && boxes[0].type === bundle.type ? out : null;
 		}
 		return plain >= c.min_words && (subs || plain >= c.min_words_alone) ? out : null;
 	}

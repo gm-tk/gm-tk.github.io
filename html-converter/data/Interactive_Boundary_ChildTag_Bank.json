@@ -350,6 +350,42 @@
 					"heading_tags": ["h2", "h3", "h4", "h5"]
 				}
 			},
+			"worded_drag": {
+				"_doc": "A DRAG AND DROP ASKED FOR IN THE LEARNER'S OWN WORDS. «Drag and drop the philosophical term to match its everyday example.» (XGF9004), «Your task is to drag and drop the leadership attribute … to the correct style» (TWHR907): no tag names an interactive, and the table under the line, every answer in its place, was printed for the learner to read. A filled-in table that follows such a line, with no other request between them or just above, is the drag and drop's. Env WORDEDDRAG_OFF.",
+				"enabled": true,
+				"env": "WORDEDDRAG_OFF",
+				"line": "(?:^|[.!?:]\\s+|\\b(?:task is to|then|to|use the)\\s+)(?:click and\\s+)?drag\\b(?!\\w)",
+				"not_line": "\\bbelow the table\\b",
+				"own_tag": "\\[[^\\]]*\\bdrag\\b",
+				"answers_after": "\\banswers?\\s+in\\s+brackets\\b",
+				"tag_after": "^\\W*(?:interactive\\W*)?drag\\b",
+				"noted": "\\bjumble\\b[^.]*\\bup\\b",
+				"asked_in_activity": "\\b(?:inline\\s+interactive|auto\\s*-?\\s*(?:mark|check)|jumble|match\\s*-?\\s*up)",
+				"stops": "^(?:h[1-6]|activity|end activity|lesson|end page|page break|page|title)$",
+				"table_within": 4,
+				"look_back": 8,
+				"filled": 0.5,
+				"name_words": 6,
+				"capitals": true
+			},
+			"board_tiles": {
+				"_doc": "THE TILES TYPED UNDER THE EMPTY BOARD THEY GO ON. «[H3] Sentences [Draggable]» then «Wairaka paddled. [Correct answer = impact]» under «Impact ║ Detail ║ Explanation» (WJFUN206), «[H3] Reactions» then «Relief / Disappointment [A test is postponed]» (XGF9004): the heading ended the drag and drop, so its tiles stood as lesson text with their answers in notes. When the lines after an empty board name its places in brackets, they are its tiles and the heading over them is only their label. Env DDBOARD_OFF.",
+				"enabled": true,
+				"env": "DDBOARD_OFF",
+				"asked": "\\bdrag\\b|\\bdrop\\b",
+				"inline": "^\\W*(?:hover|roll\\s*-?\\s*over|info|pop\\s*-?\\s*(?:out|up)|audio|end\\b)",
+				"look_back": 44,
+				"within": 6,
+				"gap": 3,
+				"min_tiles": 3,
+				"label_words": 5,
+				"answer_prefix": "^\\s*(?:Q\\s*\\d+\\s*)?cor\\s*rect(?:\\s+answers?)?\\s*[=:–-]?\\s*",
+				"answer_tag": "^(?:correct|answer)",
+				"key_line": "^\\W*answers?\\s*:",
+				"still_mark": "\\[\\s*(?:static|fixed)\\s*\\]",
+				"own_button": "^\\W*(?:button\\W+)?(?:check(?:\\s+answers?)?|reset|undo)\\W*(?:(?:button\\W+)?(?:check(?:\\s+answers?)?|reset|undo)\\W*)*$",
+				"stops": "^(?:activity|end activity|lesson|end page|page break|page|title)$"
+			},
 			"request_before_heading": {
 				"own_box": "\\b(?:matching|sorting|drag\\s+and\\s+drop)\\b[^\\]]*\\bactivity\\b",
 				"_doc": "A REQUEST TYPED ABOVE ITS HEADING. «[drag and drop]» or «[Activity 2B] [drag and drop]», then «[H3] Who is the letter for?», the words and the table (WJFUN109, SCBI202, SSPE107, SSEA203, FRFUN07, …): the heading closed the box before it held anything, so the page said «no content captured» and printed the answers loose. The published pages have the heading over the interactive. The request is read after its heading when a table or marked answers follow before the next heading. Env REQHEAD_OFF.",
